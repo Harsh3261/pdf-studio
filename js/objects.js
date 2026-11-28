@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.5.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.5.0';
-import * as SH from './shapes.js?v=2.5.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.5.1';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.5.1';
+import * as SH from './shapes.js?v=2.5.1';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -49,7 +49,22 @@ export function resizeObj(o, r) {
 // Invisible grab area around placed items, in page units (the viewer sets it from zoom + touch/mouse).
 let HP = 4;
 export const setHitPad = (v) => { HP = v; };
-const hitRect = (r, root) => { const q = padRect(r, HP); svgEl('rect', { x: q[0], y: q[1], width: q[2] - q[0], height: q[3] - q[1], fill: 'transparent', class: 'hit' }, root); };
+// Two-level grab areas: the item's own box (exact) is drawn with the item; the finger-sized padding around it goes in a
+// layer UNDER every item (before the page's '.pads-end' marker). So a touch inside any item's own box always gets that
+// item, and the padding only catches touches that miss every item — neighbours' padding can never steal a touch.
+let CUR = null; // { id, root, anchor } of the item being drawn
+function padGroup() {
+  if (!CUR.anchor) return CUR.root; // no pads layer (other drawers): padding inline, as before
+  const g = svgEl('g', { 'data-id': CUR.id, class: 'obj pad' }); CUR.anchor.before(g); return g;
+}
+const hitRect = (r, root) => {
+  svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: 'transparent', class: 'hit' }, root);
+  const q = padRect(r, HP); svgEl('rect', { x: q[0], y: q[1], width: q[2] - q[0], height: q[3] - q[1], fill: 'transparent', class: 'hit' }, padGroup());
+};
+const hitPath = (d, w, root, filled) => {
+  svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(w, HP * 0.6), fill: filled ? 'transparent' : 'none', class: 'hit' }, root);
+  svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(w, HP * 2.4), fill: 'none', class: 'hit' }, padGroup());
+};
 const PAT_ID = 'redact-hatch';
 export function ensureDefs(svg) {
   if (svg.querySelector('#' + PAT_ID)) return;
@@ -90,6 +105,7 @@ function textGroup(o, g) {
 // Draw one object into SVG group g (already in user space). Returns its root element.
 export function drawObj(o, g) {
   const root = svgEl('g', { 'data-id': o.id, class: 'obj obj-' + o.type }, g);
+  CUR = { id: o.id, root, anchor: g.querySelector?.(':scope > .pads-end') || null };
   const op = o.opacity ?? 1;
   switch (o.type) {
     case 'markup':
@@ -101,13 +117,13 @@ export function drawObj(o, g) {
       break;
     case 'ink':
       for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-      for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: 'transparent', 'stroke-width': Math.max(o.width, HP * 2.4), fill: 'none', class: 'hit' }, root);
+      for (const p of o.paths) hitPath(SH.toSvgD(SH.inkPath(p)), o.width, root, false);
       break;
     case 'shape': {
       const d = SH.toSvgD(o.sub === 'ellipse' ? SH.ellipsePath(o.rect) : SH.rectPath(o.rect));
       if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, fill: 'none', 'stroke-opacity': op }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, fill: o.fill || 'none', 'fill-opacity': op, 'stroke-opacity': op, 'stroke-linejoin': 'miter' }, root);
-      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, HP * 2.4), fill: o.fill ? 'transparent' : 'none', class: 'hit' }, root);
+      hitPath(d, o.width + (o.edge ? 2 : 0), root, !!o.fill);
       break;
     }
     case 'line': {
@@ -115,7 +131,7 @@ export function drawObj(o, g) {
       const d = SH.toSvgD([['M', x1, y1], ['L', x2, y2], ...(o.arrow ? SH.arrowHead(x1, y1, x2, y2, o.width) : [])]);
       if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, HP * 2.4), fill: 'none', class: 'hit' }, root);
+      hitPath(d, o.width + (o.edge ? 2 : 0), root, false);
       break;
     }
     case 'note': {
@@ -201,13 +217,24 @@ const mc = document.createElement('canvas').getContext('2d');
 export function stampTextWidth(label, fs) { mc.font = `700 100px "Arimo"`; return mc.measureText(label).width / 100 * fs; }
 
 // Objects that sit just below another one (report: rule under the caption, "Created" line under the rule).
-export function reflowPage(entry) {
+export function reflowPage(entry, print = false) {
+  // print: an empty optional text (blank summary) takes no space; what hangs below it moves up into its place
   let moved = false;
+  const empty = (t) => print && t.type === 'text' && t.keepEmpty && !(t.text || '').trim();
   for (const o of entry.objs) {
     if (!o.below) continue;
     const t = entry.objs.find(x => x.id === o.below); if (!t) continue;
-    const dy = (t.rect[1] - (o.gap ?? 4)) - o.rect[3];
+    const bottom = empty(t) ? (t.below ? t.rect[3] + (t.gap ?? 4) : t.rect[3]) : t.rect[1];
+    const dy = (bottom - (o.gap ?? 4)) - o.rect[3];
     if (Math.abs(dy) > 0.01) { translateObj(o, 0, dy); moved = true; }
   }
   return moved;
+}
+// The objects as they print: blank optional texts collapse (the screen keeps their tap-to-fill box).
+export function printObjs(entry) {
+  const hangs = entry.objs.some(o => o.below && entry.objs.some(t => t.id === o.below && t.type === 'text' && t.keepEmpty && !(t.text || '').trim()));
+  if (!hangs) return entry.objs;
+  const c = { objs: entry.objs.map(o => structuredClone(o)) };
+  reflowPage(c, true);
+  return c.objs;
 }

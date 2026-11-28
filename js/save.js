@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.5.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.5.0';
-import { objBBox, stampTextWidth, markerFont } from './objects.js?v=2.5.0';
-import * as SH from './shapes.js?v=2.5.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.5.1';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.5.1';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.5.1';
+import * as SH from './shapes.js?v=2.5.1';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -459,7 +459,7 @@ export async function buildPdf(opts = {}) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
     if (e.crop) { const c = e.crop; page.setCropBox(c[0], c[1], c[2] - c[0], c[3] - c[1]); }
-    const objs = e.objs;
+    const objs = printObjs(e);
     if (!objs.length) continue;
     const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);

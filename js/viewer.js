@@ -1,7 +1,7 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.5.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.5.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.5.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.5.1';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.5.1';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.5.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -95,6 +95,7 @@ class PageView {
       svgEl('rect', { x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1], fill: 'none', stroke: '#7c6cff', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' }, this.g);
     }
     setHitPad((COARSE ? 14 : 6) / V.zoom);
+    svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
     for (const o of this.entry.objs) drawObj(o, this.g);
     // search hits
     for (let i = 0; i < V.hits.length; i++) {
