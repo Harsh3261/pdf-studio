@@ -1,4 +1,4 @@
-@import url('fonts.css');
+@import url('fonts.css?v=2.1.2');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -263,3 +263,5 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; p
 .pbtns { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; background: rgba(14,16,21,.82); }
 .ib.sm { width: 32px; height: 32px; }
 .ib.sm svg { width: 18px; height: 18px; }
+
+.maker .ver { display: block; font: 11px var(--mono); color: var(--dim); opacity: .8; margin-top: 4px; }

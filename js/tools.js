@@ -1,9 +1,9 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js';
-import { V, viewFor, redraw } from './viewer.js';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js';
-import * as SH from './shapes.js';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.1.2';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.1.2';
+import { V, viewFor, redraw } from './viewer.js?v=2.1.2';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.1.2';
+import * as SH from './shapes.js?v=2.1.2';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -273,7 +273,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js');
+  const { pageAnnots } = await import('./state.js?v=2.1.2');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }
