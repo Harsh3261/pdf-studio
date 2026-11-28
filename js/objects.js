@@ -124,7 +124,7 @@ export function drawObj(o, g) {
       svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);
     // fallthrough
     case 'text':
-      textGroup(o, root);
+      if (o.id !== S.editingId) textGroup(o, root);
       svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
       break;
     case 'image': {

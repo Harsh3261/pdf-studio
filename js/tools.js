@@ -70,9 +70,10 @@ export function attachPage(pv) {
 }
 
 function onDown(e, pv) {
+  if (!e.isPrimary) { cancelDrag(); return; } // second finger = pinch, not a tool action
   if (V.pinching || (e.pointerType === 'mouse' && e.button !== 0)) return;
   if (e.target.closest('.fw') && !DRAW_TOOLS.has(V.tool)) return; // form widgets handle themselves
-  if (e.target.closest('.tbox')) return;
+  if (e.target.closest('.tbox') || e.target.closest('.inl-ed')) return;
   const [x, y] = pv.toUser(e.clientX, e.clientY);
   const entry = pv.entry;
   const t = V.tool;
@@ -239,15 +240,15 @@ function centeredRect(x, y, W, Hh, rot) { // content W×H centred on (x,y), upri
 }
 export async function placeAt(pv, t, x, y, rot) {
   const entry = pv.entry;
-  if (t === 'text') { const o = addObj(entry, makeText(x, y, rot, P.text, '')); H.openText?.(o, pv, true); return; }
-  if (t === 'date') { addObj(entry, makeText(x, y, rot, P.text, today())); return; }
-  if (t === 'note') { const o = addObj(entry, { type: 'note', rect: rectFromAnchor(x, y, 20, 20, rot), rot, text: '', color: P.note.color }); H.openNote?.(o, pv, true); return; }
+  if (t === 'text') { const o = addObj(entry, makeText(x, y, rot, P.text, '')); H.openText?.(o, pv, true); H.toolDone?.(); return; }
+  if (t === 'date') { addObj(entry, makeText(x, y, rot, P.text, today())); H.toolDone?.(); return; }
+  if (t === 'note') { const o = addObj(entry, { type: 'note', rect: rectFromAnchor(x, y, 20, 20, rot), rot, text: '', color: P.note.color }); H.openNote?.(o, pv, true); H.toolDone?.(); return; }
   if (t === 'check' || t === 'cross' || t === 'dot') { addObj(entry, { type: 'mark', sub: t, rect: centeredRect(x, y, 14, 14, 0), color: P.mark.color, width: P.mark.width }, true); return; }
   if (t === 'stamp') {
     const hh = 34, label = P.stamp.label, sub = P.stamp.date ? today('DD MMM YYYY') : '';
     const W = Math.max(stampTextWidth(label, hh * (sub ? 0.4 : 0.52)) / 0.74, hh * 2.2);
     addObj(entry, { type: 'stamp', rect: centeredRect(x, y, W, hh, rot), rot, label, subtext: sub, color: P.stamp.color, opacity: P.stamp.opacity }, true);
-    return;
+    H.toolDone?.(); return;
   }
   if (t === 'image' || t === 'sign' || t === 'initials') {
     const a = await H.pendingAsset?.(t); if (!a) return;
@@ -265,7 +266,7 @@ export async function placeAt(pv, t, x, y, rot) {
       W = t === 'image' ? Math.min(220, a.w) : t === 'initials' ? 70 : 160; Hh = W / ar;
       addObj(entry, { type: 'image', asset: a.id, rot, rect: centeredRect(x, y, W, Hh, rot), sig: t === 'image' ? undefined : t });
     }
-    H.afterPlace?.(t);
+    H.afterPlace?.(t); H.toolDone?.();
   }
 }
 async function sigFieldAt(pv, x, y) {

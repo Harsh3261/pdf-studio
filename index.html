@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PDF Studio">
 <meta name="theme-color" content="#0e1015">
 <meta name="description" content="PDF Studio – view, edit, annotate, fill, sign and reorganise PDFs entirely on your device.">
 <title>PDF Studio</title>
@@ -19,7 +22,7 @@
       <span class="bname">PDF Studio</span>
     </div>
     <button class="ib" id="btnOpen" type="button" title="Open PDF (Ctrl+O)" aria-label="Open PDF"></button>
-    <div id="docTitle" class="doc-title" title=""></div>
+    <button type="button" id="docTitle" class="doc-title" title="Rename"></button>
     <div class="spacer"></div>
     <button class="ib" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
     <button class="ib" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
@@ -30,20 +33,17 @@
     <div id="scroller" tabindex="-1">
       <div id="pages"></div>
       <section id="empty">
-        <div class="empty-card">
-          <svg viewBox="0 0 64 64" class="empty-art" aria-hidden="true"><path d="M16 6h22l12 12v40H16z" fill="#161922" stroke="#8b7bff" stroke-width="2.5" stroke-linejoin="round"/><path d="M38 6v12h12" fill="none" stroke="#8b7bff" stroke-width="2.5" stroke-linejoin="round"/><path d="M23 30h20M23 37h20M23 44h12" stroke="#4fd1b5" stroke-width="2.5" stroke-linecap="round"/><circle cx="46" cy="48" r="9" fill="#8b7bff"/><path d="M46 44v8M42 48h8" stroke="#0e1015" stroke-width="2.5" stroke-linecap="round"/></svg>
-          <h1>Open a PDF to begin</h1>
-          <p>View, edit text, annotate, fill and create forms, sign, redact and reorganise pages. Everything runs on this device – your files are never uploaded.</p>
-          <div class="empty-actions">
-            <button class="btn primary big" id="emptyOpen" type="button">Open PDF</button>
-            <button class="btn big" id="emptyBlank" type="button">New blank PDF</button>
-            <button class="btn big" id="emptyImages" type="button">Images to PDF</button>
-          </div>
-          <p class="hint" id="dropHint">or drop PDF files anywhere on this window</p>
+        <div class="home">
+          <h1>PDF Studio</h1>
+          <p class="sub">Edit, sign and convert PDFs on this device. Your files never leave it.</p>
+          <div class="tiles" id="tiles"></div>
+          <p class="hint" id="dropHint">You can also drop PDF files or photos anywhere on this window.</p>
         </div>
-        <footer class="maker">Built by Harsh Patel · with Satureday</footer>
+        <footer class="maker">Built by Harsh Patel</footer>
       </section>
     </div>
+    <div id="banner" hidden><span id="bannerText"></span><button type="button" class="btn small primary" id="bannerDone">Done</button></div>
+    <div id="tray" hidden></div>
     <div id="zoomPill" hidden>
       <button type="button" class="zb" id="zOut" aria-label="Zoom out">−</button>
       <button type="button" class="zv" id="zVal" title="Zoom: tap to cycle fit width / fit page">100%</button>

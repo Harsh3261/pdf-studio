@@ -1,13 +1,13 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile } from './lib.js';
-import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC } from './state.js';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js';
+import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js';
 import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js';
 import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js';
 import { fitText, COMMENT_TYPES, TYPE_LABEL } from './objects.js';
 import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText } from './ui.js';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js';
 import { icon } from './icons.js';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome } from './app.js';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -25,10 +25,11 @@ export function action(a) {
     case 'delpage': return deletePages(orgSel.size ? [...orgSel] : [cur.key]);
     case 'insertpdf': return $('#fileInsert').click();
     case 'blank': return insertBlank();
-    case 'imgpages': return $('#fileImages').click();
+    case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
-    case 'saveopts': return openExport('save');
+    case 'saveopts': return openSave();
+    case 'photos': return openPhotos(true);
     case 'compress': return openExport('compress');
     case 'images': return openExport('images');
     case 'close': return confirmClose();
@@ -43,6 +44,7 @@ async function confirmClose() {
   closeDocument();
 }
 export function refreshLive() {
+  if (inl) inl.place();
   if (sheetOpen('organizer')) renderGrid();
   if (sheetOpen('comments')) renderComments();
 }
@@ -54,62 +56,68 @@ export function keepEditedVisible() {
   const o = findObj(editing.key, editing.o.id); if (!o) return;
   const r = pv.vpRect(o.rect), pr = pv.el.getBoundingClientRect();
   const top = pr.top + r[1], bottom = pr.top + r[3];
-  const sheet = $('#sheet');
-  const limit = window.innerWidth < 900 && !sheet.hidden ? sheet.getBoundingClientRect().top - 12 : window.innerHeight - 12;
+  const sheet = $('#sheet'), pb = $('#propbar');
+  let limit = window.innerWidth < 900 && !sheet.hidden ? sheet.getBoundingClientRect().top - 12 : $('#main').getBoundingClientRect().bottom - 12;
+  if (!pb.hidden && window.innerWidth < 900) limit = Math.min(limit, pb.getBoundingClientRect().top - 12);
   const minTop = $('#main').getBoundingClientRect().top + 10;
   const sc = $('#scroller');
   if (bottom > limit) sc.scrollTop += Math.min(bottom - limit, top - minTop);
   else if (top < minTop) sc.scrollTop -= minTop - top;
 }
-export function openText(o, pv, isNew) {
-  const key = pv.key;
-  editing = { o, key };
-  let changed = false;
-  const live = () => findObj(key, o.id);
-  const ta = el('textarea', { class: 'field', rows: 3, spellcheck: 'true', 'aria-label': 'Text', placeholder: 'Type text…' });
-  ta.value = o.text || '';
-  ta.addEventListener('input', () => {
-    const x = live(); if (!x) return;
-    if (!changed && !isNew) checkpoint();
-    changed = true; x.text = ta.value; fitText(x); emit('objs', key);
-  });
-  openSheet(o.type === 'textedit' ? 'Edit text' : 'Text', (b) => {
-    if (o.type === 'textedit') b.append(el('div', { class: 'note info', text: 'The original line is covered and this text is drawn in its place. The original characters remain in the file underneath (they may still be found by search or copied). To remove text permanently, use Redact.' }));
-    b.append(ta);
-    const row = el('div', { class: 'row' });
-    const x = () => live() || o;
-    const fam = el('select', { class: 'sel', 'aria-label': 'Font' });
-    for (const [k, f] of Object.entries(FAMILIES)) fam.append(el('option', { value: k, text: f.label }));
-    fam.value = o.family || 'sans';
-    const set = (k, v) => { const t = live(); if (!t) return; checkpoint(); t[k] = v; fitText(t); emit('objs', key); renderProps(); };
-    fam.onchange = () => set('family', fam.value);
-    const size = el('input', { class: 'num', type: 'number', min: 4, max: 200, step: 0.5, value: +(+o.size).toFixed(1), 'aria-label': 'Font size' });
-    size.onchange = () => set('size', Math.max(4, Math.min(200, +size.value || 12)));
-    const bb = el('button', { type: 'button', class: 'tg', text: 'B', 'aria-pressed': String(!!o.bold), onclick: () => { set('bold', !x().bold); bb.setAttribute('aria-pressed', String(!!x().bold)); } });
-    const ii = el('button', { type: 'button', class: 'tg', html: '<i>I</i>', 'aria-pressed': String(!!o.italic), onclick: () => { set('italic', !x().italic); ii.setAttribute('aria-pressed', String(!!x().italic)); } });
-    row.append(fam, size, bb, ii, swatches(['#111111', '#1f3fbf', '#c62828', '#1a7a4a', '#ffffff'], o.color, (c) => set('color', c)));
-    b.append(row);
-    if (o.type === 'textedit') {
-      b.append(el('div', { class: 'row' }, el('span', { class: 'lbl2', text: 'Cover colour' }), swatches(['#ffffff'], o.coverColor, (c) => set('coverColor', c))));
-      b.append(el('div', { class: 'note', text: `Original: “${o.orig}”. Font matched to ${FAMILIES[o.family].label}${o.bold ? ' bold' : ''}${o.italic ? ' italic' : ''} – embedded original fonts are usually subsets and cannot be reused for new characters.` }));
-    }
-    b.append(el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'btn primary', text: 'Done', onclick: () => closeSheet() }),
-      el('button', { type: 'button', class: 'btn danger', text: o.type === 'textedit' ? 'Restore original' : 'Delete', onclick: () => { const t = live(); if (t) { select(key, t.id); deleteSelected(); } closeSheet(true); } })));
-  }, {
-    compact: true, kind: 'text', onClose: () => {
-      editing = null;
-      const t = live();
-      if (t && !t.text && t.type === 'text') { const e = entryByKey(key); e.objs = e.objs.filter(z => z.id !== t.id); select(null, null); emit('objs', key); }
-    },
-  });
-  setTimeout(() => { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); keepEditedVisible(); }, 60);
+// ---------- on-page text editing ----------
+let inl = null; // {ta, o, key, place}
+const bm = document.createElement('canvas').getContext('2d');
+function baselineShift(cf) { // CSS first-baseline position minus ours, in em
+  bm.font = `${cf.style} ${cf.weight} 100px "${cf.family}"`;
+  const m = bm.measureText('Hg');
+  const asc = (m.fontBoundingBoxAscent || 90) / 100, desc = (m.fontBoundingBoxDescent || 22) / 100;
+  return (LINE - (asc + desc)) / 2 + asc - ASC;
 }
-
+export function commitInline() {
+  if (!inl) return;
+  const { ta, key, o } = inl; inl = null; editing = null;
+  ta.remove(); S.editingId = null;
+  const e = entryByKey(key), t = findObj(key, o.id);
+  if (t && t.type === 'text' && !t.text.trim()) { e.objs = e.objs.filter(z => z.id !== t.id); if (V.selected === t.id) select(null, null); }
+  emit('objs', key); renderProps();
+}
+export function openText(o, pv, isNew) {
+  commitInline(); closeSheet(true);
+  const key = pv.key; let changed = false;
+  const ta = el('textarea', { class: 'inl-ed', rows: 1, spellcheck: 'true', autocapitalize: 'sentences', 'aria-label': 'Text', placeholder: 'Type here' });
+  ta.value = o.text || '';
+  const place = () => {
+    const t = findObj(key, o.id); if (!t) return;
+    const view = viewFor(key); if (!view?.vp) return;
+    const f = frame(t.rect, t.rot || 0), z = V.zoom, cf = cssFont(t);
+    const [ax, ay] = view.vp.convertToViewportPoint(f.ax, f.ay);
+    const ang = (((t.rot || 0) - effRot(view.entry, view.meta)) % 360 + 360) % 360;
+    const sh = baselineShift(cf) * t.size * z;
+    Object.assign(ta.style, {
+      left: ax + 'px', top: ay + 'px', width: Math.max(f.W * z + t.size * z * 1.5, 60) + 'px', height: Math.max(f.H * z, t.size * z * LINE) + 4 + 'px',
+      fontFamily: `"${cf.family}"`, fontWeight: cf.weight, fontStyle: cf.style, fontSize: t.size * z + 'px', lineHeight: LINE * t.size * z + 'px', color: t.color,
+      transform: `rotate(${-ang}deg) translateY(${-sh}px)`,
+    });
+  };
+  ta.addEventListener('input', () => {
+    const t = findObj(key, o.id); if (!t) return;
+    if (!changed && !isNew) checkpoint();
+    changed = true; t.text = ta.value; fitText(t); place(); emit('objs', key);
+  });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); ta.blur(); } });
+  ta.addEventListener('blur', () => setTimeout(() => { if (inl && inl.ta === ta && document.activeElement !== ta) commitInline(); }, 120));
+  S.editingId = o.id; editing = { o, key };
+  pv.el.append(ta);
+  inl = { ta, o, key, place };
+  place(); emit('objs', key);
+  ta.focus({ preventScroll: true }); // synchronous: iPhone only opens the keyboard inside the tap
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  setTimeout(keepEditedVisible, 350);
+}
 // Edit an existing line: cover it and retype with a matched standard font.
-export async function editLine(pv, L) {
+export function editLine(pv, L) {
   const e = pv.entry;
-  const fi = await fontInfo(e, L.fontName);
+  let fi = null; try { const co = pv.meta?.page?.commonObjs; if (co?.has(L.fontName)) fi = co.get(L.fontName); } catch { }
   const name = (fi?.name || '') + ' ' + (L.styleFamily || '');
   const family = fi?.isMonospace || /courier|mono|consol|menlo/i.test(name) ? 'mono' : (fi?.isSerifFont || /times|serif|georgia|garamond|cambria|book|minion|palatino/i.test(name)) && !/sans/i.test(name) ? 'serif' : 'sans';
   const bold = !!(fi?.bold || fi?.black) || /bold|black|heavy|semibold|demi/i.test(name);
@@ -122,6 +130,7 @@ export async function editLine(pv, L) {
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
   addObj(e, o);
   openText(o, pv, true);
+  if (!localStorage.getItem('pdfstudio.tip.edittext')) { toast('The old line is covered and your text drawn on top. Use Redact to truly remove text.'); try { localStorage.setItem('pdfstudio.tip.edittext', '1'); } catch { } }
 }
 function sampleColors(pv, rect) {
   try {
@@ -159,7 +168,7 @@ export function openNote(o, pv, isNew, asComment) {
       asComment ? null : el('button', { type: 'button', class: 'btn danger', text: 'Delete note', onclick: () => { select(key, o.id); deleteSelected(); closeSheet(true); } })));
     b.append(el('div', { class: 'note ok', text: 'Saved as a real PDF comment – it shows in Acrobat’s comment list and other viewers.' }));
   }, { compact: true, kind: 'note' });
-  setTimeout(() => ta.focus({ preventScroll: true }), 60);
+  ta.focus({ preventScroll: true });
 }
 
 // ---------- form field properties ----------
@@ -620,21 +629,64 @@ async function build(opts) {
 function outName(suffix = '') { return baseName(S.fileName || 'document') + suffix + '.pdf'; }
 function reportWarnings(w) { if (w?.length) toast(w.join(' '), true); }
 export async function quickSave() {
-  const r = await build({ ...saveOpts, compress: null }); if (!r) return;
-  await deliver(r.bytes, outName(S.fileName ? '' : ''), true);
-  reportWarnings(r.warnings);
-}
-async function deliver(bytes, name, primary) {
-  if (primary && S.fileHandle && S.fileHandle.createWritable) {
+  if (S.fileHandle?.createWritable) {
+    const r = await build({ ...saveOpts, compress: null }); if (!r) return;
     try {
       if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' });
-      const w = await S.fileHandle.createWritable(); await w.write(bytes); await w.close();
-      S.dirty = false; updateChrome(); toast(`Saved to ${S.fileHandle.name} (${fmtBytes(bytes.length)}).`); return;
-    } catch (e) { if (e.name === 'AbortError') return; /* fall back to download */ }
+      const w = await S.fileHandle.createWritable(); await w.write(r.bytes); await w.close();
+      S.dirty = false; updateChrome(); toast(`Saved to ${S.fileHandle.name} (${fmtBytes(r.bytes.length)}).`); reportWarnings(r.warnings); return;
+    } catch (e) { if (e.name === 'AbortError') return; }
   }
-  download(bytes, name);
-  if (primary) { S.dirty = false; updateChrome(); }
-  toast(`Downloaded ${name} (${fmtBytes(bytes.length)}).`);
+  openSave();
+}
+// Save screen: the PDF is prepared first, then one tap hands it over (share sheet / download) — iPhone needs that tap.
+export function openSave() {
+  let prepared = null, building = 0;
+  const nameIn = el('input', { class: 'field big-in', value: baseName(S.fileName || 'document'), 'aria-label': 'File name', autocapitalize: 'off', spellcheck: 'false' });
+  const status = el('div', { class: 'save-status', text: 'Preparing…' });
+  const shareBtn = el('button', { type: 'button', class: 'btn primary big wide', disabled: true, html: icon(isIOS ? 'save' : 'share') + `<span>${isIOS ? 'Save to Files…' : 'Save / Share…'}</span>` });
+  const dlBtn = el('button', { type: 'button', class: 'btn big wide' + (canShareFiles() ? '' : ' primary'), disabled: true, html: icon('save') + '<span>Download</span>' });
+  const handleBtn = S.fileHandle?.createWritable ? el('button', { type: 'button', class: 'btn big wide', disabled: true, text: 'Save over ' + S.fileHandle.name }) : null;
+  const fileName = () => { const n = (nameIn.value.trim() || 'document').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.pdf$/i, ''); return n + '.pdf'; };
+  nameIn.addEventListener('change', () => { S.fileName = fileName(); updateChrome(); });
+  const done = (how) => { S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); };
+  shareBtn.onclick = () => { if (!prepared) return; S.fileName = fileName(); shareFile(prepared.bytes, fileName()).then(() => { done('Saved.'); closeSheet(); }).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); }); };
+  dlBtn.onclick = () => { if (!prepared) return; download(prepared.bytes, fileName()); done(`Downloaded ${fileName()}`); };
+  if (handleBtn) handleBtn.onclick = async () => { if (!prepared) return; try { if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' }); const w = await S.fileHandle.createWritable(); await w.write(prepared.bytes); await w.close(); done('Saved to ' + S.fileHandle.name); closeSheet(); } catch (e) { if (e.name !== 'AbortError') toast('Could not write to the original file – use Download.', true); } };
+  const prepare = async () => {
+    const my = ++building; prepared = null;
+    for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = true;
+    status.textContent = 'Preparing…'; status.className = 'save-status';
+    try {
+      const r = await buildPdf({ ...saveOpts, compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
+      if (my !== building) return;
+      prepared = r;
+      status.textContent = `Ready · ${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${fmtBytes(r.bytes.length)}`; status.className = 'save-status ok';
+      for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = false;
+      if (r.warnings.length) status.append(el('div', { class: 'note', text: r.warnings.join(' ') }));
+    } catch (e) {
+      if (my !== building) return;
+      console.warn(e);
+      status.textContent = e instanceof SaveError ? e.message : 'The PDF could not be written: ' + (e.message || e); status.className = 'save-status err';
+    }
+  };
+  openSheet('Save PDF', (b) => {
+    b.append(el('div', { class: 'col' }, el('label', { text: 'File name' }), el('div', { class: 'name-row' }, nameIn, el('span', { class: 'ext', text: '.pdf' }))));
+    b.append(status);
+    if (redactCount()) b.append(el('div', { class: 'note', text: `${redactCount()} redaction mark(s) will be applied: those pages become images and the marked content is permanently removed.` }));
+    b.append(el('div', { class: 'save-actions' }, canShareFiles() ? shareBtn : null, handleBtn, dlBtn));
+    if (isIOS) b.append(el('p', { class: 'hint', text: 'On iPhone, “Save to Files…” opens the share sheet – choose “Save to Files”, Mail, AirDrop or another app. The app stays open.' }));
+    const more = el('details', { class: 'more' }, el('summary', { text: 'More options' }));
+    more.append(check('Flatten comments', saveOpts.flattenAnnots, (v) => { saveOpts.flattenAnnots = v; persistSave(); prepare(); }, 'Burn highlights, notes, drawings and stamps into the page.'));
+    more.append(check('Flatten form fields', saveOpts.flattenForms, (v) => { saveOpts.flattenForms = v; persistSave(); prepare(); }, 'Make filled fields permanent (no longer editable).'));
+    more.append(el('button', { type: 'button', class: 'btn small', text: 'Compress, export images, split…', onclick: () => openExport('compress') }));
+    b.append(more);
+  }, { kind: 'save' });
+  prepare();
+}
+async function deliver(bytes, name, primary) {
+  const r = await deliverFile(bytes, name);
+  if (r && primary) { S.dirty = false; updateChrome(); }
 }
 async function share(bytes, name) {
   const file = new File([bytes], name, { type: 'application/pdf' });
@@ -659,20 +711,7 @@ function openExport(focus = 'save') {
     const name = el('input', { class: 'field', value: S.fileName || 'document.pdf', 'aria-label': 'File name' });
     name.onchange = () => { let v = name.value.trim() || 'document.pdf'; if (!/\.pdf$/i.test(v)) v += '.pdf'; S.fileName = v; name.value = v; updateChrome(); };
     b.append(el('div', { class: 'col' }, el('label', { text: 'File name' }), name));
-    const sv = el('div', { class: 'section', id: 'sec-save' }, el('h3', { text: 'Save PDF' }));
-    sv.append(check('Flatten comments', saveOpts.flattenAnnots, (v) => { saveOpts.flattenAnnots = v; persistSave(); }, 'Burn highlights, notes, drawings and stamps into the page. Otherwise they stay editable comments.'));
-    sv.append(check('Flatten form fields', saveOpts.flattenForms, (v) => { saveOpts.flattenForms = v; persistSave(); }, 'Make filled fields permanent page content (no longer editable).'));
-    const author = el('input', { class: 'field', value: saveOpts.author, placeholder: 'Shown as the comment author (optional)' });
-    author.onchange = () => { saveOpts.author = author.value.trim(); persistSave(); };
-    sv.append(el('div', { class: 'col' }, el('label', { text: 'Comment author' }), author));
-    if (redactCount()) sv.append(el('div', { class: 'note', text: `${redactCount()} redaction mark(s) will be applied: affected pages become images with the areas permanently removed.` }));
-    const res = el('div', { class: 'result' });
-    sv.append(el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'btn primary', html: icon('save') + '<span>Download PDF</span>', onclick: async () => { const r = await build({ ...saveOpts, compress: null }); if (r) { await deliver(r.bytes, outName(), true); res.textContent = 'Saved · ' + fmtBytes(r.bytes.length); reportWarnings(r.warnings); } } }),
-      S.fileHandle ? el('button', { type: 'button', class: 'btn', text: 'Save to ' + S.fileHandle.name, onclick: async () => { const r = await build({ ...saveOpts, compress: null }); if (r) { await deliver(r.bytes, outName(), true); reportWarnings(r.warnings); } } }) : null,
-      navigator.canShare ? el('button', { type: 'button', class: 'btn', html: icon('share') + '<span>Share</span>', onclick: async () => { const r = await build({ ...saveOpts, compress: null }); if (r) { await share(r.bytes, outName()); reportWarnings(r.warnings); } } }) : null));
-    sv.append(res); b.append(sv);
-
+    b.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn primary', html: icon('save') + '<span>Save PDF…</span>', onclick: () => openSave() })));
     const cp = el('div', { class: 'section', id: 'sec-compress' }, el('h3', { text: 'Compress' }));
     let level = 'medium';
     cp.append(el('div', { class: 'row' }, seg(Object.entries(COMPRESS).map(([k, v]) => [k, v.label]), level, (v) => { level = v; })));
@@ -705,8 +744,9 @@ function openExport(focus = 'save') {
           const ext = fmt === 'image/png' ? 'png' : 'jpg';
           const imgs = await renderImages(r.bytes, idx, dpi, fmt, (i) => busy(`Rendering page ${i + 1}…`));
           const nm = (i) => `${baseName(S.fileName)}-p${String(i + 1).padStart(String(n).length, '0')}.${ext}`;
-          if (imgs.length === 1) download(imgs[0], nm(idx[0]), fmt);
-          else download(makeZip(imgs.map((bytes, k) => ({ name: nm(idx[k]), bytes }))), baseName(S.fileName) + '-images.zip');
+          busy(null);
+          if (imgs.length === 1) await deliverFile(imgs[0], nm(idx[0]), fmt);
+          else await deliverFile(makeZip(imgs.map((bytes, k) => ({ name: nm(idx[k]), bytes }))), baseName(S.fileName) + '-images.zip', 'application/zip', imgs.length + ' images');
           toast(`${imgs.length} image${imgs.length > 1 ? 's' : ''} exported.`);
         } finally { busy(null); }
       },
@@ -721,7 +761,8 @@ function openExport(focus = 'save') {
         const idx = parseRange(er.value, n); if (!idx) { toast(`Enter pages between 1 and ${n}.`, true); return; }
         const r = await build({ ...saveOpts, compress: null }); if (!r) return;
         busy('Extracting…');
-        try { const out = await subsetPdf(r.bytes, [...new Set(idx)]); download(out, outName('-extract')); toast(`Extracted ${new Set(idx).size} page(s) (${fmtBytes(out.length)}).`); } finally { busy(null); }
+        let out; try { out = await subsetPdf(r.bytes, [...new Set(idx)]); } finally { busy(null); }
+        await deliverFile(out, outName('-extract'), 'application/pdf', `${new Set(idx).size} page(s)`);
       },
     })));
     b.append(ex);
@@ -742,8 +783,8 @@ function openExport(focus = 'save') {
         try {
           const files = [];
           for (let g = 0; g < groups.length; g++) { busy(`Writing part ${g + 1} of ${groups.length}…`); const bytes = await subsetPdf(r.bytes, groups[g]); const a = groups[g][0] + 1, z = groups[g][groups[g].length - 1] + 1; files.push({ name: `${baseName(S.fileName)}-${a === z ? 'p' + a : 'p' + a + '-' + z}.pdf`, bytes }); }
-          download(makeZip(files), baseName(S.fileName) + '-split.zip');
-          toast(`Split into ${files.length} files.`);
+          busy(null);
+          await deliverFile(makeZip(files), baseName(S.fileName) + '-split.zip', 'application/zip', files.length + ' PDFs');
         } finally { busy(null); }
       },
     })));
@@ -752,3 +793,85 @@ function openExport(focus = 'save') {
   }, { kind: 'export' });
 }
 export { openExport, orgSel, readFile, normRect, frame, rerender, srcById, imagesAsPages, fileToAsset, promptText };
+
+// ---------- Photos to PDF ----------
+const photos = { list: [], size: 'letter', margin: 'small', quality: 'high' };
+const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
+export function photosAdd(files) {
+  const imgs = files.filter(f => f.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
+  if (!imgs.length) { toast('Those files are not photos.', true); return; }
+  busy('Reading photos…');
+  (async () => {
+    try {
+      for (const f of imgs) {
+        try { photos.list.push(await fileToAsset(f, 3000)); }
+        catch { toast(`“${f.name}” could not be read${/heic|heif/i.test(f.name) ? ' (HEIC: choose it from Photos so the phone converts it, or set Camera → Formats → Most Compatible)' : ''}.`, true); }
+      }
+    } finally { busy(null); }
+    openPhotos();
+  })();
+}
+export function openPhotos(pick) {
+  openSheet('Photos to PDF', (b) => {
+    b.append(el('p', { class: 'hint', text: 'Pick photos or scans, put them in order, then create the PDF. Each photo becomes one page.' }));
+    const grid = el('div', { class: 'pgrid' });
+    const draw = () => {
+      grid.innerHTML = '';
+      photos.list.forEach((a, i) => {
+        const mv = (d) => { const j = i + d; if (j < 0 || j >= photos.list.length) return; [photos.list[i], photos.list[j]] = [photos.list[j], photos.list[i]]; draw(); };
+        grid.append(el('div', { class: 'pcard' }, el('img', { src: a.url, alt: 'Photo ' + (i + 1) }), el('span', { class: 'pnum2', text: String(i + 1) }),
+          el('div', { class: 'pbtns' },
+            el('button', { type: 'button', class: 'ib sm', 'aria-label': 'Move earlier', html: icon('left'), onclick: () => mv(-1) }),
+            el('button', { type: 'button', class: 'ib sm', 'aria-label': 'Move later', html: icon('right'), onclick: () => mv(1) }),
+            el('button', { type: 'button', class: 'ib sm', 'aria-label': 'Remove', html: icon('trash'), onclick: () => { photos.list.splice(i, 1); draw(); } }))));
+      });
+      grid.append(el('button', { type: 'button', class: 'pcard add', html: icon('insert') + '<span>Add photos</span>', onclick: () => $('#fileImages').click() }));
+      create.disabled = !photos.list.length;
+      create.querySelector('span').textContent = S.pages.length ? `Add ${photos.list.length} page${photos.list.length === 1 ? '' : 's'} to this PDF` : `Create PDF (${photos.list.length} page${photos.list.length === 1 ? '' : 's'})`;
+    };
+    const create = el('button', { type: 'button', class: 'btn primary big wide', html: icon('check') + '<span></span>' });
+    b.append(grid);
+    b.append(el('div', { class: 'col' }, el('label', { text: 'Page size' }), seg([['letter', 'Letter'], ['a4', 'A4'], ['fit', 'Fit photo']], photos.size, (v) => { photos.size = v; })));
+    b.append(el('div', { class: 'col' }, el('label', { text: 'Margins' }), seg([['none', 'None'], ['small', 'Small'], ['large', 'Large']], photos.margin, (v) => { photos.margin = v; })));
+    b.append(el('div', { class: 'col' }, el('label', { text: 'Quality' }), seg([['high', 'High'], ['small', 'Smaller file']], photos.quality, (v) => { photos.quality = v; })));
+    create.onclick = () => createFromPhotos();
+    b.append(el('div', { class: 'save-actions' }, create));
+    draw();
+  }, { kind: 'photos' });
+  if (pick) $('#fileImages').click();
+}
+async function shrink(a, max, q) {
+  if (Math.max(a.w, a.h) <= max && a.mime === 'image/jpeg') return a;
+  const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = a.url; });
+  const k = Math.min(1, max / Math.max(a.w, a.h));
+  const c = document.createElement('canvas'); c.width = Math.round(a.w * k); c.height = Math.round(a.h * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  const bytes = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', q))).arrayBuffer());
+  const id = uid('a'); const n = { id, bytes, mime: 'image/jpeg', w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) };
+  S.assets.set(id, n); return n;
+}
+async function createFromPhotos() {
+  if (!photos.list.length) return;
+  busy('Creating PDF…');
+  try {
+    const entries = [];
+    for (let a of photos.list) {
+      if (photos.quality === 'small') a = await shrink(a, 1800, 0.8);
+      let pw, ph;
+      if (photos.size === 'fit') { const k = 792 / Math.max(a.w, a.h); pw = Math.round(a.w * k); ph = Math.round(a.h * k); }
+      else { [pw, ph] = PAGE[photos.size]; if (a.w > a.h) [pw, ph] = [ph, pw]; }
+      const m = photos.size === 'fit' ? 0 : { none: 0, small: 18, large: 42 }[photos.margin];
+      const k = Math.min((pw - 2 * m) / a.w, (ph - 2 * m) / a.h);
+      const w = a.w * k, h = a.h * k, x = (pw - w) / 2, y = (ph - h) / 2;
+      entries.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, y, x + w, y + h] }] });
+    }
+    const fresh = !S.pages.length;
+    if (fresh) startDoc('Photos.pdf'); else checkpoint();
+    const at = fresh ? 0 : insertIndex();
+    S.pages.splice(at, 0, ...entries);
+    photos.list = [];
+    closeSheet(true); showEmpty(false); emit('pages');
+    if (fresh) { S.dirty = true; updateChrome(); }
+    toast(`${entries.length} page${entries.length > 1 ? 's' : ''} created. Tap Save to keep the PDF.`);
+  } finally { busy(null); }
+}

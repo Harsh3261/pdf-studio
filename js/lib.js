@@ -108,10 +108,21 @@ export function readFile(file) {
     fr.readAsArrayBuffer(file);
   });
 }
+export const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isTouch = window.matchMedia('(pointer:coarse)').matches;
+// Older browsers: minimal fallbacks for APIs the app relies on.
+if (!window.structuredClone) window.structuredClone = (o) => JSON.parse(JSON.stringify(o));
+export const canShareFiles = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'a.pdf', { type: 'application/pdf' })] }); } catch { return false; } };
+// Hand a file to the user without leaving the app. Must be called from a tap (share needs a user gesture).
+export function shareFile(bytes, name, mime = 'application/pdf') {
+  const file = new File([bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime })], name, { type: mime });
+  return navigator.share({ files: [file], title: name });
+}
 export function download(bytes, name, mime = 'application/pdf') {
   const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = el('a', { href: url, download: name });
+  if (isIOS) a.target = '_blank'; // never replace the app page with the file viewer
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
