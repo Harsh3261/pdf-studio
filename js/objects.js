@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.3.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, measure } from './state.js?v=2.3.0';
-import * as SH from './shapes.js?v=2.3.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.4.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.4.0';
+import * as SH from './shapes.js?v=2.4.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -58,6 +58,14 @@ export function ensureDefs(svg) {
 function textGroup(o, g) {
   const f = frame(o.rect, o.rot || 0);
   const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
+  if (o.spans) { // rich text: one <text> per line, a <tspan> per bold/italic segment (real faces, no synthesis)
+    layoutRich(o).forEach((L, i) => {
+      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : 0, y: ASC * o.size + i * o.size * LINE, fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre' }, tg);
+      for (const sg of L.segs) { const cf = cssFont({ ...o, bold: sg.b, italic: sg.i }); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style }, t); ts.textContent = sg.t; }
+    });
+    if (!o.text && o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: 'rgba(124,108,255,.06)', stroke: '#8b7bff', 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg); }
+    return tg;
+  }
   const lines = layoutLines(o);
   const cf = cssFont(o);
   lines.forEach((ln, i) => {
