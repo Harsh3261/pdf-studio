@@ -1,13 +1,13 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.4.0';
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.4.0';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.4.0';
-import { reflowPage } from './objects.js?v=2.4.0';
-import { P, saveProps } from './tools.js?v=2.4.0';
-import { icon } from './icons.js?v=2.4.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.4.0';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.4.0';
-import { openSave, commitInline } from './panels.js?v=2.4.0';
+import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.5.0';
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.5.0';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.5.0';
+import { reflowPage } from './objects.js?v=2.5.0';
+import { P, saveProps } from './tools.js?v=2.5.0';
+import { icon } from './icons.js?v=2.5.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.5.0';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.5.0';
+import { openSave, commitInline } from './panels.js?v=2.5.0';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
@@ -41,7 +41,7 @@ function photoPage(a) {
   const [pw, ph] = PAGE, w = pw - 2 * M, maxH = Math.round(ph * 0.64);
   const k = Math.min(w / a.w, maxH / a.h);
   const iw = a.w * k, ih = a.h * k, x = (pw - iw) / 2, top = ph - M;
-  const img = { id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, top - ih, x + iw, top] };
+  const img = { id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, top - ih, x + iw, top], base: true }; // the page photo: part of the page, never grabbed
   const desc = textObj(M, top - ih - 12, { size: 11, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Tap to write the description', description: true });
   return { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, report: 'photo', objs: [img, desc] };
 }

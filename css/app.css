@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.4.0');
+@import url('fonts.css?v=2.5.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -44,7 +44,7 @@ button { cursor: pointer; }
 .page { position: relative; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.5); flex: none; touch-action: pan-x pan-y; }
 .page.drawing, .page.drawing * { touch-action: none; }
 .pcanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ovl { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ovl { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; touch-action: none; } /* browsers read touch-action from the <svg>, not its shapes: a touch that lands on an item is never a pan; bare page/photo touches don't hit the svg and still scroll */
 .ovl .obj { pointer-events: none; }
 .ovl .hit { pointer-events: all; cursor: move; touch-action: none; }
 .page.drawing .ovl .hit { pointer-events: none; }
@@ -288,3 +288,9 @@ body.kb #reportbar { display: none !important; }
 .tg.big { min-width: 44px; height: 40px; font-size: 17px; }
 .tg:disabled { opacity: .35; }
 #propbar .grp .tg { min-width: 38px; height: 38px; }
+
+.tg.nud { min-width: 40px; height: 40px; font-size: 18px; }
+
+/* The item bar never changes height with its contents (on desktop it sits above the page: a change would shift the page under the pointer). */
+#propbar { height: 56px; min-height: 56px; box-sizing: border-box; overflow-y: hidden; }
+#propbar .tg, #propbar .btn.small, #propbar .sel, #propbar .num, #propbar .tg.big, #propbar .tg.nud { max-height: 40px; }

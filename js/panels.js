@@ -1,13 +1,13 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.4.0';
-import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.4.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.4.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.4.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.4.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.4.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.4.0';
-import { icon } from './icons.js?v=2.4.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.4.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.5.0';
+import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.5.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.5.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.5.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.5.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.5.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.5.0';
+import { icon } from './icons.js?v=2.5.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.5.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -941,7 +941,7 @@ async function createFromPhotos() {
       const m = photos.size === 'fit' ? 0 : { none: 0, small: 18, large: 42 }[photos.margin];
       const k = Math.min((pw - 2 * m) / a.w, (ph - 2 * m) / a.h);
       const w = a.w * k, h = a.h * k, x = (pw - w) / 2, y = (ph - h) / 2;
-      entries.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, y, x + w, y + h] }] });
+      entries.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, y, x + w, y + h], base: true }] });
     }
     const fresh = !S.pages.length;
     if (fresh) startDoc('Photos.pdf'); else checkpoint();
