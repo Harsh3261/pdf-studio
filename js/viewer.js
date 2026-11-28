@@ -219,7 +219,7 @@ export async function syncPages() {
   const frag = [];
   for (const e of S.pages) {
     let pv = V.views.get(e.key);
-    if (!pv) { pv = new PageView(e); V.views.set(e.key, pv); io.observe(pv.el); V._far.observe(pv.el); }
+    if (!pv) { pv = new PageView(e); V.views.set(e.key, pv); V.hooks.viewCreated?.(pv); io.observe(pv.el); V._far.observe(pv.el); } // every page gets its input handlers here, however it was created
     pv.entry = e; frag.push(pv.el);
   }
   // reorder DOM to match

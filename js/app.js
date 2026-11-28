@@ -103,6 +103,7 @@ function init() {
   V.hooks.sigField = (pv, rect) => Panels.signInto(pv, rect);
   V.hooks.editLine = (pv, L) => Panels.editLine(pv, L);
   V.hooks.pinchStart = () => cancelDrag();
+  V.hooks.viewCreated = (pv) => { attachPage(pv); pv.el.classList.toggle('drawing', DRAW_TOOLS.has(V.tool)); };
   H.openText = (o, pv, isNew) => Panels.openText(o, pv, isNew);
   H.openNote = (o, pv, isNew) => Panels.openNote(o, pv, isNew);
   H.select = () => renderProps();
@@ -388,12 +389,9 @@ export async function insertFiles(files, at, fresh) {
     showEmpty(false);
     for (const pv of V.views.values()) pv.el.classList.toggle('drawing', DRAW_TOOLS.has(V.tool));
     await syncPages();
-    for (const pv of V.views.values()) if (!pv._att) { attachPage(pv); pv._att = true; pv.el.classList.toggle('drawing', DRAW_TOOLS.has(V.tool)); }
     if (fresh) { if (V.scroller.scrollTop < 40) V.scroller.scrollTop = 0; applyIntent(); } else if (added) { emit('pages'); toast(`${added} page${added > 1 ? 's' : ''} added.`); }
   } finally { busy(null); updateChrome(); }
 }
-// keep page listeners attached when new views appear
-onChange(() => { for (const pv of V.views.values()) if (!pv._att) { attachPage(pv); pv._att = true; pv.el.classList.toggle('drawing', DRAW_TOOLS.has(V.tool)); } });
 
 export async function fileToAsset(file, maxDim = 3000) {
   const url = URL.createObjectURL(file);
