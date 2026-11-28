@@ -1,7 +1,7 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.2.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.2.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE } from './objects.js?v=2.2.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.3.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.3.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE } from './objects.js?v=2.3.0';
 
 export const V = {
   zoom: 1, fit: 'width', views: new Map(), scroller: null, pagesEl: null,

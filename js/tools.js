@@ -1,15 +1,17 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.2.0';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.2.0';
-import { V, viewFor, redraw } from './viewer.js?v=2.2.0';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.2.0';
-import * as SH from './shapes.js?v=2.2.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.3.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.3.0';
+const RC = () => P.report?.color || '#ffd400';
+const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
+import { V, viewFor, redraw } from './viewer.js?v=2.3.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.3.0';
+import * as SH from './shapes.js?v=2.3.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
   ink: { color: '#e5383b', width: 2, opacity: 1 }, shape: { color: '#e5383b', fill: null, width: 2, opacity: 1 },
   line: { color: '#e5383b', width: 2, opacity: 1 }, text: { family: 'sans', size: 12, color: '#111111', bold: false, italic: false },
-  note: { color: '#ffd84d' }, marker: { color: '#e5383b', size: 22 }, stamp: { label: 'APPROVED', color: '#1a9b5b', date: true, opacity: 1 }, mark: { color: '#111111', width: 1.6 },
+  note: { color: '#ffd84d' }, marker: { color: '#e5383b', size: 22 }, report: { color: '#ffd400' }, stamp: { label: 'APPROVED', color: '#1a9b5b', date: true, opacity: 1 }, mark: { color: '#111111', width: 1.6 },
 };
 export const P = (() => { try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('pdfstudio.props') || '{}') }; } catch { return structuredClone(DEFAULTS); } })();
 export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify(P)); } catch { } };
@@ -198,9 +200,9 @@ function onUp(e, pv) {
     const r = normRect([d.x0, d.y0, d.x1, d.y1]);
     const big = (r[2] - r[0]) * V.zoom > 6 || (r[3] - r[1]) * V.zoom > 6;
     if (t === 'line' || t === 'arrow') {
-      if (big) addObj(entry, { type: 'line', pts: [d.x0, d.y0, d.x1, d.y1], arrow: t === 'arrow', color: P.line.color, width: P.line.width, opacity: P.line.opacity }, true);
+      if (big) addObj(entry, S.report ? { type: 'line', pts: [d.x0, d.y0, d.x1, d.y1], arrow: t === 'arrow', color: RC(), edge: '#1a1a1a', width: 3, opacity: 1 } : { type: 'line', pts: [d.x0, d.y0, d.x1, d.y1], arrow: t === 'arrow', color: P.line.color, width: P.line.width, opacity: P.line.opacity }, true);
     } else if (t === 'rect' || t === 'ellipse') {
-      if (big) addObj(entry, { type: 'shape', sub: t, rect: r, color: P.shape.color, fill: P.shape.fill, width: P.shape.width, opacity: P.shape.opacity }, true);
+      if (big) addObj(entry, S.report ? { type: 'shape', sub: t, rect: r, color: RC(), edge: '#1a1a1a', fill: null, width: 3, opacity: 1 } : { type: 'shape', sub: t, rect: r, color: P.shape.color, fill: P.shape.fill, width: P.shape.width, opacity: P.shape.opacity }, true);
     } else if (t === 'whiteout') { if (big) addObj(entry, { type: 'whiteout', rect: r, color: '#ffffff' }, true); }
     else if (t === 'redact') { if (big) addObj(entry, { type: 'redact', rect: r }, true); }
     else if (t === 'crop') {
@@ -242,13 +244,13 @@ function centeredRect(x, y, W, Hh, rot) { // content W×H centred on (x,y), upri
 }
 export async function placeAt(pv, t, x, y, rot) {
   const entry = pv.entry;
-  if (t === 'text') { const o = addObj(entry, makeText(x, y, rot, P.text, '')); H.openText?.(o, pv, true); H.toolDone?.(); return; }
+  if (t === 'text') { const o = addObj(entry, S.report ? { ...makeText(x, y, rot, { family: 'sans', size: 14, color: RC(), bold: true, italic: false }, ''), outline: '#1a1a1a' } : makeText(x, y, rot, P.text, '')); H.openText?.(o, pv, true); H.toolDone?.(); return; }
   if (t === 'date') { addObj(entry, makeText(x, y, rot, P.text, today())); H.toolDone?.(); return; }
   if (t === 'note') { const o = addObj(entry, { type: 'note', rect: rectFromAnchor(x, y, 20, 20, rot), rot, text: '', color: P.note.color }); H.openNote?.(o, pv, true); H.toolDone?.(); return; }
   if (t === 'marker') {
     const n = Math.max(0, ...entry.objs.filter(o => o.type === 'marker').map(o => o.n)) + 1;
     const d = P.marker.size || 22;
-    addObj(entry, { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color }, true);
+    addObj(entry, S.report ? { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: RC(), edge: '#1a1a1a', ink: inkOn(RC()) } : { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color }, true);
     return;
   }
   if (t === 'check' || t === 'cross' || t === 'dot') { addObj(entry, { type: 'mark', sub: t, rect: centeredRect(x, y, 14, 14, 0), color: P.mark.color, width: P.mark.width }, true); return; }
@@ -281,7 +283,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.2.0');
+  const { pageAnnots } = await import('./state.js?v=2.3.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }

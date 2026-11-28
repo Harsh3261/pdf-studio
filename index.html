@@ -12,15 +12,15 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=2.2.0">
+<link rel="stylesheet" href="css/app.css?v=2.3.0">
 </head>
 <body>
 <div id="app">
   <header id="top">
-    <div class="brand" aria-label="PDF Studio">
+    <button type="button" class="brand" id="btnHome" aria-label="PDF Studio – start screen" title="Start screen">
       <svg viewBox="0 0 32 32" class="logo" aria-hidden="true"><path d="M8 3h11l7 7v19H8z" fill="#1e2230" stroke="#8b7bff" stroke-width="2" stroke-linejoin="round"/><path d="M19 3v7h7" fill="none" stroke="#8b7bff" stroke-width="2" stroke-linejoin="round"/><path d="M12 17h10M12 21h10M12 25h6" stroke="#4fd1b5" stroke-width="2" stroke-linecap="round"/></svg>
       <span class="bname">PDF Studio</span>
-    </div>
+    </button>
     <button class="ib" id="btnOpen" type="button" title="Open PDF (Ctrl+O)" aria-label="Open PDF"></button>
     <button type="button" id="docTitle" class="doc-title" title="Rename"></button>
     <div class="spacer"></div>
@@ -60,6 +60,7 @@
   <div id="propbar" hidden></div>
   <nav id="toolstrip" hidden aria-label="Tools"></nav>
   <nav id="tabs" role="tablist" aria-label="Tool groups" hidden></nav>
+  <nav id="reportbar" aria-label="Photo Report"></nav>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
@@ -69,6 +70,7 @@
 <input type="file" id="fileInsert" accept="application/pdf,.pdf" multiple hidden>
 <input type="file" id="fileImage" accept="image/*" hidden>
 <input type="file" id="fileImages" accept="image/*" multiple hidden>
-<script type="module" src="js/app.js?v=2.2.0"></script>
+<input type="file" id="fileReport" accept="image/*" multiple hidden>
+<script type="module" src="js/app.js?v=2.3.0"></script>
 </body>
 </html>

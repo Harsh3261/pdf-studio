@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.2.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines } from './state.js?v=2.2.0';
-import * as SH from './shapes.js?v=2.2.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.3.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, measure } from './state.js?v=2.3.0';
+import * as SH from './shapes.js?v=2.3.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -62,14 +62,15 @@ function textGroup(o, g) {
   const cf = cssFont(o);
   lines.forEach((ln, i) => {
     const t = svgEl('text', {
-      x: 0, y: ASC * o.size + i * o.size * LINE, fill: o.color, 'font-size': o.size, 'font-family': `"${cf.family}"`,
+      x: o.align === 'center' ? Math.max(0, (f.W - measure(ln, o)) / 2) : 0, y: ASC * o.size + i * o.size * LINE, fill: o.color, 'font-size': o.size, 'font-family': `"${cf.family}"`,
       'font-weight': cf.weight, 'font-style': cf.style, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre',
+      ...(o.outline ? { stroke: o.outline, 'stroke-width': o.size * 0.06, 'stroke-linejoin': 'round' } : {}),
     }, tg);
     t.textContent = ln;
   });
   if (!o.text) {
     svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: o.placeholder ? 'rgba(124,108,255,.06)' : 'none', stroke: o.placeholder ? '#8b7bff' : o.color, 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg);
-    if (o.placeholder) { const t = svgEl('text', { x: 4, y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; }
+    if (o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; }
   }
   return tg;
 }
@@ -92,6 +93,7 @@ export function drawObj(o, g) {
       break;
     case 'shape': {
       const d = SH.toSvgD(o.sub === 'ellipse' ? SH.ellipsePath(o.rect) : SH.rectPath(o.rect));
+      if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, fill: 'none', 'stroke-opacity': op }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, fill: o.fill || 'none', 'fill-opacity': op, 'stroke-opacity': op, 'stroke-linejoin': 'miter' }, root);
       svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, 10), fill: o.fill ? 'transparent' : 'none', class: 'hit' }, root);
       break;
@@ -99,6 +101,7 @@ export function drawObj(o, g) {
     case 'line': {
       const [x1, y1, x2, y2] = o.pts;
       const d = SH.toSvgD([['M', x1, y1], ['L', x2, y2], ...(o.arrow ? SH.arrowHead(x1, y1, x2, y2, o.width) : [])]);
+      if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
       svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, 12), fill: 'none', class: 'hit' }, root);
       break;
@@ -151,9 +154,9 @@ export function drawObj(o, g) {
       const f = frame(o.rect, o.rot || 0);
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, root);
       const d = Math.min(f.W, f.H), r = d / 2;
-      svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color, stroke: '#ffffff', 'stroke-width': 1.5 }, tg);
+      svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color, stroke: o.edge || '#ffffff', 'stroke-width': 1.5 }, tg);
       const fs = markerFont(o.n, d);
-      const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
+      const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
       t.textContent = String(o.n);
       svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
       break;
@@ -184,3 +187,15 @@ export function drawObj(o, g) {
 export const markerFont = (n, d) => d * (String(n).length > 2 ? 0.42 : String(n).length > 1 ? 0.5 : 0.6);
 const mc = document.createElement('canvas').getContext('2d');
 export function stampTextWidth(label, fs) { mc.font = `700 100px "Arimo"`; return mc.measureText(label).width / 100 * fs; }
+
+// Objects that sit just below another one (report: rule under the caption, "Created" line under the rule).
+export function reflowPage(entry) {
+  let moved = false;
+  for (const o of entry.objs) {
+    if (!o.below) continue;
+    const t = entry.objs.find(x => x.id === o.below); if (!t) continue;
+    const dy = (t.rect[1] - (o.gap ?? 4)) - o.rect[3];
+    if (Math.abs(dy) > 0.01) { translateObj(o, 0, dy); moved = true; }
+  }
+  return moved;
+}
