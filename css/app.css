@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.2.0');
+@import url('fonts.css?v=2.3.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -266,3 +266,18 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; p
 .ib.sm svg { width: 18px; height: 18px; }
 
 .maker .ver { display: block; font: 11px var(--mono); color: var(--dim); opacity: .8; margin-top: 4px; }
+
+/* start-screen button in the header */
+.brand { background: none; border: 0; color: inherit; padding: 4px 6px 4px 2px; border-radius: 10px; cursor: pointer; }
+.brand:hover { background: var(--raised); }
+/* Photo Report section: one bottom bar, nothing else */
+#reportbar { grid-area: rbar; display: none; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + var(--safe-b)); gap: 4px; }
+body.report-mode #reportbar { display: flex; }
+body.report-mode #tabs, body.report-mode #toolstrip, body.report-mode #tray { display: none !important; }
+body.report-mode #app { grid-template-rows: var(--top-h) 1fr auto auto !important; grid-template-areas: "top" "main" "prop" "rbar" !important; }
+.rb { flex: 1 1 0; min-width: 0; height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--text); font-size: 11.5px; font-weight: 600; }
+.rb svg { width: 24px; height: 24px; }
+.rb[aria-pressed="true"] { background: rgba(139,123,255,.18); border-color: rgba(139,123,255,.7); }
+.rb.primary { background: var(--accent); color: var(--accent-ink); }
+@media (min-width: 900px) { #reportbar { justify-content: center; } .rb { flex: 0 0 110px; } }
+body.kb #reportbar { display: none !important; }

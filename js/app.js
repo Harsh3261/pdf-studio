@@ -1,15 +1,16 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.2.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.2.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.2.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.2.0';
-import { fitText, TYPE_LABEL } from './objects.js?v=2.2.0';
-import { icon } from './icons.js?v=2.2.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.2.0';
-import * as Panels from './panels.js?v=2.2.0';
-import * as ViewerMod from './viewer.js?v=2.2.0';
-import * as StateMod from './state.js?v=2.2.0';
-import * as SaveMod from './save.js?v=2.2.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.3.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.3.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.3.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.3.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.3.0';
+import { icon } from './icons.js?v=2.3.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.3.0';
+import * as Panels from './panels.js?v=2.3.0';
+import * as Report from './report.js?v=2.3.0';
+import * as ViewerMod from './viewer.js?v=2.3.0';
+import * as StateMod from './state.js?v=2.3.0';
+import * as SaveMod from './save.js?v=2.3.0';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
@@ -19,14 +20,14 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.3.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
   ['edit', 'Edit PDF', 'Change existing text, add text and images', 'edit'],
   ['sign', 'Fill & Sign', 'Fill forms, sign, add dates and ticks', 'sign'],
   ['photos', 'Photos to PDF', 'Turn photos or scans into one PDF', 'image'],
-  ['guide', 'Photo guide', 'Photos with circles, arrows, numbers and captions', 'guide'],
+  ['report', 'Photo Report', 'Mark up photos, describe them, get one PDF', 'guide'],
   ['merge', 'Merge PDFs', 'Combine several PDFs into one', 'insert'],
   ['comment', 'Comment', 'Highlight, draw, sticky notes, stamps', 'comment'],
   ['organize', 'Organize pages', 'Reorder, rotate, delete or add pages', 'grid'],
@@ -77,7 +78,8 @@ function init() {
   const tiles = $('#tiles');
   for (const [id, label, sub, ic] of TILES) tiles.append(el('button', { type: 'button', class: 'tile', 'data-tile': id, html: `<span class="ti">${icon(ic)}</span><span class="tl">${label}</span><span class="ts">${sub}</span>`, onclick: () => {
     if (id === 'blank') return newBlank();
-    if (id === 'photos' || id === 'guide') { Panels.openPhotos(false, id === 'guide' ? 'guide' : 'pages'); $('#fileImages').click(); return; }
+    if (id === 'photos') { Panels.openPhotos(); $('#fileImages').click(); return; }
+    if (id === 'report') { Report.openReportStart(); return; }
     pendingIntent = id; openPicker();
   } }));
   $('#bannerDone').onclick = () => setTool(TABS.find(t => t.id === curTab).def);
@@ -90,6 +92,9 @@ function init() {
   $('#fileOpen').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
   $('#fileInsert').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) insertFiles(f, Panels.insertIndex()); };
   $('#fileImages').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Panels.photosAdd(f); };
+  $('#fileReport').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Report.photosChosen(f); };
+  $('#btnHome').onclick = () => goHome();
+  Report.buildReportBar();
   $('#fileImage').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); else setTool('select'); };
   $('#zIn').onclick = () => setZoom(V.zoom * 1.25); $('#zOut').onclick = () => setZoom(V.zoom / 1.25);
   $('#zVal').onclick = () => setZoom(null, V.fit === 'width' ? 'page' : 'width');
@@ -115,7 +120,7 @@ function init() {
   H.pendingAsset = (t) => Panels.pendingAsset(t);
   H.afterCreate = (o) => { if (o.type === 'textedit' || o.type === 'text') { /* sheet handles */ } };
   H.afterPlace = () => { };
-  H.toolDone = () => { const d = TABS.find(t => t.id === curTab).def; if (V.tool !== d) setTool(d); };
+  H.toolDone = () => { const d = S.report ? 'select' : TABS.find(t => t.id === curTab).def; if (V.tool !== d) setTool(d); };
   V.hooks.zoomed = () => { updateIndicator(); Panels.refreshLive?.(); };
   window.addEventListener('resize', debounce(async () => { if (V.fit && S.pages.length) { await layoutAll(); redrawAll(); Panels.refreshLive?.(); } if (!narrow()) closeTray(); setTab(curTab, true); }, 200));
   initDoubleTap();
@@ -127,8 +132,15 @@ function init() {
     // the service worker asks which release this window runs, so it only ever reloads windows running old code
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'pdfstudio-version?' && e.ports[0]) e.ports[0].postMessage({ version: APP_VERSION }); });
     navigator.serviceWorker.startMessages?.();
-    navigator.serviceWorker.ready.then(reg => reg.active?.postMessage({ type: 'warm' })).catch(() => { });
-    navigator.serviceWorker.addEventListener('controllerchange', () => navigator.serviceWorker.controller?.postMessage({ type: 'warm' })); // a new release took over: let it cache itself for offline use
+    // Ask a worker to fill its offline cache only if it is THIS release (an older worker must not touch the new cache).
+    const warmIfSame = (w) => {
+      if (!w) return;
+      const ch = new MessageChannel(); const t = setTimeout(() => ch.port1.close(), 1500);
+      ch.port1.onmessage = (ev) => { clearTimeout(t); if (ev.data?.version === 'pdfstudio-' + APP_VERSION) w.postMessage({ type: 'warm' }); };
+      try { w.postMessage({ type: 'sw-version?' }, [ch.port2]); } catch { }
+    };
+    navigator.serviceWorker.ready.then(reg => warmIfSame(reg.active)).catch(() => { });
+    navigator.serviceWorker.addEventListener('controllerchange', () => warmIfSame(navigator.serviceWorker.controller));
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => { }); checkUpdate(); } });
     }).catch(() => { });
@@ -161,7 +173,7 @@ function rerenderSrc(src) { for (const pv of V.views.values()) if (pv.entry.src 
 function markDirty() { S.dirty = true; updateChrome(); }
 
 async function onModelChange(kind, key) {
-  if (kind === 'objs') { redraw(key); if (V.textEditMode) rebuildLayers(); Panels.refreshLive?.(); }
+  if (kind === 'objs') { const pe = S.pages.find(p => p.key === key); if (pe) reflowPage(pe); redraw(key); if (V.textEditMode) rebuildLayers(); Panels.refreshLive?.(); }
   else if (kind === 'pages' || kind === 'all') {
     if (V.selected && !S.pages.some(p => p.key === V.selPage)) select(null, null);
     await syncPages(); redrawAll(); rebuildLayers();
@@ -221,6 +233,11 @@ export function setTab(id, silent) {
   if (!tools.includes(V.tool)) setTool(tab.def); else markTools();
 }
 function closeTray() { $('#tray').hidden = true; }
+async function goHome() {
+  if (!S.pages.length) return;
+  if (S.dirty) { const ok = await modal('Back to the start screen', 'Close this document? Unsaved changes will be lost.', [{ label: 'Keep editing', value: false }, { label: 'Close it', value: true, danger: true }]); if (!ok) return; }
+  closeDocument();
+}
 async function renameDoc() {
   if (!S.pages.length) return;
   const v = await promptText('Rename file', 'File name', baseName(S.fileName || 'document'));
@@ -244,7 +261,7 @@ function initDoubleTap() {
   });
   $('#scroller').addEventListener('dblclick', (e) => { if (!e.target.closest('.obj')) go(e); });
 }
-function markTools() { for (const b of $$('#toolstrip .tool[aria-pressed]')) b.setAttribute('aria-pressed', String(b.dataset.t === V.tool)); }
+function markTools() { for (const b of $$('#toolstrip .tool[aria-pressed], #tray .tool[aria-pressed]')) b.setAttribute('aria-pressed', String(b.dataset.t === V.tool)); Report.markReportBar(); }
 export async function setTool(t) {
   const prev = V.tool;
   if (prev === t && !['image'].includes(t)) { markTools(); renderProps(); return; }
@@ -284,7 +301,7 @@ export function renderProps() {
   const add = (...n) => pb.append(...n);
   const info = (t, warn) => el('span', { class: 'info' + (warn ? ' warn' : ''), text: t });
   const btn = (ic, label, fn, cls = '') => el('button', { type: 'button', class: 'btn small ' + cls, html: icon(ic) + `<span>${label}</span>`, onclick: fn });
-  const colorCtl = (list, cur, apply, none) => swatches(list, cur, apply, none);
+  const colorCtl = (list, cur, apply, none) => swatches(S.report && list !== HILITE ? Report.MARKUP_COLOURS : list, cur, apply, none);
   if (o) {
     add(info(TYPE_LABEL[o.type] + (o.sig ? ` (visual ${o.sig})` : '')));
     if (o.type === 'markup') { add(colorCtl(o.sub === 'highlight' ? HILITE : STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c'))); if (o.sub === 'highlight') add(range('Opacity', 0.15, 1, 0.05, o.opacity, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%')); add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true))); }
@@ -317,6 +334,10 @@ export function renderProps() {
     pb.hidden = false; return;
   }
   const t = V.tool, pk = propKey(t);
+  if (S.report && ['ellipse', 'arrow', 'marker', 'text'].includes(t)) {
+    add(el('label', { text: 'Markup colour' }), swatches(Report.MARKUP_COLOURS, Report.reportColour(), (c) => Report.setReportColour(c), false, true));
+    pb.hidden = false; return;
+  }
   if (['highlight', 'underline', 'strike'].includes(t)) { add(colorCtl(t === 'highlight' ? HILITE : STROKE, P[t].color, (c) => setProp(t, 'color', c))); if (t === 'highlight') add(range('Opacity', 0.15, 1, 0.05, P[t].opacity, (v, f) => setProp(t, 'opacity', v, f), v => Math.round(v * 100) + '%')); }
   else if (['ink', 'rect', 'ellipse', 'line', 'arrow'].includes(t)) {
     add(colorCtl(STROKE, P[pk].color, (c) => setProp(t, 'color', c)));
@@ -375,7 +396,8 @@ async function askPassword(name, wrong) {
 }
 function startDoc(name) {
   for (const s of S.sources) s.pdf.destroy?.();
-  S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.fileName = name; S.fileHandle = null; S.dirty = false;
+  S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.fileName = name; S.fileHandle = null; S.dirty = false; S.report = false;
+  Report.leaveReportMode();
   resetCaches(); clearHistory(); select(null, null);
   V.hits = []; V.fit = 'width'; V.current = 0;
 }
@@ -520,7 +542,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.2.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.3.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

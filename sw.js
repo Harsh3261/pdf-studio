@@ -2,11 +2,11 @@
 // Files are processed on the device; nothing is uploaded.
 // Update safety: the page is always fetched fresh when online; code/CSS URLs carry ?v=VERSION,
 // so this worker can only ever answer with files of its own release, never a previous one.
-const VERSION = 'pdfstudio-2.2.0';
+const VERSION = 'pdfstudio-2.3.0';
 const PRECACHE = [
   "./",
-  "css/app.css?v=2.2.0",
-  "css/fonts.css?v=2.2.0",
+  "css/app.css?v=2.3.0",
+  "css/fonts.css?v=2.3.0",
   "fonts/arimo-latin-400-italic.woff2",
   "fonts/arimo-latin-400-normal.woff2",
   "fonts/arimo-latin-700-italic.woff2",
@@ -78,22 +78,23 @@ const PRECACHE = [
   "icons/icon.svg",
   "icons/maskable-512.png",
   "index.html",
-  "js/app.js?v=2.2.0",
-  "js/icons.js?v=2.2.0",
-  "js/lib.js?v=2.2.0",
-  "js/objects.js?v=2.2.0",
-  "js/panels.js?v=2.2.0",
-  "js/save.js?v=2.2.0",
-  "js/shapes.js?v=2.2.0",
-  "js/state.js?v=2.2.0",
-  "js/tools.js?v=2.2.0",
-  "js/ui.js?v=2.2.0",
-  "js/viewer.js?v=2.2.0",
+  "js/app.js?v=2.3.0",
+  "js/icons.js?v=2.3.0",
+  "js/lib.js?v=2.3.0",
+  "js/objects.js?v=2.3.0",
+  "js/panels.js?v=2.3.0",
+  "js/report.js?v=2.3.0",
+  "js/save.js?v=2.3.0",
+  "js/shapes.js?v=2.3.0",
+  "js/state.js?v=2.3.0",
+  "js/tools.js?v=2.3.0",
+  "js/ui.js?v=2.3.0",
+  "js/viewer.js?v=2.3.0",
   "manifest.webmanifest",
-  "vendor/fontkit.umd.min.js?v=2.2.0",
-  "vendor/pdf-lib.esm.min.js?v=2.2.0",
-  "vendor/pdf.min.mjs?v=2.2.0",
-  "vendor/pdf.worker.min.mjs?v=2.2.0",
+  "vendor/fontkit.umd.min.js?v=2.3.0",
+  "vendor/pdf-lib.esm.min.js?v=2.3.0",
+  "vendor/pdf.min.mjs?v=2.3.0",
+  "vendor/pdf.worker.min.mjs?v=2.3.0",
   "vendor/standard_fonts/FoxitDingbats.pfb",
   "vendor/standard_fonts/FoxitFixed.pfb",
   "vendor/standard_fonts/FoxitFixedBold.pfb",
@@ -115,15 +116,25 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
 });
 async function warm() {
-  // an outgoing release may still have written to its own cache after activation deleted it: remove it again
-  for (const k of await caches.keys()) if (k !== VERSION && k.startsWith('pdfstudio')) await caches.delete(k);
+  // remove caches of OLDER releases only (an outgoing release may have re-created its own); never touch a newer one
+  for (const k of await caches.keys()) if (k !== VERSION && k.startsWith('pdfstudio') && older(k, VERSION)) await caches.delete(k);
   const c = await caches.open(VERSION);
   for (const u of PRECACHE) {
     if (await c.match(u)) continue;
     try { const r = await fetch(fresh(u)); if (r.ok) await c.put(u, r); } catch { /* offline: try again next visit */ }
   }
 }
-self.addEventListener('message', (e) => { if (e.data && e.data.type === 'warm') e.waitUntil(warm()); });
+function older(a, b) { // 'pdfstudio-2.1.0' older than 'pdfstudio-2.2.1'?
+  const n = (k) => (k.match(/(\d+)\.(\d+)\.(\d+)/) || [0, 0, 0, 0]).slice(1).map(Number);
+  const x = n(a), y = n(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+self.addEventListener('message', (e) => {
+  if (!e.data) return;
+  if (e.data.type === 'warm') e.waitUntil(warm());
+  if (e.data.type === 'sw-version?' && e.ports[0]) e.ports[0].postMessage({ version: VERSION });
+});
 self.addEventListener('activate', (e) => {
   const done = (async () => {
     const old = (await caches.keys()).filter(k => k !== VERSION);

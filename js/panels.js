@@ -1,13 +1,13 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.2.0';
-import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.2.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.2.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.2.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL } from './objects.js?v=2.2.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.2.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.2.0';
-import { icon } from './icons.js?v=2.2.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.2.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.3.0';
+import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.3.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.3.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.3.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.3.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.3.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.3.0';
+import { icon } from './icons.js?v=2.3.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.3.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -95,7 +95,7 @@ export function openText(o, pv, isNew) {
     const sh = baselineShift(cf) * t.size * z;
     Object.assign(ta.style, {
       left: ax + 'px', top: ay + 'px', width: (t.wrapW ? t.wrapW * z + 2 : Math.max(f.W * z + t.size * z * 1.5, 60)) + 'px', height: Math.max(f.H * z, t.size * z * LINE) + 4 + 'px',
-      whiteSpace: t.wrapW ? 'pre-wrap' : 'pre', overflowWrap: t.wrapW ? 'break-word' : 'normal',
+      whiteSpace: t.wrapW ? 'pre-wrap' : 'pre', overflowWrap: t.wrapW ? 'break-word' : 'normal', textAlign: t.align === 'center' ? 'center' : 'left',
       fontFamily: `"${cf.family}"`, fontWeight: cf.weight, fontStyle: cf.style, fontSize: t.size * z + 'px', lineHeight: LINE * t.size * z + 'px', color: t.color,
       transform: `rotate(${-ang}deg) translateY(${-sh}px)`,
     });
@@ -796,7 +796,7 @@ function openExport(focus = 'save') {
 export { openExport, orgSel, readFile, normRect, frame, rerender, srcById, imagesAsPages, fileToAsset, promptText };
 
 // ---------- Photos to PDF ----------
-const photos = { list: [], size: 'letter', margin: 'small', quality: 'high', mode: 'pages', title: true, steps: true };
+const photos = { list: [], size: 'letter', margin: 'small', quality: 'high' };
 const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
 export function photosAdd(files) {
   const imgs = files.filter(f => f.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
@@ -812,12 +812,9 @@ export function photosAdd(files) {
     openPhotos();
   })();
 }
-export function openPhotos(pick, mode) {
-  if (mode) photos.mode = mode;
-  const guide = photos.mode === 'guide';
-  openSheet(guide ? 'Photo guide' : 'Photos to PDF', (b) => {
-    b.append(el('div', { class: 'row' }, seg([['pages', 'Plain pages'], ['guide', 'Photo guide']], photos.mode, (v) => { openPhotos(false, v); })));
-    b.append(el('p', { class: 'hint', text: guide ? 'Each photo gets its own page with a caption band underneath for the explanation. After creating it, circle, point and number things on the photo, then tap the caption to write.' : 'Pick photos or scans, put them in order, then create the PDF. Each photo becomes one page.' }));
+export function openPhotos(pick) {
+  openSheet('Photos to PDF', (b) => {
+    b.append(el('p', { class: 'hint', text: 'Pick photos or scans, put them in order, then create the PDF. Each photo becomes one page.' }));
     const grid = el('div', { class: 'pgrid' });
     const draw = () => {
       grid.innerHTML = '';
@@ -831,19 +828,12 @@ export function openPhotos(pick, mode) {
       });
       grid.append(el('button', { type: 'button', class: 'pcard add', html: icon('insert') + '<span>Add photos</span>', onclick: () => $('#fileImages').click() }));
       create.disabled = !photos.list.length;
-      create.querySelector('span').textContent = S.pages.length ? `Add ${photos.list.length} page${photos.list.length === 1 ? '' : 's'} to this PDF` : `Create ${guide ? 'guide' : 'PDF'} (${photos.list.length} page${photos.list.length === 1 ? '' : 's'})`;
+      create.querySelector('span').textContent = S.pages.length ? `Add ${photos.list.length} page${photos.list.length === 1 ? '' : 's'} to this PDF` : `Create PDF (${photos.list.length} page${photos.list.length === 1 ? '' : 's'})`;
     };
     const create = el('button', { type: 'button', class: 'btn primary big wide', html: icon('check') + '<span></span>' });
     b.append(grid);
-    if (guide) {
-      if (photos.size === 'fit') photos.size = 'letter';
-      b.append(el('div', { class: 'col' }, el('label', { text: 'Page size' }), seg([['letter', 'Letter'], ['a4', 'A4']], photos.size, (v) => { photos.size = v; })));
-      b.append(check('Title line at the top of each page', photos.title, (v) => { photos.title = v; }));
-      b.append(check('Number the steps (Step 1, Step 2…)', photos.steps, (v) => { photos.steps = v; }));
-    } else {
-      b.append(el('div', { class: 'col' }, el('label', { text: 'Page size' }), seg([['letter', 'Letter'], ['a4', 'A4'], ['fit', 'Fit photo']], photos.size, (v) => { photos.size = v; })));
-      b.append(el('div', { class: 'col' }, el('label', { text: 'Margins' }), seg([['none', 'None'], ['small', 'Small'], ['large', 'Large']], photos.margin, (v) => { photos.margin = v; })));
-    }
+    b.append(el('div', { class: 'col' }, el('label', { text: 'Page size' }), seg([['letter', 'Letter'], ['a4', 'A4'], ['fit', 'Fit photo']], photos.size, (v) => { photos.size = v; })));
+    b.append(el('div', { class: 'col' }, el('label', { text: 'Margins' }), seg([['none', 'None'], ['small', 'Small'], ['large', 'Large']], photos.margin, (v) => { photos.margin = v; })));
     b.append(el('div', { class: 'col' }, el('label', { text: 'Quality' }), seg([['high', 'High'], ['small', 'Smaller file']], photos.quality, (v) => { photos.quality = v; })));
     create.onclick = () => createFromPhotos();
     b.append(el('div', { class: 'save-actions' }, create));
@@ -868,7 +858,6 @@ async function createFromPhotos() {
     const entries = [];
     for (let a of photos.list) {
       if (photos.quality === 'small') a = await shrink(a, 1800, 0.8);
-      if (photos.mode === 'guide') { entries.push(guidePage(a, entries.length + (S.pages.length ? S.pages.filter(p => p.guide).length : 0))); continue; }
       let pw, ph;
       if (photos.size === 'fit') { const k = 792 / Math.max(a.w, a.h); pw = Math.round(a.w * k); ph = Math.round(a.h * k); }
       else { [pw, ph] = PAGE[photos.size]; if (a.w > a.h) [pw, ph] = [ph, pw]; }
@@ -878,35 +867,12 @@ async function createFromPhotos() {
       entries.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, y, x + w, y + h] }] });
     }
     const fresh = !S.pages.length;
-    if (fresh) startDoc(photos.mode === 'guide' ? 'Photo guide.pdf' : 'Photos.pdf'); else checkpoint();
+    if (fresh) startDoc('Photos.pdf'); else checkpoint();
     const at = fresh ? 0 : insertIndex();
     S.pages.splice(at, 0, ...entries);
     photos.list = [];
     closeSheet(true); showEmpty(false); emit('pages');
     if (fresh) { S.dirty = true; updateChrome(); }
-    if (photos.mode === 'guide') { setTab('comment', true); setTool('select'); toast('Circle, point (arrow) or number things on each photo, then tap the caption band to write the explanation.'); }
-    else toast(`${entries.length} page${entries.length > 1 ? 's' : ''} created. Tap Save to keep the PDF.`);
+    toast(`${entries.length} page${entries.length > 1 ? 's' : ''} created. Tap Save to keep the PDF.`);
   } finally { busy(null); }
-}
-
-// Guide page: optional title, photo on top, caption band (Step N + wrapped explanation) at the bottom.
-function captionText(x, y, opts) {
-  const o = { id: uid(), type: 'text', rect: [x, y, x + 1, y + 1], rot: 0, text: '', family: 'sans', size: 12, color: '#111111', bold: false, italic: false, ...opts };
-  const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(x, y, W, H, 0);
-  return o;
-}
-function guidePage(a, index) {
-  const [pw, ph] = PAGE[photos.size] || PAGE.letter;
-  const m = 36, bandH = Math.round(ph * 0.24), titleH = photos.title ? 30 : 0;
-  const objs = [];
-  if (photos.title) objs.push(captionText(m, ph - m, { size: 16, bold: true, wrapW: pw - 2 * m, keepEmpty: true, placeholder: 'Tap to add a title' }));
-  const top = ph - m - titleH - (photos.title ? 6 : 0), bottom = m + bandH + 14;
-  const k = Math.min((pw - 2 * m) / a.w, (top - bottom) / a.h);
-  const w = a.w * k, h = a.h * k, x = (pw - w) / 2, y = top - h;
-  objs.push({ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, y, x + w, y + h] });
-  objs.push({ id: uid(), type: 'panel', rect: [m, m, pw - m, m + bandH], fill: '#f3f4f7', stroke: '#c9ced8' });
-  let cy = m + bandH - 10;
-  if (photos.steps) { objs.push(captionText(m + 12, cy, { size: 11, bold: true, color: '#4b5068', text: `Step ${index + 1}` })); cy -= 20; }
-  objs.push(captionText(m + 12, cy, { size: 12, wrapW: pw - 2 * m - 24, keepEmpty: true, placeholder: 'Tap to write the explanation for this photo' }));
-  return { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, guide: true, objs };
 }

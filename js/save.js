@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.2.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines } from './state.js?v=2.2.0';
-import { objBBox, stampTextWidth, markerFont } from './objects.js?v=2.2.0';
-import * as SH from './shapes.js?v=2.2.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.3.0';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines } from './state.js?v=2.3.0';
+import { objBBox, stampTextWidth, markerFont } from './objects.js?v=2.3.0';
+import * as SH from './shapes.js?v=2.3.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -54,6 +54,7 @@ async function markOps(o, res, doc, fonts) {
     case 'shape': {
       alpha(op, op);
       const path = o.sub === 'ellipse' ? SH.ellipsePath(o.rect) : SH.rectPath(o.rect);
+      if (o.edge) ops.push(strokeRgb(o.edge), PL.setLineWidth(o.width + 2), ...pathOps(path), PL.stroke());
       ops.push(strokeRgb(o.color), PL.setLineWidth(o.width));
       if (o.fill) ops.push(fillRgb(o.fill), ...pathOps(path), o.width > 0 ? PL.fillAndStroke() : PL.fill());
       else ops.push(...pathOps(path), PL.stroke());
@@ -62,6 +63,7 @@ async function markOps(o, res, doc, fonts) {
     case 'line': {
       alpha(1, op);
       const [x1, y1, x2, y2] = o.pts;
+      if (o.edge) { ops.push(strokeRgb(o.edge), PL.setLineWidth(o.width + 2), PL.setLineCap(1), PL.setLineJoin(1), ...pathOps([['M', x1, y1], ['L', x2, y2]]), PL.stroke()); if (o.arrow) ops.push(...pathOps(SH.arrowHead(x1, y1, x2, y2, o.width)), PL.stroke()); }
       ops.push(strokeRgb(o.color), PL.setLineWidth(o.width), PL.setLineCap(1), PL.setLineJoin(1), ...pathOps([['M', x1, y1], ['L', x2, y2]]), PL.stroke());
       if (o.arrow) ops.push(...pathOps(SH.arrowHead(x1, y1, x2, y2, o.width)), PL.stroke());
       break;
@@ -171,7 +173,7 @@ async function addAnnotation(doc, page, o, fonts, author) {
   const ctx = doc.context;
   const res = apResources(ctx);
   const ops = await markOps(o, res, doc, fonts);
-  const bbox = padRect(objBBox(o), (o.width || 1) + 1);
+  const bbox = padRect(objBBox(o), (o.width || 1) + (o.edge ? 3 : 1));
   const ap = ctx.register(ctx.formXObject(ops, { BBox: bbox, Resources: res.dict() }));
   const [r, g, b] = hexToRgb(o.color || '#000000');
   const d = {
@@ -210,9 +212,9 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const res = pageResources(page, doc.context), fk = res.font(font.ref);
     const fs = markerFont(o.n, d), label = String(o.n), tw = font.widthOfTextAtSize(label, fs);
     const cx = f.W / 2, cy = f.H / 2, rr = d / 2 - 0.75;
-    page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), fillRgb(o.color), strokeRgb('#ffffff'), PL.setLineWidth(1.5),
+    page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), fillRgb(o.color), strokeRgb(o.edge || '#ffffff'), PL.setLineWidth(1.5),
       ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), PL.fillAndStroke(),
-      fillRgb('#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label)), PL.endText(), PL.popGraphicsState());
+      fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label)), PL.endText(), PL.popGraphicsState());
     return;
   }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
@@ -226,11 +228,15 @@ async function drawContent(doc, page, o, fonts, imgCache) {
       const ln = lines[i]; if (!ln) continue;
       const v = ASC * o.size + i * o.size * LINE;
       const bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
-      let adv = 0;
-      for (const run of await fontRuns(doc, fonts, o, ln)) {
+      const runs = await fontRuns(doc, fonts, o, ln);
+      let adv = o.align === 'center' ? Math.max(0, (f.W - runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0)) / 2) : 0;
+      // outlined text (photo labels): one pass, fill + dark outline, so the words exist once in the file
+      if (o.outline) page.pushOperators(PL.pushGraphicsState(), PL.setTextRenderingMode(PL.TextRenderingMode.FillAndOutline), strokeRgb(o.outline), PL.setLineWidth(o.size * 0.06), PL.setLineJoin(1));
+      for (const run of runs) {
         page.drawText(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op });
         adv += run.font.widthOfTextAtSize(run.text, o.size);
       }
+      if (o.outline) page.pushOperators(PL.popGraphicsState());
     }
     return;
   }
