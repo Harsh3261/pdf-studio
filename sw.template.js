@@ -14,6 +14,8 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
 });
 async function warm() {
+  // an outgoing release may still have written to its own cache after activation deleted it: remove it again
+  for (const k of await caches.keys()) if (k !== VERSION && k.startsWith('pdfstudio')) await caches.delete(k);
   const c = await caches.open(VERSION);
   for (const u of PRECACHE) {
     if (await c.match(u)) continue;

@@ -22,6 +22,7 @@ const P = {
   insert: 'M12 5v14 M5 12h14', blank: 'M6 3h9l4 4v14H6z M12 10v7 M8.5 13.5h7', extract: 'M6 3h9l4 4v14H6z M12 9v8 M9 14l3 3 3-3', split: 'M4 4h7v16H4z M13 4h7v16h-7z',
   copy: 'M8 8h12v12H8z M4 16V4h12', share: 'M12 3v12 M7 7l5-4 5 4 M5 12v8h14v-8', compress: 'M4 4l6 6 M10 5v5H5 M20 20l-6-6 M14 19v-5h5 M20 4l-6 6 M14 5v5h5 M4 20l6-6 M10 19v-5H5',
   pngs: 'M4 5h16v14H4z M4 16l5-5 4 4 2-2 5 5', more: 'M5 12h.01 M12 12h.01 M19 12h.01', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', drag: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
+  marker: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M10.5 9.5 12.5 8v8', guide: 'M4 4h16v10H4z M4 17h16 M4 20h10 M8 9l2 2 4-4',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v6 M12 7.5h.01', duplicate: 'M8 8h12v12H8z M4 16V4h12',
 };
 export function icon(name) {

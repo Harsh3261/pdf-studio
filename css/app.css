@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.1.2');
+@import url('fonts.css?v=2.2.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -234,6 +234,7 @@ mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
 .tray-grid .tool.sep { display: none; }
 #banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; background: rgba(28,32,44,.96); border: 1px solid var(--accent); border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: calc(100% - 20px); font-size: 14px; font-weight: 600; white-space: nowrap; }
 #banner span { overflow: hidden; text-overflow: ellipsis; }
+#banner { pointer-events: none; } #banner button { pointer-events: auto; } /* taps pass through the pill to the page */
 
 /* on-page text editor */
 .inl-ed { position: absolute; z-index: 6; margin: 0; padding: 0; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; background: rgba(139,123,255,.06); resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; caret-color: var(--accent); font-synthesis: none; }

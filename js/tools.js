@@ -1,21 +1,21 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.1.2';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.1.2';
-import { V, viewFor, redraw } from './viewer.js?v=2.1.2';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.1.2';
-import * as SH from './shapes.js?v=2.1.2';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.2.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.2.0';
+import { V, viewFor, redraw } from './viewer.js?v=2.2.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.2.0';
+import * as SH from './shapes.js?v=2.2.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
   ink: { color: '#e5383b', width: 2, opacity: 1 }, shape: { color: '#e5383b', fill: null, width: 2, opacity: 1 },
   line: { color: '#e5383b', width: 2, opacity: 1 }, text: { family: 'sans', size: 12, color: '#111111', bold: false, italic: false },
-  note: { color: '#ffd84d' }, stamp: { label: 'APPROVED', color: '#1a9b5b', date: true, opacity: 1 }, mark: { color: '#111111', width: 1.6 },
+  note: { color: '#ffd84d' }, marker: { color: '#e5383b', size: 22 }, stamp: { label: 'APPROVED', color: '#1a9b5b', date: true, opacity: 1 }, mark: { color: '#111111', width: 1.6 },
 };
 export const P = (() => { try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('pdfstudio.props') || '{}') }; } catch { return structuredClone(DEFAULTS); } })();
 export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify(P)); } catch { } };
 export const propKey = (tool) => ({ rect: 'shape', ellipse: 'shape', arrow: 'line', date: 'text', check: 'mark', cross: 'mark', dot: 'mark' })[tool] || tool;
 
-export const DRAW_TOOLS = new Set(['highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
+export const DRAW_TOOLS = new Set(['marker', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
 export const H = {}; // hooks set by app: openText, openNote, select, toast, pendingAsset(), afterCreate
 
 export const findObj = (key, id) => S.pages.find(p => p.key === key)?.objs.find(o => o.id === id);
@@ -86,7 +86,9 @@ function onDown(e, pv) {
       const was = V.selected === id && V.selPage === pv.key;
       select(pv.key, id);
       const o = findObj(pv.key, id);
-      if (was && (o.type === 'text' || o.type === 'textedit') && e.pointerType !== 'mouse') { H.openText?.(o, pv); return; }
+      // opening an editor from this press: stop the browser's mouse-down focus change, or it would close the editor at once
+      if (o.type === 'text' && o.placeholder && !o.text) { e.preventDefault(); H.openText?.(o, pv); return; } // empty caption/title: one tap starts writing
+      if (was && (o.type === 'text' || o.type === 'textedit') && e.pointerType !== 'mouse') { e.preventDefault(); H.openText?.(o, pv); return; }
       if (was && o.type === 'note' && e.pointerType !== 'mouse') { H.openNote?.(o, pv); return; }
       if (o.type !== 'markup') startDrag(e, pv, { mode: 'move', id, x0: x, y0: y, moved: false });
       return;
@@ -96,7 +98,7 @@ function onDown(e, pv) {
   }
   e.preventDefault();
   const rot = effRot(entry, pv.meta);
-  const tapOnly = ['note', 'stamp', 'text', 'image', 'sign', 'initials', 'date', 'check', 'cross', 'dot'];
+  const tapOnly = ['note', 'stamp', 'text', 'image', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'marker'];
   if (tapOnly.includes(t)) { startDrag(e, pv, { mode: 'tap', x0: x, y0: y, rot }); return; }
   if (t === 'ink') { startDrag(e, pv, { mode: 'ink', pts: [x, y] }); return; }
   if (['highlight', 'underline', 'strike'].includes(t)) {
@@ -243,6 +245,12 @@ export async function placeAt(pv, t, x, y, rot) {
   if (t === 'text') { const o = addObj(entry, makeText(x, y, rot, P.text, '')); H.openText?.(o, pv, true); H.toolDone?.(); return; }
   if (t === 'date') { addObj(entry, makeText(x, y, rot, P.text, today())); H.toolDone?.(); return; }
   if (t === 'note') { const o = addObj(entry, { type: 'note', rect: rectFromAnchor(x, y, 20, 20, rot), rot, text: '', color: P.note.color }); H.openNote?.(o, pv, true); H.toolDone?.(); return; }
+  if (t === 'marker') {
+    const n = Math.max(0, ...entry.objs.filter(o => o.type === 'marker').map(o => o.n)) + 1;
+    const d = P.marker.size || 22;
+    addObj(entry, { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color }, true);
+    return;
+  }
   if (t === 'check' || t === 'cross' || t === 'dot') { addObj(entry, { type: 'mark', sub: t, rect: centeredRect(x, y, 14, 14, 0), color: P.mark.color, width: P.mark.width }, true); return; }
   if (t === 'stamp') {
     const hh = 34, label = P.stamp.label, sub = P.stamp.date ? today('DD MMM YYYY') : '';
@@ -273,7 +281,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.1.2');
+  const { pageAnnots } = await import('./state.js?v=2.2.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }
