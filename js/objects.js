@@ -1,0 +1,166 @@
+// Object types, geometry ops and the SVG renderer for the page overlay.
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js';
+import { ASC, LINE, textBoxSize, S, cssFont } from './state.js';
+import * as SH from './shapes.js';
+
+export const TYPE_LABEL = {
+  markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
+  textedit: 'Edited text', image: 'Image', mark: 'Mark', whiteout: 'Whiteout', redact: 'Redaction mark', field: 'New form field',
+};
+export const COMMENT_TYPES = new Set(['markup', 'ink', 'shape', 'line', 'note', 'stamp']);
+export const RESIZABLE = new Set(['shape', 'stamp', 'text', 'image', 'mark', 'whiteout', 'redact', 'field', 'textedit']);
+
+export function objBBox(o) {
+  switch (o.type) {
+    case 'markup': return bboxOfPoints(o.quads.flat());
+    case 'ink': return padRect(bboxOfPoints(o.paths.flat()), o.width / 2);
+    case 'line': return padRect(bboxOfPoints(o.pts), Math.max(o.width * 3, 4));
+    case 'textedit': return [Math.min(o.rect[0], o.cover[0]), Math.min(o.rect[1], o.cover[1]), Math.max(o.rect[2], o.cover[2]), Math.max(o.rect[3], o.cover[3])];
+    default: return o.rect.slice();
+  }
+}
+export function translateObj(o, dx, dy) {
+  const mv = (a) => a.map((v, i) => v + (i % 2 ? dy : dx));
+  if (o.rect) o.rect = mv(o.rect);
+  if (o.cover) o.cover = mv(o.cover);
+  if (o.quads) o.quads = o.quads.map(mv);
+  if (o.paths) o.paths = o.paths.map(mv);
+  if (o.pts) o.pts = mv(o.pts);
+}
+export function fitText(o) { // keep top-left anchor, recompute box from content
+  const f = frame(o.rect, o.rot || 0);
+  const { W, H } = textBoxSize(o);
+  o.rect = rectFromAnchor(f.ax, f.ay, W, H, o.rot || 0);
+}
+export function resizeObj(o, r) {
+  r = normRect(r);
+  if (r[2] - r[0] < 2 || r[3] - r[1] < 2) return;
+  if (o.type === 'text' || o.type === 'textedit') {
+    const f0 = frame(o.rect, o.rot || 0), f1 = frame(r, o.rot || 0);
+    o.size = Math.max(3, Math.min(400, o.size * f1.H / f0.H));
+    o.rect = r; fitText(o);
+    return;
+  }
+  o.rect = r;
+}
+
+const PAT_ID = 'redact-hatch';
+export function ensureDefs(svg) {
+  if (svg.querySelector('#' + PAT_ID)) return;
+  const defs = svgEl('defs', {}, svg);
+  const p = svgEl('pattern', { id: PAT_ID, width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+  svgEl('rect', { width: 8, height: 8, fill: 'rgba(220,40,40,.18)' }, p);
+  svgEl('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: 'rgba(220,40,40,.55)', 'stroke-width': 3 }, p);
+}
+
+function textGroup(o, g) {
+  const f = frame(o.rect, o.rot || 0);
+  const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
+  const lines = (o.text || '').split('\n');
+  const cf = cssFont(o);
+  lines.forEach((ln, i) => {
+    const t = svgEl('text', {
+      x: 0, y: ASC * o.size + i * o.size * LINE, fill: o.color, 'font-size': o.size, 'font-family': `"${cf.family}"`,
+      'font-weight': cf.weight, 'font-style': cf.style, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre',
+    }, tg);
+    t.textContent = ln;
+  });
+  if (!o.text) svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: 'none', stroke: o.color, 'stroke-dasharray': '2 2', 'stroke-width': 0.5, 'vector-effect': 'non-scaling-stroke' }, tg);
+  return tg;
+}
+
+// Draw one object into SVG group g (already in user space). Returns its root element.
+export function drawObj(o, g) {
+  const root = svgEl('g', { 'data-id': o.id, class: 'obj obj-' + o.type }, g);
+  const op = o.opacity ?? 1;
+  switch (o.type) {
+    case 'markup':
+      for (const q of o.quads) {
+        if (o.sub === 'highlight') svgEl('path', { d: SH.toSvgD(SH.quadPolygon(q)), fill: o.color, 'fill-opacity': op, style: 'mix-blend-mode:multiply' }, root);
+        else { const l = SH.quadLine(q, o.sub === 'underline' ? 'under' : 'strike'); svgEl('path', { d: SH.toSvgD(l.path), stroke: o.color, 'stroke-width': l.width, 'stroke-opacity': op, fill: 'none' }, root); }
+        svgEl('path', { d: SH.toSvgD(SH.quadPolygon(q)), fill: 'transparent', class: 'hit' }, root);
+      }
+      break;
+    case 'ink':
+      for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
+      for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: 'transparent', 'stroke-width': Math.max(o.width, 10), fill: 'none', class: 'hit' }, root);
+      break;
+    case 'shape': {
+      const d = SH.toSvgD(o.sub === 'ellipse' ? SH.ellipsePath(o.rect) : SH.rectPath(o.rect));
+      svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, fill: o.fill || 'none', 'fill-opacity': op, 'stroke-opacity': op, 'stroke-linejoin': 'miter' }, root);
+      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, 10), fill: o.fill ? 'transparent' : 'none', class: 'hit' }, root);
+      break;
+    }
+    case 'line': {
+      const [x1, y1, x2, y2] = o.pts;
+      const d = SH.toSvgD([['M', x1, y1], ['L', x2, y2], ...(o.arrow ? SH.arrowHead(x1, y1, x2, y2, o.width) : [])]);
+      svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
+      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, 12), fill: 'none', class: 'hit' }, root);
+      break;
+    }
+    case 'note': {
+      const f = frame(o.rect, o.rot || 0);
+      const n = SH.notePath(f.m.map((v, i) => i < 4 ? v : v));
+      svgEl('path', { d: SH.toSvgD(n.outline), fill: o.color, stroke: '#222', 'stroke-width': 0.8, 'stroke-linejoin': 'round' }, root);
+      svgEl('path', { d: SH.toSvgD(n.lines), stroke: '#222', 'stroke-width': 1, fill: 'none' }, root);
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      break;
+    }
+    case 'stamp': {
+      const f = frame(o.rect, o.rot || 0);
+      const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})`, opacity: op }, root);
+      const sw = Math.max(1.5, f.H * 0.06);
+      svgEl('path', { d: SH.toSvgD(SH.roundRectPath([sw / 2, sw / 2, f.W - sw / 2, f.H - sw / 2], f.H * 0.18)), fill: o.color + '14', stroke: o.color, 'stroke-width': sw }, tg);
+      const hasSub = !!o.subtext;
+      let fs = hasSub ? f.H * 0.4 : f.H * 0.52;
+      const tw0 = stampTextWidth(o.label, fs); if (tw0 > f.W * 0.8) fs *= f.W * 0.8 / tw0;
+      const t = svgEl('text', { x: f.W / 2, y: hasSub ? f.H * 0.52 : f.H * 0.5 + fs * 0.36, 'text-anchor': 'middle', fill: o.color, 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700, }, tg);
+      t.textContent = o.label;
+      if (hasSub) { const s = svgEl('text', { x: f.W / 2, y: f.H * 0.82, 'text-anchor': 'middle', fill: o.color, 'font-size': f.H * 0.2, 'font-family': '"Arimo"', 'font-weight': 700 }, tg); s.textContent = o.subtext; }
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      break;
+    }
+    case 'textedit':
+      svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);
+    // fallthrough
+    case 'text':
+      textGroup(o, root);
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      break;
+    case 'image': {
+      const a = S.assets.get(o.asset);
+      const f = frame(o.rect, o.rot || 0);
+      const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})`, opacity: op }, root);
+      // local frame is y-down; image draws top-down, matching
+      if (a) svgEl('image', { href: a.url, x: 0, y: 0, width: f.W, height: f.H, preserveAspectRatio: 'none' }, tg);
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      break;
+    }
+    case 'mark': {
+      const d = o.sub === 'dot' ? SH.toSvgD(SH.ellipsePath(padRect(o.rect, -(o.rect[2] - o.rect[0]) * 0.3))) : SH.toSvgD(o.sub === 'check' ? SH.checkPath(o.rect) : SH.crossPath(o.rect));
+      svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, fill: o.sub === 'dot' ? o.color : 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      break;
+    }
+    case 'whiteout':
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: o.color || '#ffffff', class: 'hit' }, root);
+      break;
+    case 'redact':
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: `url(#${PAT_ID})`, stroke: '#d42828', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke', class: 'hit' }, root);
+      break;
+    case 'field': {
+      const r = o.rect;
+      svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: 'rgba(80,120,255,.12)', stroke: '#4d6bff', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'hit' }, root);
+      const lbl = { text: 'Text', multiline: 'Text (multi-line)', check: '☐', dropdown: 'Dropdown ▾', sig: 'Signature field' }[o.sub];
+      const fs = Math.min(10, (r[3] - r[1]) * 0.6);
+      const tg = svgEl('g', { transform: `matrix(1 0 0 -1 ${r[0] + 2} ${r[3] - 2})` }, root);
+      const t = svgEl('text', { x: 0, y: fs, 'font-size': fs, fill: '#2f4de0', 'font-family': '"Arimo"' }, tg);
+      t.textContent = o.sub === 'check' ? '' : `${lbl} · ${o.name}`;
+      if (o.sub === 'check') svgEl('path', { d: SH.toSvgD(SH.checkPath(padRect(r, -(r[2] - r[0]) * 0.15))), stroke: '#4d6bff', fill: 'none', 'stroke-width': 1, opacity: 0.6 }, root);
+      break;
+    }
+  }
+  return root;
+}
+const mc = document.createElement('canvas').getContext('2d');
+export function stampTextWidth(label, fs) { mc.font = `700 100px "Arimo"`; return mc.measureText(label).width / 100 * fs; }

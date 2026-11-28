@@ -1,0 +1,174 @@
+// Shared helpers: library setup, geometry, colours, files, zip.
+import * as pdfjsLib from '../vendor/pdf.min.mjs';
+import * as PL from '../vendor/pdf-lib.esm.min.js';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
+export const PDFJS_OPTS = {
+  cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
+  cMapPacked: true,
+  standardFontDataUrl: new URL('../vendor/standard_fonts/', import.meta.url).href,
+  isEvalSupported: false,
+  enableXfa: false,
+};
+export { pdfjsLib, PL };
+
+let _fontkit = null;
+export async function fontkit() {
+  if (!_fontkit) _fontkit = new Promise((res, rej) => {
+    if (window.fontkit) return res(window.fontkit);
+    const s = document.createElement('script');
+    s.src = new URL('../vendor/fontkit.umd.min.js', import.meta.url).href;
+    s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
+    s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
+    document.head.appendChild(s);
+  });
+  return _fontkit;
+}
+
+export const $ = (s, r = document) => r.querySelector(s);
+export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+export const uid = (p = 'o') => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const SVGNS = 'http://www.w3.org/2000/svg';
+export function svgEl(tag, attrs = {}, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+export function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs) {
+    const v = attrs[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k === 'html') e.innerHTML = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null) e.append(c);
+  return e;
+}
+
+// ---------- geometry (PDF user space, y up) ----------
+export const normRect = (r) => [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
+export const rectW = (r) => r[2] - r[0];
+export const rectH = (r) => r[3] - r[1];
+export const rectsOverlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+export function intersectRect(a, b) {
+  const r = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+  return r[2] > r[0] && r[3] > r[1] ? r : null;
+}
+export function bboxOfPoints(pts) {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) {
+    x1 = Math.min(x1, pts[i]); x2 = Math.max(x2, pts[i]);
+    y1 = Math.min(y1, pts[i + 1]); y2 = Math.max(y2, pts[i + 1]);
+  }
+  return [x1, y1, x2, y2];
+}
+export const padRect = (r, p) => [r[0] - p, r[1] - p, r[2] + p, r[3] + p];
+
+// Upright-content frame for an axis-aligned box rotated `rot` (0/90/180/270, counter-clockwise in user space).
+// Returns anchor (content top-left), x-axis and "down" unit vectors, and content width/height.
+export function frame(rect, rot) {
+  const r = ((rot % 360) + 360) % 360;
+  const [x1, y1, x2, y2] = rect;
+  const c = Math.round(Math.cos(r * Math.PI / 180)), s = Math.round(Math.sin(r * Math.PI / 180));
+  const anchors = { 0: [x1, y2], 90: [x1, y1], 180: [x2, y1], 270: [x2, y2] };
+  const [ax, ay] = anchors[r];
+  const W = r % 180 === 0 ? x2 - x1 : y2 - y1;
+  const H = r % 180 === 0 ? y2 - y1 : x2 - x1;
+  return { ax, ay, ux: c, uy: s, dx: s, dy: -c, W, H, rot: r, m: [c, s, s, -c, ax, ay] };
+}
+// Box (axis aligned, user space) for content of size W×H whose top-left sits at user point (ax, ay).
+export function rectFromAnchor(ax, ay, W, H, rot) {
+  const r = ((rot % 360) + 360) % 360;
+  const c = Math.round(Math.cos(r * Math.PI / 180)), s = Math.round(Math.sin(r * Math.PI / 180));
+  const pts = [ax, ay, ax + W * c, ay + W * s, ax + H * s, ay - H * c, ax + W * c + H * s, ay + W * s - H * c];
+  return bboxOfPoints(pts);
+}
+
+// ---------- colours ----------
+export function hexToRgb(hex) {
+  const h = (hex || '#000000').replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+export const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('');
+export const pdfColor = (hex) => { const [r, g, b] = hexToRgb(hex); return PL.rgb(r, g, b); };
+
+// ---------- files ----------
+export function readFile(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(new Uint8Array(fr.result));
+    fr.onerror = () => rej(fr.error);
+    fr.readAsArrayBuffer(file);
+  });
+}
+export function download(bytes, name, mime = 'application/pdf') {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+export const baseName = (n) => (n || 'document').replace(/\.pdf$/i, '');
+export const fmtBytes = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+export function canvasToBytes(canvas, type = 'image/png', q = 0.92) {
+  return new Promise((res, rej) => canvas.toBlob(async b => b ? res(new Uint8Array(await b.arrayBuffer())) : rej(new Error('Canvas export failed')), type, q));
+}
+export function dataUrlToBytes(url) {
+  const b = atob(url.split(',')[1]);
+  const u = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return u;
+}
+export function loadImage(src) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Image could not be read')); i.src = src; });
+}
+
+// ---------- zip (store only, no compression – PDFs and PNGs are already compressed) ----------
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+export function makeZip(files) { // [{name, bytes}]
+  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+  const d = new Date(); const dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF;
+  const dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+  for (const f of files) {
+    const name = enc.encode(f.name); const crc = crc32(f.bytes); const size = f.bytes.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true);
+    h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), name, f.bytes);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true);
+    c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), name);
+    offset += 30 + name.length + size;
+  }
+  const csize = central.reduce((a, b) => a + b.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, csize, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+
+// WinAnsi check: can the standard 14 fonts draw this text?
+const WIN_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+export function isWinAnsi(str) {
+  for (const ch of str) {
+    const c = ch.codePointAt(0);
+    if (c === 10 || c === 13) continue;
+    if ((c >= 32 && c <= 126) || (c >= 160 && c <= 255)) continue;
+    if (WIN_EXTRA.includes(ch)) continue;
+    return false;
+  }
+  return true;
+}
+export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+export const sleep = (ms) => new Promise(r => setTimeout(r, ms));

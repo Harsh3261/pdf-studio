@@ -1,0 +1,610 @@
+// Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE } from './state.js';
+import { objBBox, stampTextWidth } from './objects.js';
+import * as SH from './shapes.js';
+
+const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
+const N = (s) => PDFName.of(s);
+
+// ---------- operators ----------
+function pathOps(path) {
+  const o = [];
+  for (const c of path) {
+    if (c[0] === 'M') o.push(PL.moveTo(c[1], c[2]));
+    else if (c[0] === 'L') o.push(PL.lineTo(c[1], c[2]));
+    else if (c[0] === 'C') o.push(PL.appendBezierCurve(c[1], c[2], c[3], c[4], c[5], c[6]));
+    else if (c[0] === 'Z') o.push(PL.closePath());
+  }
+  return o;
+}
+const fillRgb = (hex) => { const [r, g, b] = hexToRgb(hex); return PL.setFillingRgbColor(r, g, b); };
+const strokeRgb = (hex) => { const [r, g, b] = hexToRgb(hex); return PL.setStrokingRgbColor(r, g, b); };
+
+// Resource registrars: one for an appearance stream (own dict), one for direct page content.
+function apResources(ctx) {
+  const gs = {}, fonts = {}; let n = 0;
+  return {
+    gs(dict) { const k = 'G' + (n++); gs[k] = ctx.register(ctx.obj(dict)); return k; },
+    font(ref) { const k = 'F' + (n++); fonts[k] = ref; return k; },
+    dict() { const d = {}; if (Object.keys(gs).length) d.ExtGState = gs; if (Object.keys(fonts).length) d.Font = fonts; return ctx.obj(d); },
+  };
+}
+function pageResources(page, ctx) {
+  return {
+    gs(dict) { return page.node.newExtGState('GS', ctx.register(ctx.obj(dict))); },
+    font(ref) { return page.node.newFontDictionary('F', ref); },
+  };
+}
+
+// Operators drawing an annotation-type object (shared by appearance streams and flattening).
+async function markOps(o, res, doc, fonts) {
+  const op = o.opacity ?? 1;
+  const ops = [];
+  const alpha = (fillA, strokeA, bm) => { if (fillA < 1 || strokeA < 1 || bm) ops.push(PL.setGraphicsState(res.gs({ Type: 'ExtGState', ca: fillA, CA: strokeA, ...(bm ? { BM: bm } : {}) }))); };
+  switch (o.type) {
+    case 'markup':
+      if (o.sub === 'highlight') { alpha(op, op, 'Multiply'); ops.push(fillRgb(o.color)); for (const q of o.quads) ops.push(...pathOps(SH.quadPolygon(q)), PL.fill()); }
+      else { alpha(1, op); ops.push(strokeRgb(o.color)); for (const q of o.quads) { const l = SH.quadLine(q, o.sub === 'underline' ? 'under' : 'strike'); ops.push(PL.setLineWidth(l.width), ...pathOps(l.path), PL.stroke()); } }
+      break;
+    case 'ink':
+      alpha(1, op); ops.push(strokeRgb(o.color), PL.setLineWidth(o.width), PL.setLineCap(1), PL.setLineJoin(1));
+      for (const p of o.paths) ops.push(...pathOps(SH.inkPath(p)), PL.stroke());
+      break;
+    case 'shape': {
+      alpha(op, op);
+      const path = o.sub === 'ellipse' ? SH.ellipsePath(o.rect) : SH.rectPath(o.rect);
+      ops.push(strokeRgb(o.color), PL.setLineWidth(o.width));
+      if (o.fill) ops.push(fillRgb(o.fill), ...pathOps(path), o.width > 0 ? PL.fillAndStroke() : PL.fill());
+      else ops.push(...pathOps(path), PL.stroke());
+      break;
+    }
+    case 'line': {
+      alpha(1, op);
+      const [x1, y1, x2, y2] = o.pts;
+      ops.push(strokeRgb(o.color), PL.setLineWidth(o.width), PL.setLineCap(1), PL.setLineJoin(1), ...pathOps([['M', x1, y1], ['L', x2, y2]]), PL.stroke());
+      if (o.arrow) ops.push(...pathOps(SH.arrowHead(x1, y1, x2, y2, o.width)), PL.stroke());
+      break;
+    }
+    case 'note': {
+      const f = frame(o.rect, o.rot || 0);
+      const n = SH.notePath(f.m);
+      ops.push(fillRgb(o.color), strokeRgb('#222222'), PL.setLineWidth(0.8), PL.setLineJoin(1), ...pathOps(n.outline), PL.fillAndStroke(), PL.setLineWidth(1), ...pathOps(n.lines), PL.stroke());
+      break;
+    }
+    case 'stamp': {
+      const f = frame(o.rect, o.rot || 0);
+      const font = await getFont(doc, fonts, 'sans', 1, o.label + (o.subtext || ''));
+      const fk = res.font(font.ref);
+      const sw = Math.max(1.5, f.H * 0.06);
+      ops.push(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m));
+      alpha(0.08 * op, op);
+      ops.push(fillRgb(o.color), strokeRgb(o.color), PL.setLineWidth(sw), ...pathOps(SH.roundRectPath([sw / 2, sw / 2, f.W - sw / 2, f.H - sw / 2], f.H * 0.18)), PL.fillAndStroke());
+      if (op < 1) ops.push(PL.setGraphicsState(res.gs({ Type: 'ExtGState', ca: op, CA: op })));
+      else ops.push(PL.setGraphicsState(res.gs({ Type: 'ExtGState', ca: 1, CA: 1 })));
+      const hasSub = !!o.subtext;
+      let fs = hasSub ? f.H * 0.4 : f.H * 0.52;
+      const tw = font.widthOfTextAtSize(o.label, fs);
+      if (tw > f.W * 0.8) fs *= f.W * 0.8 / tw;
+      const w1 = font.widthOfTextAtSize(o.label, fs);
+      const y1 = hasSub ? f.H * 0.52 : f.H * 0.5 + fs * 0.36;
+      ops.push(fillRgb(o.color), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, (f.W - w1) / 2, y1), PL.showText(font.encodeText(o.label)), PL.endText());
+      if (hasSub) {
+        const fs2 = f.H * 0.2, w2 = font.widthOfTextAtSize(o.subtext, fs2);
+        ops.push(PL.beginText(), PL.setFontAndSize(fk, fs2), PL.setTextMatrix(1, 0, 0, -1, (f.W - w2) / 2, f.H * 0.82), PL.showText(font.encodeText(o.subtext)), PL.endText());
+      }
+      ops.push(PL.popGraphicsState());
+      break;
+    }
+  }
+  return ops;
+}
+
+// ---------- fonts ----------
+const fileCache = new Map();
+async function fontFile(name, ext) {
+  const k = name + ext;
+  if (!fileCache.has(k)) fileCache.set(k, fetch(new URL(`../fonts/${name}${ext}`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name); return r.arrayBuffer(); }));
+  return fileCache.get(k);
+}
+async function embedFile(doc, cache, file) {
+  if (!cache.has(file)) cache.set(file, (async () => { doc.registerFontkit(await fontkit()); return doc.embedFont(await fontFile(file.replace(/\.(woff|ttf)$/, ''), file.match(/\.(woff|ttf)$/)[0]), { subset: true }); })());
+  return cache.get(file);
+}
+// Split a line into runs so every character uses the first font that actually contains it.
+async function fontRuns(doc, cache, o, text) {
+  const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
+  const chain = [];
+  if (fam.woff) chain.push({ file: fam.woff[idx] + '.woff' });
+  const base = fam.woff ? FAMILIES[fam.fallback] : fam;
+  if (!fam.woff && isWinAnsi(text)) return [{ text, font: await doc.embedFont(fam.std[idx]) }];
+  chain.push({ file: base.ttf[idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
+  const fonts = [];
+  const pick = async (cp) => {
+    for (let k = 0; k < chain.length; k++) {
+      if (!fonts[k]) fonts[k] = await embedFile(doc, cache, chain[k].file);
+      const fk = fonts[k].embedder?.font;
+      if (!fk || fk.hasGlyphForCodePoint(cp)) return k;
+    }
+    return -1;
+  };
+  const runs = []; const missing = new Set();
+  for (const ch of text) {
+    let k = await pick(ch.codePointAt(0));
+    if (k < 0) { missing.add(ch); k = chain.length - 1; }
+    const last = runs[runs.length - 1];
+    if (last && last.k === k) last.text += ch; else runs.push({ k, text: ch });
+  }
+  if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
+  if (fam.woff && runs.some(r => r.k > 0)) cache.warn?.(`Some characters are not in ${fam.css}; they were saved in a fallback font.`);
+  return runs.map(r => ({ text: r.text, font: fonts[r.k] }));
+}
+async function getFont(doc, cache, family, idx, text, warn) {
+  const fam = FAMILIES[family] || FAMILIES.sans;
+  if (fam.woff) {
+    const key = 'w:' + family + idx;
+    if (!cache.has(key)) cache.set(key, (async () => { doc.registerFontkit(await fontkit()); return doc.embedFont(await fontFile(fam.woff[idx], '.woff'), { subset: true }); })());
+    const font = await cache.get(key);
+    const fk = font.embedder?.font;
+    const missing = fk && [...(text || '')].some(ch => ch !== '\n' && !fk.hasGlyphForCodePoint(ch.codePointAt(0)));
+    if (!missing) return font;
+    warn?.(`Some characters are not in ${fam.css}; that text was saved in ${FAMILIES[fam.fallback].label} instead.`);
+    return getFont(doc, cache, fam.fallback, idx, text, warn);
+  }
+  const uni = !isWinAnsi(text || '');
+  const key = (uni ? 'u:' : 's:') + family + idx;
+  if (!cache.has(key)) {
+    cache.set(key, (async () => {
+      if (!uni) return doc.embedFont(fam.std[idx]);
+      doc.registerFontkit(await fontkit());
+      return doc.embedFont(await fontFile(fam.ttf[idx], '.ttf'), { subset: true });
+    })());
+  }
+  return cache.get(key);
+}
+
+// ---------- annotations ----------
+const STAMP_NAMES = { APPROVED: 'Approved', 'NOT APPROVED': 'NotApproved', DRAFT: 'Draft', FINAL: 'Final', CONFIDENTIAL: 'Confidential', EXPIRED: 'Expired', 'FOR COMMENT': 'ForComment', 'NOT FOR PUBLIC RELEASE': 'NotForPublicRelease' };
+const SUBTYPE = { markup: (o) => ({ highlight: 'Highlight', underline: 'Underline', strike: 'StrikeOut' })[o.sub], ink: () => 'Ink', shape: (o) => o.sub === 'ellipse' ? 'Circle' : 'Square', line: () => 'Line', note: () => 'Text', stamp: () => 'Stamp' };
+
+async function addAnnotation(doc, page, o, fonts, author) {
+  const ctx = doc.context;
+  const res = apResources(ctx);
+  const ops = await markOps(o, res, doc, fonts);
+  const bbox = padRect(objBBox(o), (o.width || 1) + 1);
+  const ap = ctx.register(ctx.formXObject(ops, { BBox: bbox, Resources: res.dict() }));
+  const [r, g, b] = hexToRgb(o.color || '#000000');
+  const d = {
+    Type: 'Annot', Subtype: SUBTYPE[o.type](o), Rect: bbox, F: 4, C: [r, g, b], CA: o.opacity ?? 1,
+    NM: PDFHexString.fromText(o.id), M: PDFString.fromDate(new Date()), T: PDFHexString.fromText(author || 'PDF Studio'),
+    P: page.ref, AP: { N: ap },
+  };
+  if (o.text || o.comment) d.Contents = PDFHexString.fromText(o.text || o.comment);
+  if (o.type === 'markup') { d.QuadPoints = o.quads.flat(); if (o.selText) d.Contents = PDFHexString.fromText(o.selText); }
+  if (o.type === 'ink') { d.InkList = o.paths; d.BS = { W: o.width, S: 'S' }; }
+  if (o.type === 'shape') { d.BS = { W: o.width, S: 'S' }; if (o.fill) d.IC = hexToRgb(o.fill); d.RD = [0, 0, 0, 0]; }
+  if (o.type === 'line') { d.L = o.pts; d.BS = { W: o.width, S: 'S' }; d.LE = [N('None'), N(o.arrow ? 'OpenArrow' : 'None')]; }
+  if (o.type === 'note') { d.Name = 'Comment'; d.Open = false; d.Rect = o.rect; d.Contents = PDFHexString.fromText(o.text || ''); }
+  if (o.type === 'stamp') { d.Name = STAMP_NAMES[o.label] || 'Draft'; d.Contents = PDFHexString.fromText(o.label + (o.subtext ? ' ' + o.subtext : '')); }
+  const dict = ctx.obj(d);
+  if (o.type === 'note') { dict.set(N('Name'), N('Comment')); }
+  if (o.type === 'stamp') dict.set(N('Name'), N(STAMP_NAMES[o.label] || 'Draft'));
+  page.node.addAnnot(ctx.register(dict));
+}
+
+// ---------- page content ----------
+function wrapExisting(doc, page) {
+  const ctx = doc.context;
+  page.node.normalize();
+  if (!page.node.Contents()) return;
+  const s = ctx.register(ctx.contentStream([PL.pushGraphicsState()]));
+  const e = ctx.register(ctx.contentStream([PL.popGraphicsState()]));
+  page.node.wrapContentStreams(s, e);
+}
+async function drawContent(doc, page, o, fonts, imgCache) {
+  const op = o.opacity ?? 1;
+  if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
+  if (o.type === 'textedit') { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
+  if (o.type === 'text' || o.type === 'textedit') {
+    if (!o.text) return;
+    const f = frame(o.rect, o.rot || 0);
+    const color = rgb(...hexToRgb(o.color));
+    const lines = o.text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i]; if (!ln) continue;
+      const v = ASC * o.size + i * o.size * LINE;
+      const bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
+      let adv = 0;
+      for (const run of await fontRuns(doc, fonts, o, ln)) {
+        page.drawText(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op });
+        adv += run.font.widthOfTextAtSize(run.text, o.size);
+      }
+    }
+    return;
+  }
+  if (o.type === 'image') {
+    const a = S.assets.get(o.asset); if (!a) return;
+    if (!imgCache.has(o.asset)) imgCache.set(o.asset, a.mime === 'image/png' ? doc.embedPng(a.bytes) : doc.embedJpg(a.bytes));
+    const img = await imgCache.get(o.asset);
+    const f = frame(o.rect, o.rot || 0);
+    page.drawImage(img, { x: f.ax + f.dx * f.H, y: f.ay + f.dy * f.H, width: f.W, height: f.H, rotate: degrees(f.rot), opacity: op });
+    return;
+  }
+  if (o.type === 'mark') {
+    const res = pageResources(page, doc.context);
+    const path = o.sub === 'dot' ? SH.ellipsePath(padRect(o.rect, -(o.rect[2] - o.rect[0]) * 0.3)) : o.sub === 'check' ? SH.checkPath(o.rect) : SH.crossPath(o.rect);
+    page.pushOperators(PL.pushGraphicsState(), strokeRgb(o.color), fillRgb(o.color), PL.setLineWidth(o.width), PL.setLineCap(1), PL.setLineJoin(1), ...pathOps(path), o.sub === 'dot' ? PL.fill() : PL.stroke(), PL.popGraphicsState());
+    void res;
+  }
+}
+async function flattenMark(doc, page, o, fonts) {
+  const res = pageResources(page, doc.context);
+  const ops = await markOps(o, res, doc, fonts);
+  page.pushOperators(PL.pushGraphicsState(), ...ops, PL.popGraphicsState());
+}
+
+// ---------- forms ----------
+function applyFormValues(doc, srcId, warn) {
+  const entries = Object.entries(S.formValues).filter(([k]) => k.startsWith(srcId + '|'));
+  if (!entries.length) return;
+  const form = doc.getForm();
+  for (const [k, v] of entries) {
+    const name = k.slice(srcId.length + 1);
+    let field; try { field = form.getField(name); } catch { warn(`Field "${name}" not found in the file – value not saved.`); continue; }
+    try {
+      if (field instanceof PL.PDFTextField) { const ml = field.getMaxLength(); field.setText(ml ? String(v ?? '').slice(0, ml) : String(v ?? '')); }
+      else if (field instanceof PL.PDFCheckBox) v ? field.check() : field.uncheck();
+      else if (field instanceof PL.PDFRadioGroup) {
+        try { field.select(v); }
+        catch {
+          const widgets = field.acroField.getWidgets();
+          const i = widgets.findIndex(w => w.getOnValue()?.decodeText?.() === v || w.getOnValue()?.asString?.() === '/' + v);
+          const opts = field.getOptions();
+          if (i >= 0 && opts[i] !== undefined) field.select(opts[i]); else throw new Error('option');
+        }
+      } else if (field instanceof PL.PDFDropdown || field instanceof PL.PDFOptionList) {
+        const val = Array.isArray(v) ? v[0] : v;
+        if (field.getOptions().includes(val)) field.select(val);
+        else { field.acroField.setValues([PDFHexString.fromText(val ?? '')]); form.markFieldAsDirty(field.ref); }
+      }
+    } catch (e) { warn(`Could not set field "${name}": ${e.message}`); }
+  }
+  try { if (form.hasXFA()) form.deleteXFA(); } catch { }
+  try { form.updateFieldAppearances(); }
+  catch (e) { form.acroForm.dict.set(N('NeedAppearances'), PL.PDFBool.True); warn('Some field appearances could not be generated; the file asks viewers to redraw them.'); }
+}
+// pdf-lib's getPages() is cached and goes stale after removePage(), so walk the real page tree.
+function pageLeaves(doc) {
+  const out = [];
+  doc.catalog.Pages().traverse((node) => { if (node instanceof PL.PDFPageLeaf) out.push(node); });
+  return out;
+}
+// Remove references to objects that no longer exist (pdf-lib's form.flatten() leaves radio widgets dangling).
+function sweepDangling(doc) {
+  const ctx = doc.context;
+  for (const leaf of pageLeaves(doc)) {
+    const a = leaf.Annots(); if (!a) continue;
+    for (let i = a.size() - 1; i >= 0; i--) { const r = a.get(i); if (r instanceof PDFRef && !ctx.lookup(r)) a.remove(i); }
+  }
+  const acro = doc.catalog.lookup(N('AcroForm'));
+  const fields = acro?.lookup?.(N('Fields'));
+  if (fields instanceof PDFArray) for (let i = fields.size() - 1; i >= 0; i--) { const r = fields.get(i); if (r instanceof PDFRef && !ctx.lookup(r)) fields.remove(i); }
+}
+function annotRefSet(doc) {
+  const s = new Set();
+  for (const leaf of pageLeaves(doc)) { const a = leaf.Annots(); if (a) for (let i = 0; i < a.size(); i++) { const r = a.get(i); if (r instanceof PDFRef) s.add(r.toString()); } }
+  return s;
+}
+function cleanOrphanFields(doc) {
+  if (!doc.catalog.get(N('AcroForm'))) return;
+  const live = annotRefSet(doc);
+  const form = doc.getForm();
+  for (const f of form.getFields()) {
+    const kids = f.acroField.Kids();
+    const refs = kids ? kids.asArray().filter(r => r instanceof PDFRef).map(r => r.toString()) : [f.ref.toString()];
+    if (refs.length && !refs.some(r => live.has(r))) { try { form.acroForm.removeField(f.acroField); } catch { } }
+  }
+}
+function registerCopiedFields(base, page) {
+  const ctx = base.context;
+  const annots = page.node.Annots(); if (!annots) return;
+  const acro = base.getForm().acroForm;
+  const have = new Set(acro.getFields().map(([, r]) => r?.toString()));
+  for (let i = 0; i < annots.size(); i++) {
+    const ref = annots.get(i); if (!(ref instanceof PDFRef)) continue;
+    let dict = ctx.lookup(ref); if (!(dict instanceof PDFDict) || dict.get(N('Subtype'))?.toString() !== '/Widget') continue;
+    let cur = ref;
+    while (dict.get(N('Parent'))) { cur = dict.get(N('Parent')); dict = ctx.lookup(cur); }
+    if (!have.has(cur.toString())) { acro.addField(cur); have.add(cur.toString()); }
+  }
+}
+function removeAnnotsById(doc, srcId) {
+  const ids = Object.keys(S.delAnnots).filter(k => S.delAnnots[k] && k.startsWith(srcId + '|')).map(k => k.slice(srcId.length + 1));
+  if (!ids.length) return;
+  const want = new Set(ids.map(id => { const m = /^(\d+)R(\d*)$/.exec(id); return m ? `${m[1]} ${m[2] || 0} R` : id; }));
+  for (const p of doc.getPages()) {
+    const a = p.node.Annots(); if (!a) continue;
+    for (let i = a.size() - 1; i >= 0; i--) {
+      const r = a.get(i);
+      if (!(r instanceof PDFRef)) continue;
+      const d = doc.context.lookup(r);
+      const popup = d instanceof PDFDict ? d.get(N('Popup')) : null;
+      if (want.has(r.toString())) {
+        a.remove(i);
+        if (popup instanceof PDFRef) { const j = a.asArray().findIndex(x => x instanceof PDFRef && x.toString() === popup.toString()); if (j >= 0) { a.remove(j); if (j < i) i--; } }
+      }
+    }
+  }
+}
+function uniqueName(form, name) {
+  const names = new Set(form.getFields().map(f => f.getName()));
+  let n = name || 'Field', k = 1;
+  while (names.has(n)) n = `${name}_${++k}`;
+  return n;
+}
+function createField(doc, page, o, warn) {
+  const form = doc.getForm();
+  const r = o.rect, box = { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], borderColor: rgb(0.45, 0.5, 0.6), borderWidth: 1 };
+  const name = uniqueName(form, (o.name || 'Field').replace(/\./g, '_'));
+  if (name !== o.name) warn(`Field name "${o.name}" already existed; saved as "${name}".`);
+  if (o.sub === 'text' || o.sub === 'multiline') { const f = form.createTextField(name); if (o.sub === 'multiline') f.enableMultiline(); f.addToPage(page, box); }
+  else if (o.sub === 'check') form.createCheckBox(name).addToPage(page, box);
+  else if (o.sub === 'dropdown') { const f = form.createDropdown(name); const opts = (o.options || []).filter(Boolean); if (opts.length) f.addOptions(opts); f.addToPage(page, box); }
+  else if (o.sub === 'sig') {
+    const ctx = doc.context, w = box.width, h = box.height;
+    const ap = ctx.register(ctx.formXObject([PL.pushGraphicsState(), strokeRgb('#707a99'), PL.setLineWidth(1), PL.rectangle(0.5, 0.5, w - 1, h - 1), PL.stroke(), PL.popGraphicsState()], { BBox: [0, 0, w, h] }));
+    const ref = ctx.register(ctx.obj({ FT: 'Sig', T: PDFHexString.fromText(name), Type: 'Annot', Subtype: 'Widget', Rect: r, F: 4, P: page.ref, MK: { BC: [0.44, 0.48, 0.6] }, AP: { N: ap } }));
+    page.node.addAnnot(ref); form.acroForm.addField(ref);
+  }
+}
+
+// ---------- main build ----------
+export class SaveError extends Error { }
+
+export async function buildPdf(opts = {}) {
+  const { flattenAnnots = false, flattenForms = false, compress = null, progress = () => { }, author } = opts;
+  const warnings = [];
+  const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
+  if (!S.pages.length) throw new SaveError('There are no pages to save.');
+  const usedSrc = [...new Set(S.pages.filter(p => p.src).map(p => p.src))];
+  for (const id of usedSrc) {
+    const s = srcById(id);
+    if (s.encrypted === true) throw new SaveError(`"${s.name}" is encrypted. PDF Studio can display it, but cannot write changes into encrypted files. Remove its pages or open an unencrypted copy.`);
+    if (s.encrypted === 'unparsable') throw new SaveError(`"${s.name}" has a structure the PDF writer cannot parse, so it can only be viewed.`);
+  }
+  progress('Reading files…');
+  const docs = new Map();
+  for (const id of usedSrc) {
+    const d = await PDFDocument.load(srcById(id).bytes.slice(), { updateMetadata: false });
+    removeAnnotsById(d, id);
+    applyFormValues(d, id, warn);
+    docs.set(id, d);
+  }
+  const baseId = S.pages.find(p => p.src)?.src;
+  const base = baseId ? docs.get(baseId) : await PDFDocument.create();
+  const origPages = base.getPages();
+  // copy pages from other sources in one batch per source (shares fonts/resources)
+  const copies = new Map();
+  for (const id of usedSrc) {
+    if (id === baseId) continue;
+    const idxs = S.pages.filter(p => p.src === id).map(p => p.idx);
+    const pages = await base.copyPages(docs.get(id), idxs);
+    copies.set(id, pages);
+    // bring over the other file's form fonts so copied fields keep working
+    try {
+      const otherAcro = docs.get(id).catalog.lookup(N('AcroForm'));
+      const dr = otherAcro?.lookup?.(N('DR'));
+      if (dr) {
+        const copied = PL.PDFObjectCopier.for(docs.get(id).context, base.context).copy(dr);
+        const acro = base.getForm().acroForm.dict;
+        let bdr = acro.lookup(N('DR'));
+        if (!bdr) { acro.set(N('DR'), copied); }
+        else {
+          const f1 = bdr.lookup(N('Font')), f2 = copied.lookup(N('Font'));
+          if (f2) { if (!f1) bdr.set(N('Font'), f2); else for (const [k, v] of f2.entries()) if (!f1.get(k)) f1.set(k, v); }
+        }
+      }
+    } catch { }
+  }
+  const copyIter = new Map([...copies].map(([k, v]) => [k, v[Symbol.iterator]()]));
+  const usedBase = new Set();
+  const final = [];
+  for (const e of S.pages) {
+    if (!e.src) { final.push({ e, page: base.addPage([e.blank.w, e.blank.h]), copied: false }); continue; }
+    if (e.src === baseId) {
+      if (!usedBase.has(e.idx)) { usedBase.add(e.idx); final.push({ e, page: origPages[e.idx], copied: false }); }
+      else { const [p] = await base.copyPages(base, [e.idx]); final.push({ e, page: p, copied: true }); }
+    } else final.push({ e, page: copyIter.get(e.src).next().value, copied: true });
+  }
+  progress('Arranging pages…');
+  for (let i = base.getPageCount() - 1; i >= 0; i--) base.removePage(i);
+  for (const f of final) base.addPage(f.page);
+  for (const f of final) if (f.copied && f.e.src !== baseId) registerCopiedFields(base, f.page);
+  cleanOrphanFields(base);
+
+  progress('Writing edits…');
+  const fonts = new Map(), imgCache = new Map(); fonts.warn = warn;
+  const redactions = [];
+  for (let i = 0; i < final.length; i++) {
+    const { e, page } = final[i];
+    if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
+    if (e.crop) { const c = e.crop; page.setCropBox(c[0], c[1], c[2] - c[0], c[3] - c[1]); }
+    const objs = e.objs;
+    if (!objs.length) continue;
+    const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
+    if (needContent) wrapExisting(base, page);
+    for (const o of objs) {
+      if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }
+      if (o.type === 'field') { try { createField(base, page, o, warn); } catch (err) { warn(`Field "${o.name}" could not be created: ${err.message}`); } continue; }
+      if (['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)) {
+        if (flattenAnnots) await flattenMark(base, page, o, fonts); else await addAnnotation(base, page, o, fonts, author);
+        continue;
+      }
+      await drawContent(base, page, o, fonts, imgCache);
+    }
+  }
+  if (flattenForms && base.catalog.get(N('AcroForm'))) {
+    try { base.getForm().flatten({ updateFieldAppearances: false }); }
+    catch (err) { warn('Form could not be flattened: ' + err.message); }
+  }
+  sweepDangling(base);
+  base.setProducer('PDF Studio (pdf-lib)'); base.setModificationDate(new Date());
+  if (compress) { progress('Compressing images…'); await recompressImages(base, compress, warn); }
+  progress('Saving…');
+  let bytes = await base.save({ useObjectStreams: true, updateFieldAppearances: false });
+  if (redactions.length) bytes = await applyRedactions(bytes, redactions, progress, warn);
+  return { bytes, warnings };
+}
+
+// Redaction: render each affected page with marks painted black, replace the page by that image.
+async function applyRedactions(bytes, reds, progress, warn) {
+  const byPage = new Map();
+  for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect); }
+  const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
+  const doc = await PDFDocument.load(bytes);
+  const scale = 200 / 72;
+  for (const [i, rects] of byPage) {
+    progress(`Redacting page ${i + 1}…`);
+    const page = await pdf.getPage(i + 1);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
+    ctx.fillStyle = '#000';
+    for (const r of rects) { const v = vp.convertToViewportRectangle(r); ctx.fillRect(Math.min(v[0], v[2]) - 1, Math.min(v[1], v[3]) - 1, Math.abs(v[2] - v[0]) + 2, Math.abs(v[3] - v[1]) + 2); }
+    const jpg = await canvasToBytes(c, 'image/jpeg', 0.9);
+    c.width = c.height = 0;
+    const img = await doc.embedJpg(jpg);
+    const v1 = page.getViewport({ scale: 1 });
+    const np = doc.insertPage(i, [v1.width, v1.height]);
+    np.drawImage(img, { x: 0, y: 0, width: v1.width, height: v1.height });
+    doc.removePage(i + 1);
+  }
+  cleanOrphanFields(doc); sweepDangling(doc);
+  await pdf.destroy();
+  warn(`${byPage.size} page(s) with redactions were converted to images: their text is no longer selectable or searchable.`);
+  return doc.save({ useObjectStreams: true, updateFieldAppearances: false });
+}
+
+// ---------- image recompression ----------
+export const COMPRESS = { medium: { max: 1800, q: 0.72, flate: false, label: 'Balanced' }, strong: { max: 1200, q: 0.6, flate: true, label: 'Strong' } };
+function a85(u8) {
+  const s = new TextDecoder('latin1').decode(u8).replace(/\s+/g, '').replace(/^<~/, '').replace(/~>.*$/, '');
+  const out = []; let i = 0;
+  while (i < s.length) {
+    if (s[i] === 'z') { out.push(0, 0, 0, 0); i++; continue; }
+    const chunk = s.slice(i, i + 5); i += 5;
+    const pad = 5 - chunk.length; const c = chunk + 'u'.repeat(pad);
+    let v = 0; for (let j = 0; j < 5; j++) v = v * 85 + (c.charCodeAt(j) - 33);
+    const b = [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+    out.push(...b.slice(0, 4 - pad));
+  }
+  return new Uint8Array(out);
+}
+function ahx(u8) {
+  const s = new TextDecoder('latin1').decode(u8).replace(/[^0-9a-fA-F]/g, '');
+  const out = new Uint8Array(Math.ceil(s.length / 2));
+  for (let i = 0; i < out.length; i++) out[i] = parseInt((s.substr(i * 2, 2) + '0').slice(0, 2), 16);
+  return out;
+}
+async function inflate(bytes) {
+  const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(ds).arrayBuffer());
+}
+async function recompressImages(doc, presetKey, warn) {
+  const P = COMPRESS[presetKey]; if (!P) return;
+  const ctx = doc.context;
+  let done = 0, saved = 0;
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const d = obj.dict;
+    if (d.get(N('Subtype'))?.toString() !== '/Image') continue;
+    if (d.get(N('ImageMask'))?.toString() === 'true' || d.get(N('Decode')) || d.get(N('Mask'))) continue;
+    let filters = d.lookup(N('Filter'));
+    filters = filters instanceof PDFArray ? filters.asArray().map(f => f.toString()) : filters ? [filters.toString()] : [];
+    const parms = d.lookup(N('DecodeParms'));
+    const hasParms = parms && !(parms instanceof PDFArray && parms.asArray().every(x => x?.toString() === 'null'));
+    // peel off transport encodings (ASCII85 / ASCIIHex / Flate without predictors) to reach the image data
+    let data = obj.contents, k2 = 0;
+    while (k2 < filters.length - 1 || (filters[k2] && filters[k2] !== '/DCTDecode' && filters[k2] !== '/FlateDecode')) {
+      const f = filters[k2];
+      if (f === '/ASCII85Decode' || f === '/A85') data = a85(data);
+      else if (f === '/ASCIIHexDecode' || f === '/AHx') data = ahx(data);
+      else if ((f === '/FlateDecode' || f === '/Fl') && !hasParms && k2 < filters.length - 1) data = await inflate(data);
+      else { data = null; break; }
+      k2++;
+    }
+    if (!data) continue;
+    const fname = filters[k2] || 'raw';
+    const W = d.lookup(N('Width'))?.asNumber?.(), H = d.lookup(N('Height'))?.asNumber?.();
+    if (!W || !H || W * H < 40000) continue;
+    const bpc = d.lookup(N('BitsPerComponent'))?.asNumber?.();
+    let cs = d.lookup(N('ColorSpace'));
+    let comps = 0;
+    if (cs instanceof PDFName) comps = { '/DeviceRGB': 3, '/DeviceGray': 1 }[cs.toString()] || 0;
+    else if (cs instanceof PDFArray && cs.lookup(0)?.toString() === '/ICCBased') { const icc = cs.lookup(1); comps = icc?.dict?.lookup(N('N'))?.asNumber?.() ?? 0; if (comps !== 1 && comps !== 3) comps = 0; }
+    if (!comps) continue;
+    try {
+      let bitmap;
+      if (fname === '/DCTDecode') bitmap = await createImageBitmap(new Blob([data], { type: 'image/jpeg' }));
+      else if ((fname === '/FlateDecode' || fname === 'raw') && P.flate && bpc === 8 && !hasParms && !d.get(N('SMask'))) {
+        const raw = fname === 'raw' ? data : await inflate(data);
+        if (raw.length < W * H * comps) continue;
+        const id = new ImageData(W, H);
+        for (let p = 0, q = 0; p < W * H; p++, q += comps) {
+          const o4 = p * 4;
+          if (comps === 3) { id.data[o4] = raw[q]; id.data[o4 + 1] = raw[q + 1]; id.data[o4 + 2] = raw[q + 2]; }
+          else id.data[o4] = id.data[o4 + 1] = id.data[o4 + 2] = raw[q];
+          id.data[o4 + 3] = 255;
+        }
+        bitmap = await createImageBitmap(id);
+      } else continue;
+      const k = Math.min(1, P.max / Math.max(W, H));
+      const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close?.();
+      const jpg = await canvasToBytes(c, 'image/jpeg', P.q);
+      c.width = c.height = 0;
+      if (jpg.length >= obj.contents.length * 0.95) continue;
+      const nd = { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' };
+      const dict = ctx.obj(nd);
+      const sm = d.get(N('SMask')); if (sm) dict.set(N('SMask'), sm);
+      const interp = d.get(N('Interpolate')); if (interp) dict.set(N('Interpolate'), interp);
+      saved += obj.contents.length - jpg.length; done++;
+      ctx.assign(ref, PDFRawStream.of(dict, jpg));
+    } catch (e) { /* undecodable image: leave unchanged */ }
+  }
+  if (!done) warn('No images could be made smaller; the file was only restructured (object streams).');
+  return { done, saved };
+}
+
+// ---------- helpers on finished bytes ----------
+export async function subsetPdf(bytes, indices) {
+  const doc = await PDFDocument.load(bytes);
+  const keep = new Set(indices);
+  for (let i = doc.getPageCount() - 1; i >= 0; i--) if (!keep.has(i)) doc.removePage(i);
+  cleanOrphanFields(doc); sweepDangling(doc);
+  return doc.save({ useObjectStreams: true, updateFieldAppearances: false });
+}
+export async function renderImages(bytes, indices, dpi, type, onPage) {
+  const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
+  const out = [];
+  try {
+    for (const i of indices) {
+      onPage?.(i);
+      const page = await pdf.getPage(i + 1);
+      let scale = dpi / 72;
+      const v1 = page.getViewport({ scale: 1 });
+      const maxPix = 40e6; if (v1.width * v1.height * scale * scale > maxPix) scale = Math.sqrt(maxPix / (v1.width * v1.height));
+      const vp = page.getViewport({ scale });
+      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
+      out.push(await canvasToBytes(c, type, 0.9));
+      c.width = c.height = 0;
+    }
+  } finally { await pdf.destroy(); }
+  return out;
+}
+export { bboxOfPoints, stampTextWidth };

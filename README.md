@@ -1,0 +1,27 @@
+# PDF Studio
+
+A PDF editor that runs entirely in the browser. Files are opened, edited and saved on the device; nothing is uploaded and no external service is called. It is a static PWA for GitHub Pages and works offline after the first visit.
+
+Built by Harsh Patel · with Satureday
+
+## Features
+- **View:** fast rendering of large files (only pages near the screen keep a canvas), thumbnails and page organizer, zoom (buttons, pinch, Ctrl+wheel, fit width/page), go to page, full-text search with *highlight all* and *mark all for redaction*.
+- **Comment:** highlight, underline and strike-through snapped to the text, sticky notes, freehand drawing, rectangle, ellipse, line, arrow and stamps (with optional date). Each is saved as a real PDF annotation with an appearance stream, so it is editable in Acrobat. A comments list can also delete existing annotations.
+- **Edit:** edit an existing line of text (cover and retype in a matched font, labelled in the app), add text in 15 font families, images, whiteout, crop.
+- **Forms:** fill existing text, multi-line, checkbox, radio and dropdown fields. Create new text, multi-line, checkbox, dropdown and signature fields. Optionally flatten.
+- **Sign:** drawn, typed (three script fonts) or uploaded signature and initials, saved on the device, placed freely or into signature fields. This is a visual signature, not a certificate-based digital signature.
+- **Pages:** merge/insert PDFs, images as pages, blank pages, reorder (drag), rotate, duplicate, delete, crop, extract, split (every N pages or by ranges, as a ZIP).
+- **Protect / export:** true redaction (affected pages are rebuilt as images with the content removed), compression (re-encodes images; text stays vector), pages to PNG/JPEG (ZIP), share sheet on phones, save back to the opened file where the browser allows it.
+- **Undo/redo** for every edit, including form values and page operations.
+
+## Honest limits
+- Editing existing text covers the original line and draws new text in a matched standard or bundled font. The original glyphs remain in the file underneath. Use Redact to remove content.
+- Encrypted (password or permission-restricted) PDFs can be viewed but not saved.
+- Characters outside the bundled fonts (for example CJK and emoji) may render as boxes in the saved file. The app warns when this happens.
+- No OCR, no certificate-based digital signatures, no PDF/A conversion and no JavaScript form actions.
+
+## Libraries (vendored, no CDN)
+pdf.js 4.10.38 (Apache-2.0), pdf-lib 1.17 (MIT), @pdf-lib/fontkit (MIT). Fonts: Arimo, Tinos, Cousine, Roboto, Montserrat, Merriweather, Source Code Pro (Apache-2.0); Open Sans, Lato, Oswald, Playfair Display, Patrick Hand, Caveat, Dancing Script, Great Vibes, Pacifico, Space Grotesk, IBM Plex Mono, Liberation (SIL OFL 1.1); DejaVu Sans (Bitstream Vera licence).
+
+## Deploying
+Serve the folder as-is (GitHub Pages root). When files change, bump `VERSION` in `sw.js` so installed copies update.

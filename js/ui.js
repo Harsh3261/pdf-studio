@@ -1,0 +1,89 @@
+// Small UI primitives: sheet, toast, busy overlay, modal, form controls.
+import { $, el } from './lib.js';
+import { icon } from './icons.js';
+
+let sheetClose = null;
+export function openSheet(title, build, opts = {}) {
+  closeSheet(true);
+  const sh = $('#sheet');
+  $('#sheetTitle').textContent = title;
+  const body = $('#sheetBody'); body.innerHTML = ''; body.scrollTop = 0;
+  sh.classList.toggle('compact', !!opts.compact);
+  sh.dataset.kind = opts.kind || '';
+  sh.hidden = false; document.body.classList.add('sheet-open');
+  sheetClose = opts.onClose || null;
+  build(body);
+  return body;
+}
+export function closeSheet(silent) {
+  const sh = $('#sheet'); if (sh.hidden) return;
+  sh.hidden = true; document.body.classList.remove('sheet-open');
+  const f = sheetClose; sheetClose = null;
+  if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur();
+  if (f) f(silent);
+}
+export const sheetOpen = (kind) => !$('#sheet').hidden && (!kind || $('#sheet').dataset.kind === kind);
+
+let tt;
+export function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('on');
+  clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), err ? 5200 : 2600);
+}
+export function busy(msg) { $('#busyMsg').textContent = msg || 'Working…'; $('#busy').hidden = !msg; }
+export function modal(title, body, actions) { // actions: [{label, value, primary, danger}]
+  return new Promise((res) => {
+    $('#modalTitle').textContent = title;
+    const b = $('#modalBody'); b.innerHTML = ''; if (typeof body === 'string') b.textContent = body; else b.append(body);
+    const a = $('#modalActions'); a.innerHTML = '';
+    const done = (v) => { $('#modal').hidden = true; document.removeEventListener('keydown', esc); res(v); };
+    const esc = (e) => { if (e.key === 'Escape') done(null); };
+    for (const x of actions) a.append(el('button', { type: 'button', class: 'btn' + (x.primary ? ' primary' : '') + (x.danger ? ' danger' : ''), text: x.label, onclick: () => done(typeof x.value === 'function' ? x.value() : x.value) }));
+    $('#modal').hidden = false;
+    document.addEventListener('keydown', esc);
+    (a.querySelector('.primary') || a.lastChild)?.focus({ preventScroll: true });
+  });
+}
+export async function promptText(title, label, value = '', type = 'text') {
+  const inp = el('input', { class: 'field', type, value });
+  const wrap = el('div', { class: 'col' }, el('label', { text: label }), inp);
+  setTimeout(() => inp.focus({ preventScroll: true }), 30);
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#modalActions .primary')?.click(); });
+  return modal(title, wrap, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: () => inp.value }]);
+}
+export function ibtn(name, label, onclick, extra = {}) {
+  return el('button', { type: 'button', class: 'btn small', onclick, ...extra, html: icon(name) + `<span>${label}</span>` });
+}
+export function seg(options, value, onpick) { // options: [[value,label]]
+  const s = el('div', { class: 'seg', role: 'group' });
+  for (const [v, l] of options) {
+    const b = el('button', { type: 'button', text: l, 'aria-pressed': String(v === value) });
+    b.addEventListener('click', () => { for (const c of s.children) c.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-pressed', 'true'); onpick(v); });
+    s.append(b);
+  }
+  return s;
+}
+export function check(label, checked, onchange, small) {
+  const i = el('input', { type: 'checkbox' }); i.checked = !!checked;
+  i.addEventListener('change', () => onchange(i.checked));
+  return el('label', { class: 'chk' }, i, el('span', {}, label, small ? el('small', { text: small }) : null));
+}
+export function swatches(colors, current, onpick, allowNone, custom = true) {
+  const g = el('div', { class: 'grp' });
+  const set = (v) => { for (const b of g.querySelectorAll('.sw')) b.setAttribute('aria-pressed', String(b.dataset.c === String(v))); };
+  if (allowNone) g.append(el('button', { type: 'button', class: 'sw none', 'data-c': 'null', title: 'None', 'aria-label': 'No fill', onclick: () => { set(null); onpick(null); } }));
+  for (const c of colors) g.append(el('button', { type: 'button', class: 'sw', 'data-c': c, style: `background:${c}`, title: c, 'aria-label': 'Colour ' + c, onclick: () => { set(c); onpick(c); } }));
+  if (custom) {
+    const ci = el('input', { type: 'color', class: 'sw', value: current && current.startsWith('#') ? current : '#000000', title: 'Custom colour', 'aria-label': 'Custom colour' });
+    ci.addEventListener('input', () => { set(''); onpick(ci.value); });
+    g.append(ci);
+  }
+  set(current);
+  return g;
+}
+export function range(label, min, max, step, value, oninput, fmt = (v) => v) {
+  const out = el('span', { class: 'info', text: fmt(value) });
+  const r = el('input', { type: 'range', min, max, step, value, 'aria-label': label });
+  r.addEventListener('input', () => { out.textContent = fmt(+r.value); oninput(+r.value, false); });
+  r.addEventListener('change', () => oninput(+r.value, true));
+  return el('div', { class: 'grp' }, el('label', { text: label }), r, out);
+}

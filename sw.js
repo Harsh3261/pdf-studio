@@ -1,30 +1,122 @@
-/* PDF Studio service worker — shell precache, CDN libs cached on first use.
-   Scoped to its own cache name so it never touches the other apps' caches. */
-const CACHE = "pdf-studio-v1";
-const SHELL = ["./", "./index.html", "./manifest.json"];
-self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+// PDF Studio service worker: offline shell. Files are processed locally; nothing is uploaded.
+const VERSION = 'pdfstudio-v2.0.0';
+const PRECACHE = ['./',
+  'css/app.css',
+  'css/fonts.css',
+  'fonts/arimo-latin-400-italic.woff2',
+  'fonts/arimo-latin-400-normal.woff2',
+  'fonts/arimo-latin-700-italic.woff2',
+  'fonts/arimo-latin-700-normal.woff2',
+  'fonts/arimo-latin-ext-400-italic.woff2',
+  'fonts/arimo-latin-ext-400-normal.woff2',
+  'fonts/arimo-latin-ext-700-italic.woff2',
+  'fonts/arimo-latin-ext-700-normal.woff2',
+  'fonts/caveat-latin-400-normal.woff2',
+  'fonts/caveat-latin-700-normal.woff2',
+  'fonts/cousine-latin-400-italic.woff2',
+  'fonts/cousine-latin-400-normal.woff2',
+  'fonts/cousine-latin-700-italic.woff2',
+  'fonts/cousine-latin-700-normal.woff2',
+  'fonts/cousine-latin-ext-400-italic.woff2',
+  'fonts/cousine-latin-ext-400-normal.woff2',
+  'fonts/cousine-latin-ext-700-italic.woff2',
+  'fonts/cousine-latin-ext-700-normal.woff2',
+  'fonts/dancing-script-latin-400-normal.woff2',
+  'fonts/dancing-script-latin-700-normal.woff2',
+  'fonts/great-vibes-latin-400-normal.woff2',
+  'fonts/ibm-plex-mono-latin-400-normal.woff2',
+  'fonts/ibm-plex-mono-latin-500-normal.woff2',
+  'fonts/lato-latin-400-italic.woff2',
+  'fonts/lato-latin-400-normal.woff2',
+  'fonts/lato-latin-700-italic.woff2',
+  'fonts/lato-latin-700-normal.woff2',
+  'fonts/merriweather-latin-400-italic.woff2',
+  'fonts/merriweather-latin-400-normal.woff2',
+  'fonts/merriweather-latin-700-italic.woff2',
+  'fonts/merriweather-latin-700-normal.woff2',
+  'fonts/montserrat-latin-400-italic.woff2',
+  'fonts/montserrat-latin-400-normal.woff2',
+  'fonts/montserrat-latin-700-italic.woff2',
+  'fonts/montserrat-latin-700-normal.woff2',
+  'fonts/open-sans-latin-400-italic.woff2',
+  'fonts/open-sans-latin-400-normal.woff2',
+  'fonts/open-sans-latin-700-italic.woff2',
+  'fonts/open-sans-latin-700-normal.woff2',
+  'fonts/oswald-latin-400-normal.woff2',
+  'fonts/oswald-latin-700-normal.woff2',
+  'fonts/pacifico-latin-400-normal.woff2',
+  'fonts/patrick-hand-latin-400-normal.woff2',
+  'fonts/playfair-display-latin-400-italic.woff2',
+  'fonts/playfair-display-latin-400-normal.woff2',
+  'fonts/playfair-display-latin-700-italic.woff2',
+  'fonts/playfair-display-latin-700-normal.woff2',
+  'fonts/roboto-latin-400-italic.woff2',
+  'fonts/roboto-latin-400-normal.woff2',
+  'fonts/roboto-latin-700-italic.woff2',
+  'fonts/roboto-latin-700-normal.woff2',
+  'fonts/source-code-pro-latin-400-italic.woff2',
+  'fonts/source-code-pro-latin-400-normal.woff2',
+  'fonts/source-code-pro-latin-700-italic.woff2',
+  'fonts/source-code-pro-latin-700-normal.woff2',
+  'fonts/space-grotesk-latin-400-normal.woff2',
+  'fonts/space-grotesk-latin-500-normal.woff2',
+  'fonts/space-grotesk-latin-700-normal.woff2',
+  'fonts/tinos-latin-400-italic.woff2',
+  'fonts/tinos-latin-400-normal.woff2',
+  'fonts/tinos-latin-700-italic.woff2',
+  'fonts/tinos-latin-700-normal.woff2',
+  'fonts/tinos-latin-ext-400-italic.woff2',
+  'fonts/tinos-latin-ext-400-normal.woff2',
+  'fonts/tinos-latin-ext-700-italic.woff2',
+  'fonts/tinos-latin-ext-700-normal.woff2',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon.svg',
+  'icons/maskable-512.png',
+  'index.html',
+  'js/app.js',
+  'js/icons.js',
+  'js/lib.js',
+  'js/objects.js',
+  'js/panels.js',
+  'js/save.js',
+  'js/shapes.js',
+  'js/state.js',
+  'js/tools.js',
+  'js/ui.js',
+  'js/viewer.js',
+  'manifest.webmanifest',
+  'vendor/fontkit.umd.min.js',
+  'vendor/pdf-lib.esm.min.js',
+  'vendor/pdf.min.mjs',
+  'vendor/pdf.worker.min.mjs',
+  'vendor/standard_fonts/FoxitDingbats.pfb',
+  'vendor/standard_fonts/FoxitFixed.pfb',
+  'vendor/standard_fonts/FoxitFixedBold.pfb',
+  'vendor/standard_fonts/FoxitFixedBoldItalic.pfb',
+  'vendor/standard_fonts/FoxitFixedItalic.pfb',
+  'vendor/standard_fonts/FoxitSerif.pfb',
+  'vendor/standard_fonts/FoxitSerifBold.pfb',
+  'vendor/standard_fonts/FoxitSerifBoldItalic.pfb',
+  'vendor/standard_fonts/FoxitSerifItalic.pfb',
+  'vendor/standard_fonts/FoxitSymbol.pfb',
+  'vendor/standard_fonts/LICENSE_FOXIT',
+  'vendor/standard_fonts/LICENSE_LIBERATION'];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(k => k.startsWith("pdf-studio-") && k !== CACHE).map(k => caches.delete(k))
-  )).then(() => self.clients.claim()));
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
-self.addEventListener("fetch", e => {
-  const url = e.request.url;
-  if (url.includes("cdnjs.cloudflare.com") || url.includes("fonts.g")) {
-    e.respondWith(caches.open(CACHE).then(async c => {
-      const hit = await c.match(e.request);
-      if (hit) return hit;
-      const res = await fetch(e.request);
-      if (res.ok) c.put(e.request, res.clone());
-      return res;
-    }));
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put('./', copy)); return r; }).catch(() => caches.match('./')));
     return;
   }
-  if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request).catch(() => caches.match("./index.html")));
-    return;
-  }
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
+    return r;
+  })));
 });
