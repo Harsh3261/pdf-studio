@@ -1,5 +1,5 @@
 // PDF Studio service worker: offline shell. Files are processed locally; nothing is uploaded.
-const VERSION = 'pdfstudio-v2.1.0';
+const VERSION = 'pdfstudio-v2.1.1';
 const PRECACHE = [
   './',
   'css/app.css',
