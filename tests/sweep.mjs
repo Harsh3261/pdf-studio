@@ -59,6 +59,7 @@ async function sweep(label, mobile, makeDoc) {
     const pad = await (await p.$('.sigpad')).boundingBox();
     await p.mouse.move(pad.x + 30, pad.y + 100); await p.mouse.down(); for (let i = 0; i <= 20; i++) await p.mouse.move(pad.x + 30 + i * 10, pad.y + 90 + Math.sin(i / 3) * 30); await p.mouse.up();
     await p.click('#sheet .btn.primary:has-text("Use signature")'); await p.waitForTimeout(300);
+    if (mobile) ok(await p.isHidden('#tray'), `${tag} after "Use signature" the tool tray stays closed (the page is free to tap)`);
     await tap(s, mobile, 0.3, 0.7);
   }, 'image:sign');
   await step('Date', async () => { await pick(p, mobile, 'sign', 'date'); await tap(s, mobile, 0.6, 0.7); }, 'text');

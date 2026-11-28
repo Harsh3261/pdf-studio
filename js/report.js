@@ -1,13 +1,13 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.5.0';
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.5.0';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.5.0';
-import { reflowPage } from './objects.js?v=2.5.0';
-import { P, saveProps } from './tools.js?v=2.5.0';
-import { icon } from './icons.js?v=2.5.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.5.0';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.5.0';
-import { openSave, commitInline } from './panels.js?v=2.5.0';
+import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.5.1';
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.5.1';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.5.1';
+import { reflowPage } from './objects.js?v=2.5.1';
+import { P, saveProps } from './tools.js?v=2.5.1';
+import { icon } from './icons.js?v=2.5.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.5.1';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.5.1';
+import { openSave, commitInline } from './panels.js?v=2.5.1';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
@@ -27,13 +27,15 @@ function stampNow() {
   let h = d.getHours(); const ap = h < 12 ? 'a.m.' : 'p.m.'; h = h % 12 || 12;
   return `${m}${m === 'May' ? '' : '.'} ${d.getDate()}, ${d.getFullYear()}, ${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`;
 }
-function titlePage(title) {
+function titlePage(title, summary) {
   const [pw, ph] = PAGE, w = pw - 2 * M;
   const t = textObj(M, ph - 54, { size: 18, bold: true, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Report title', text: title || '' });
-  const rule = { id: uid(), type: 'panel', rect: [M, 0, pw - M, 0.75], fill: '#9aa0ad', below: t.id, gap: 10 };
+  // optional report summary under the title; blank prints nothing and takes no space in the PDF
+  const sum = { ...textObj(M, 0, { size: 11, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Tap to add a summary (optional)', description: true, summary: true, text: summary || '' }), below: t.id, gap: 8 };
+  const rule = { id: uid(), type: 'panel', rect: [M, 0, pw - M, 0.75], fill: '#9aa0ad', below: sum.id, gap: 10 };
   const author = (() => { try { return JSON.parse(localStorage.getItem('pdfstudio.saveopts') || '{}').author || ''; } catch { return ''; } })();
   const date = { ...textObj(M, 0, { size: 7.5, italic: true, align: 'center', wrapW: w, color: '#333333', text: `Created ${stampNow()}` + (author ? ` by ${author}` : '') }), below: rule.id, gap: 5 };
-  const e = { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, report: 'title', objs: [t, rule, date] };
+  const e = { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, report: 'title', objs: [t, sum, rule, date] };
   reflowPage(e);
   return e;
 }
@@ -58,7 +60,7 @@ async function readPhotos(files) {
 }
 
 // ---------- start screen: report title + "Add first photo" ----------
-let pendingTitle = '';
+let pendingTitle = '', pendingSummary = '';
 export function openReportStart() {
   openSheet('Photo Report', (b) => {
     b.append(el('p', { class: 'hint', text: 'Mark up photos, describe them, get one PDF.' }));
@@ -67,7 +69,11 @@ export function openReportStart() {
     t.addEventListener('input', () => { pendingTitle = t.value; });
     t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } });
     b.append(el('div', { class: 'col' }, el('label', { text: 'Report title' }), t));
-    b.append(el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'first-photo', html: icon('image') + '<span>Add first photo</span>', onclick: () => { pendingTitle = t.value; $('#fileReport').click(); } })));
+    const sm = el('textarea', { class: 'field', rows: 3, placeholder: 'A few lines about this report', 'aria-label': 'Summary (optional)', autocapitalize: 'sentences', spellcheck: 'true' });
+    sm.value = pendingSummary;
+    sm.addEventListener('input', () => { pendingSummary = sm.value; });
+    b.append(el('div', { class: 'col' }, el('label', { text: 'Summary — optional' }), sm, el('p', { class: 'hint', text: 'Prints under the title on page 1. Leave it blank and nothing prints.' })));
+    b.append(el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'first-photo', html: icon('image') + '<span>Add first photo</span>', onclick: () => { pendingTitle = t.value; pendingSummary = sm.value; $('#fileReport').click(); } })));
     b.append(el('p', { class: 'hint', text: 'On a phone you can take the photo now or pick it from your library.' }));
     setTimeout(() => t.focus({ preventScroll: true }), 0);
   }, { kind: 'report-start' });
@@ -77,10 +83,10 @@ export async function photosChosen(files) {
   const assets = await readPhotos(files);
   if (!assets.length) return;
   if (S.report && S.pages.length) return appendPhotos(assets);
-  const title = pendingTitle.trim(); pendingTitle = '';
+  const title = pendingTitle.trim(), summary = pendingSummary.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\s+$/g, ''); pendingTitle = ''; pendingSummary = '';
   startDoc((title ? title.replace(/[\\/:*?"<>|]+/g, '-') : 'Photo report') + '.pdf');
   S.report = true;
-  S.pages.push(titlePage(title), ...assets.map(photoPage));
+  S.pages.push(titlePage(title, summary), ...assets.map(photoPage));
   closeSheet(true);
   enterReportMode();
   showEmpty(false);

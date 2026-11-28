@@ -18,5 +18,8 @@ Run these before every push. Both need Node, Playwright and Chrome.
   B/I for families without those faces, real faces embedded in the PDF; desktop and phone touch.
 - `drag.mjs` – placed items win the touch: text, marker, circle, stamp, signature dragged on Photo Report and Photos to PDF
   pages follow the finger exactly (per-frame check), the page photo never moves, a drag on bare photo pans, nudge arrows.
+- `summary.mjs` – Photo Report title-page summary: box under the title on the start screen; typed text prints under the
+  title on page 1 (title → summary → rule → date); editable on the page (rule/date follow); blank prints nothing and
+  takes no space in the PDF. Desktop + phone touch, qpdf-checked.
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.
