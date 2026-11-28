@@ -1,16 +1,16 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.3.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.3.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.3.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.3.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.3.0';
-import { icon } from './icons.js?v=2.3.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.3.0';
-import * as Panels from './panels.js?v=2.3.0';
-import * as Report from './report.js?v=2.3.0';
-import * as ViewerMod from './viewer.js?v=2.3.0';
-import * as StateMod from './state.js?v=2.3.0';
-import * as SaveMod from './save.js?v=2.3.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.4.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.4.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.4.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.4.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.4.0';
+import { icon } from './icons.js?v=2.4.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.4.0';
+import * as Panels from './panels.js?v=2.4.0';
+import * as Report from './report.js?v=2.4.0';
+import * as ViewerMod from './viewer.js?v=2.4.0';
+import * as StateMod from './state.js?v=2.4.0';
+import * as SaveMod from './save.js?v=2.4.0';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
@@ -20,7 +20,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.4.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -313,7 +313,8 @@ export function renderProps() {
       if (o.type === 'line') add(btn('arrow', o.arrow ? 'Arrow: on' : 'Arrow: off', () => mutateSel(x => x.arrow = !x.arrow, 'a')));
       add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true)));
     }
-    if (o.type === 'text' || o.type === 'textedit') { textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k)); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage)))); }
+    if (o.description) descControls(add, o);
+    else if (o.type === 'text' || o.type === 'textedit') { textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k)); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage)))); }
     if (o.type === 'note') { add(colorCtl(HILITE, o.color, (c) => mutateSel(x => x.color = c, 'c'), false)); add(btn('edit', 'Open note', () => Panels.openNote(o, viewFor(V.selPage)))); }
     if (o.type === 'stamp') add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'));
     if (o.type === 'image') add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'), btn('rotr', 'Rotate', () => mutateSel(x => {
@@ -368,6 +369,27 @@ export function renderProps() {
   } else if (HELP[t] && !['text', 'note', 'stamp', 'date'].includes(t)) add(info(HELP[t], ['edittext', 'whiteout', 'redact'].includes(t)));
   if (!pb.children.length) { if (narrow()) { pb.hidden = true; return; } add(info(IDLE[t] || 'Tap an item on the page to select it.')); }
   pb.hidden = false; // desktop: always reserve the bar so the page never shifts under the pointer (it sits above the page)
+}
+// Description formatting: B / I on the selected words (whole description if none), font and size for the box.
+function descControls(add, o) {
+  const info = (t, warn) => el('span', { class: 'info' + (warn ? ' warn' : ''), text: t });
+  const fam = FAMILIES[o.family] ? o.family : 'sans', F = FAMILIES[fam];
+  const spans = () => o.spans && o.spans.length ? o.spans : [{ t: o.text || '', b: !!o.bold, i: !!o.italic }];
+  const fmt = (k) => {
+    if (Panels.richEditing()) { Panels.formatSelection(k); return; }
+    mutateSel(x => { const sp = x.spans && x.spans.length ? x.spans : [{ t: x.text || '', b: !!x.bold, i: !!x.italic }]; const all = sp.every(z => z[k]); x.spans = sp.map(z => ({ ...z, [k]: !all })); }, k + Date.now());
+  };
+  const hasB = F.has[1], hasI = F.has[2];
+  const b = el('button', { type: 'button', class: 'tg big', text: 'B', 'aria-label': 'Bold', disabled: !hasB, title: hasB ? 'Bold (selected words, or all)' : `No bold face in ${F.css}`, onclick: () => fmt('b') });
+  const i = el('button', { type: 'button', class: 'tg big', html: '<i>I</i>', 'aria-label': 'Italic', disabled: !hasI, title: hasI ? 'Italic (selected words, or all)' : `No italic face in ${F.css}`, onclick: () => fmt('i') });
+  if (spans().some(z => z.b)) b.setAttribute('aria-pressed', 'true');
+  if (spans().some(z => z.i)) i.setAttribute('aria-pressed', 'true');
+  const famSel = el('select', { class: 'sel', 'aria-label': 'Font' });
+  for (const [k, f] of Object.entries(FAMILIES)) famSel.append(el('option', { value: k, text: f.label }));
+  famSel.value = fam; famSel.onchange = () => { mutateSel(x => x.family = famSel.value, 'fam'); renderProps(); };
+  const sizes = el('div', { class: 'grp' }, ...[9, 10, 11, 12, 14, 16].map(v => el('button', { type: 'button', class: 'tg', text: String(v), 'aria-pressed': String(Math.abs(o.size - v) < 0.01), 'aria-label': v + ' point', onclick: () => { mutateSel(x => x.size = v, 'sz' + Date.now()); renderProps(); } })));
+  add(b, i, famSel, sizes);
+  if (!hasB || !hasI) add(info(`${F.css} has no ${!hasB && !hasI ? 'bold or italic' : !hasB ? 'bold' : 'italic'} face – shown and saved without it.`, true));
 }
 function textControls(add, o, set) {
   const fam = el('select', { class: 'sel', 'aria-label': 'Font' });
@@ -542,7 +564,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.3.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.4.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

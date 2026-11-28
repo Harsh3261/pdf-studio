@@ -14,5 +14,7 @@ Run these before every push. Both need Node, Playwright and Chrome.
 
 - `report.mjs` – Photo Report section: title → first photo → circle, arrow, points, text on the photo → description under
   the photo → add page → undo → Make PDF; desktop and phone touch, plus a blank-title report. `node tests/report.mjs http://localhost:8080/`.
+- `desc.mjs` – Photo Report description formatting: bold / italic on selected words, font + size, honest disabled
+  B/I for families without those faces, real faces embedded in the PDF; desktop and phone touch.
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

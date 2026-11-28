@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.3.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines } from './state.js?v=2.3.0';
-import { objBBox, stampTextWidth, markerFont } from './objects.js?v=2.3.0';
-import * as SH from './shapes.js?v=2.3.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.4.0';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.4.0';
+import { objBBox, stampTextWidth, markerFont } from './objects.js?v=2.4.0';
+import * as SH from './shapes.js?v=2.4.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -223,6 +223,18 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     if (!o.text) return;
     const f = frame(o.rect, o.rot || 0);
     const color = rgb(...hexToRgb(o.color));
+    if (o.spans) { // rich text: each bold/italic segment drawn with that real face, positions from the shared layout
+      const L = layoutRich(o);
+      for (let i = 0; i < L.length; i++) {
+        const v = ASC * o.size + i * o.size * LINE, bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
+        const segRuns = [];
+        for (const sg of L[i].segs) segRuns.push(...await fontRuns(doc, fonts, { ...o, bold: sg.b, italic: sg.i }, sg.t));
+        const total = segRuns.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0);
+        let adv = o.align === 'center' ? Math.max(0, (f.W - total) / 2) : 0;
+        for (const r of segRuns) { if (r.text) page.drawText(r.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: r.font, color, rotate: degrees(f.rot), opacity: op }); adv += r.font.widthOfTextAtSize(r.text, o.size); }
+      }
+      return;
+    }
     const lines = layoutLines(o);
     for (let i = 0; i < lines.length; i++) {
       const ln = lines[i]; if (!ln) continue;

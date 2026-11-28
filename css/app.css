@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.3.0');
+@import url('fonts.css?v=2.4.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -281,3 +281,10 @@ body.report-mode #app { grid-template-rows: var(--top-h) 1fr auto auto !importan
 .rb.primary { background: var(--accent); color: var(--accent-ink); }
 @media (min-width: 900px) { #reportbar { justify-content: center; } .rb { flex: 0 0 110px; } }
 body.kb #reportbar { display: none !important; }
+
+.inl-ed.rich { white-space: pre-wrap; overflow-wrap: break-word; outline: 1.5px dashed var(--accent); outline-offset: 2px; background: rgba(139,123,255,.06); min-width: 60px; cursor: text; -webkit-user-select: text; user-select: text; }
+.inl-ed.rich:empty::before { content: attr(data-ph); color: #8a8fa3; font-style: italic; }
+.inl-ed.rich b, .inl-ed.rich strong { font-weight: 700; }
+.tg.big { min-width: 44px; height: 40px; font-size: 17px; }
+.tg:disabled { opacity: .35; }
+#propbar .grp .tg { min-width: 38px; height: 38px; }

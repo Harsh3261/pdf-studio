@@ -1,13 +1,13 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.3.0';
-import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.3.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.3.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.3.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.3.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.3.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.3.0';
-import { icon } from './icons.js?v=2.3.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.3.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.4.0';
+import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.4.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.4.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.4.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.4.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.4.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.4.0';
+import { icon } from './icons.js?v=2.4.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.4.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -81,8 +81,54 @@ export function commitInline() {
   if (t && t.type === 'text' && !t.text.trim()) { if (t.keepEmpty) t.text = ''; else { e.objs = e.objs.filter(z => z.id !== t.id); if (V.selected === t.id) select(null, null); } }
   emit('objs', key); renderProps();
 }
+// ---- rich editor for descriptions: contenteditable; bold/italic via the selection; parsed back into spans ----
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function spansToHtml(o) {
+  const spans = o.spans && o.spans.length ? o.spans : [{ t: o.text || '', b: !!o.bold, i: !!o.italic }];
+  return spans.map(sp => { let h = esc(sp.t).replace(/\n/g, '<br>'); if (sp.i) h = `<i>${h}</i>`; if (sp.b) h = `<b>${h}</b>`; return h; }).join('');
+}
+function htmlToSpans(root) {
+  const out = [];
+  const add = (t, b, i) => { if (!t) return; const l = out[out.length - 1]; if (l && l.b === b && l.i === i) l.t += t; else out.push({ t, b, i }); };
+  const walk = (n, b, i) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { add(c.nodeValue.replace(/\u00a0/g, ' '), b, i); continue; }
+      if (c.nodeType !== 1) continue;
+      const tag = c.tagName, st = c.style || {};
+      if (tag === 'BR') { add('\n', b, i); continue; }
+      const block = tag === 'DIV' || tag === 'P';
+      if (block && out.length && !out[out.length - 1].t.endsWith('\n')) add('\n', b, i);
+      const nb = b || tag === 'B' || tag === 'STRONG' || st.fontWeight === 'bold' || +st.fontWeight >= 600;
+      const ni = i || tag === 'I' || tag === 'EM' || st.fontStyle === 'italic';
+      walk(c, nb && !(st.fontWeight === 'normal' || st.fontWeight === '400'), ni && st.fontStyle !== 'normal');
+    }
+  };
+  walk(root, false, false);
+  if (out.length && out[out.length - 1].t.endsWith('\n') && root.lastChild?.tagName === 'BR') out[out.length - 1].t = out[out.length - 1].t.slice(0, -1);
+  return out.filter(sp => sp.t);
+}
+// Bold / italic on the selected words (or the whole description when nothing is selected).
+export function formatSelection(kind) {
+  const o = inl && findObj(inl.key, inl.o.id);
+  const fam = FAMILIES[o ? (FAMILIES[o.family] ? o.family : 'sans') : 'sans'];
+  if (!inl || !inl.rich) return false;
+  const ed = inl.ta;
+  const sel = window.getSelection();
+  const inside = sel.rangeCount && ed.contains(sel.getRangeAt(0).commonAncestorContainer);
+  const whole = !inside || sel.isCollapsed;
+  ed.focus({ preventScroll: true });
+  if (whole) { const r = document.createRange(); r.selectNodeContents(ed); sel.removeAllRanges(); sel.addRange(r); }
+  try { document.execCommand('styleWithCSS', false, false); } catch { }
+  document.execCommand(kind === 'b' ? 'bold' : 'italic');
+  if (whole) sel.collapseToEnd();
+  ed.dispatchEvent(new Event('input'));
+  void fam;
+  return true;
+}
+export const richEditing = () => !!(inl && inl.rich);
 export function openText(o, pv, isNew) {
   commitInline(); closeSheet(true);
+  if (o.description) return openRich(o, pv, isNew);
   const key = pv.key; let changed = false;
   const ta = el('textarea', { class: 'inl-ed', rows: 1, spellcheck: 'true', autocapitalize: 'sentences', 'aria-label': o.placeholder || 'Text', placeholder: o.placeholder || 'Type here' });
   ta.value = o.text || '';
@@ -105,7 +151,7 @@ export function openText(o, pv, isNew) {
     if (!changed && !isNew) checkpoint();
     changed = true; t.text = ta.value; fitText(t); place(); emit('objs', key);
   });
-  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); ta.blur(); } });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ta.blur(); } }); // Escape ends editing only; the item stays selected
   ta.addEventListener('blur', () => setTimeout(() => { if (inl && inl.ta === ta && document.activeElement !== ta) commitInline(); }, 120));
   S.editingId = o.id; editing = { o, key };
   pv.el.append(ta);
@@ -113,6 +159,37 @@ export function openText(o, pv, isNew) {
   place(); emit('objs', key);
   ta.focus({ preventScroll: true }); // synchronous: iPhone only opens the keyboard inside the tap
   ta.setSelectionRange(ta.value.length, ta.value.length);
+  setTimeout(keepEditedVisible, 350);
+}
+function openRich(o, pv, isNew) {
+  const key = pv.key; let changed = false;
+  const ed = el('div', { class: 'inl-ed rich', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': o.placeholder || 'Description', 'data-ph': o.placeholder || 'Type here', spellcheck: 'true', autocapitalize: 'sentences' });
+  ed.innerHTML = spansToHtml(o);
+  const place = () => {
+    const t = findObj(key, o.id); if (!t) return;
+    const view = viewFor(key); if (!view?.vp) return;
+    const f = frame(t.rect, t.rot || 0), z = V.zoom, cf = cssFont(t);
+    const [ax, ay] = view.vp.convertToViewportPoint(f.ax, f.ay);
+    const sh = baselineShift(cf) * t.size * z;
+    Object.assign(ed.style, { left: ax + 'px', top: ay + 'px', width: (t.wrapW ? t.wrapW * z + 2 : Math.max(f.W * z, 120)) + 'px', minHeight: t.size * z * LINE + 4 + 'px',
+      fontFamily: `"${cf.family}"`, fontSize: t.size * z + 'px', lineHeight: LINE * t.size * z + 'px', color: t.color, textAlign: t.align === 'center' ? 'center' : 'left', transform: `translateY(${-sh}px)` });
+  };
+  ed.addEventListener('input', () => {
+    const t = findObj(key, o.id); if (!t) return;
+    if (!changed && !isNew) checkpoint();
+    changed = true;
+    t.spans = htmlToSpans(ed); t.text = t.spans.map(sp => sp.t).join('');
+    fitText(t); place(); emit('objs', key);
+  });
+  ed.addEventListener('paste', (e) => { e.preventDefault(); const txt = (e.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, txt); });
+  ed.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ed.blur(); } if ((e.ctrlKey || e.metaKey) && /^[bi]$/i.test(e.key)) { e.preventDefault(); formatSelection(e.key.toLowerCase()); } });
+  ed.addEventListener('blur', () => setTimeout(() => { if (inl && inl.ta === ed && document.activeElement !== ed) commitInline(); }, 150));
+  S.editingId = o.id; editing = { o, key };
+  pv.el.append(ed);
+  inl = { ta: ed, o, key, place, rich: true };
+  place(); emit('objs', key); renderProps();
+  ed.focus({ preventScroll: true });
+  const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
   setTimeout(keepEditedVisible, 350);
 }
 // Edit an existing line: cover it and retype with a matched standard font.

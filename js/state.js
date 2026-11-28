@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.3.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.4.0';
 
 export const FAMILIES = {
   sans: { label: 'Sans (Helvetica)', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -38,6 +38,7 @@ export function measure(str, o) {
 }
 // Lines as drawn: explicit line breaks, plus word-wrap when the box has a fixed width (o.wrapW, captions).
 export function layoutLines(o) {
+  if (o.spans) return layoutRich(o).map(l => l.segs.map(s => s.t).join(''));
   const paras = (o.text || '').split('\n');
   if (!o.wrapW) return paras;
   const out = [];
@@ -59,8 +60,32 @@ export function layoutLines(o) {
   }
   return out;
 }
+// Rich text (descriptions): o.spans = [{t, b, i}] — bold/italic on parts of the text, one family/size for the box.
+// Returns lines of segments, measured with each segment's REAL face (same on screen and in the PDF).
+export function layoutRich(o) {
+  const spans = o.spans && o.spans.length ? o.spans : [{ t: o.text || '', b: !!o.bold, i: !!o.italic }];
+  const toks = [];
+  for (const sp of spans) for (const part of sp.t.split(/(\n|\s+)/)) if (part) toks.push({ t: part, b: !!sp.b, i: !!sp.i, nl: part === '\n' });
+  const w = (t, b, i) => measure(t, { ...o, bold: b, italic: i });
+  const lines = []; let cur = [], cw = 0;
+  const push = () => {
+    while (cur.length && !cur[cur.length - 1].t.trim()) { cw -= w(cur[cur.length - 1].t, cur[cur.length - 1].b, cur[cur.length - 1].i); cur.pop(); }
+    const segs = [];
+    for (const s of cur) { const l = segs[segs.length - 1]; if (l && l.b === s.b && l.i === s.i) l.t += s.t; else segs.push({ t: s.t, b: s.b, i: s.i }); }
+    lines.push({ segs, w: Math.max(0, cw) }); cur = []; cw = 0;
+  };
+  for (const tk of toks) {
+    if (tk.nl) { push(); continue; }
+    const tw = w(tk.t, tk.b, tk.i);
+    if (o.wrapW && cur.length && tk.t.trim() && cw + tw > o.wrapW) push();
+    if (!cur.length && !tk.t.trim()) continue; // no leading spaces after a wrap
+    cur.push(tk); cw += tw;
+  }
+  push();
+  return lines;
+}
 export function textBoxSize(o) {
-  const lines = layoutLines(o);
+  const lines = o.spans ? layoutRich(o).map(l => l.segs.map(s => s.t).join('')) : layoutLines(o);
   const w = o.wrapW ? o.wrapW : Math.max(o.size * 0.5, ...lines.map(l => measure(l, o)));
   const n = Math.max(lines.length, o.minLines || 1);
   return { W: w + 1, H: o.size * (ASC + 0.25) + (n - 1) * o.size * LINE, lines };
