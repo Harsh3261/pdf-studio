@@ -1,0 +1,325 @@
+// Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
+import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js';
+import { drawObj, ensureDefs, objBBox, RESIZABLE } from './objects.js';
+
+export const V = {
+  zoom: 1, fit: 'width', views: new Map(), scroller: null, pagesEl: null,
+  tool: 'hand', selected: null, selPage: null, hits: [], hitIndex: -1, current: 0,
+  showCropFull: false, textEditMode: false, hooks: {},
+};
+const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
+const MAX_PIX = 14e6;
+let io;
+
+class PageView {
+  constructor(entry) {
+    this.entry = entry; this.key = entry.key;
+    this.el = el('div', { class: 'page', 'data-key': entry.key });
+    this.canvas = el('canvas', { class: 'pcanvas' });
+    this.svg = svgEl('svg', { class: 'ovl' }); ensureDefs(this.svg);
+    this.g = svgEl('g', {}, this.svg);
+    this.forms = el('div', { class: 'forms' });
+    this.textBoxes = el('div', { class: 'tboxes' });
+    this.num = el('div', { class: 'pnum' });
+    this.el.append(this.canvas, this.svg, this.textBoxes, this.forms, this.num);
+    this.vp = null; this.renderedScale = 0; this.task = null; this.visible = false; this.annots = null;
+  }
+  async layout() {
+    const meta = await pageMeta(this.entry);
+    this.meta = meta;
+    this.vp = viewport(this.entry, meta, V.zoom, V.tool === 'crop');
+    this.el.style.width = this.vp.width + 'px';
+    this.el.style.height = this.vp.height + 'px';
+    this.svg.setAttribute('width', this.vp.width); this.svg.setAttribute('height', this.vp.height);
+    this.svg.setAttribute('viewBox', `0 0 ${this.vp.width} ${this.vp.height}`);
+    this.g.setAttribute('transform', `matrix(${this.vp.transform.join(' ')})`);
+    this.drawOverlay();
+    if (this.visible) { this.render(); this.buildForms(); this.buildTextBoxes(); }
+  }
+  toUser(clientX, clientY) {
+    const r = this.el.getBoundingClientRect();
+    const sx = this.vp.width / r.width, sy = this.vp.height / r.height; // during pinch the element is CSS-scaled
+    return this.vp.convertToPdfPoint((clientX - r.left) * sx, (clientY - r.top) * sy);
+  }
+  vpRect(rect) { const r = this.vp.convertToViewportRectangle(rect); return [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]; }
+  async render(force) {
+    if (!this.vp) return;
+    let scale = V.zoom * DPR();
+    const base = this.vp.width / V.zoom * this.vp.height / V.zoom;
+    if (base * scale * scale > MAX_PIX) scale = Math.sqrt(MAX_PIX / base);
+    if (!force && Math.abs(this.renderedScale - scale) < 0.01 && this.renderedKey === this.renderKey()) return;
+    if (this.task) { try { this.task.cancel(); } catch { } this.task = null; }
+    const vp = viewport(this.entry, this.meta, scale, V.tool === 'crop');
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    const key = this.renderKey();
+    if (this.entry.src) {
+      await syncStorage(this.entry);
+      this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE });
+      try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') return; console.warn(e); }
+      this.task = null;
+    }
+    c.className = 'pcanvas';
+    this.canvas.replaceWith(c); this.canvas = c;
+    this.renderedScale = scale; this.renderedKey = key;
+    V.hooks.rendered?.(this);
+  }
+  renderKey() { return `${this.entry.src}:${this.entry.idx}:${this.entry.rot}:${(V.tool === 'crop' ? null : this.entry.crop)?.join(',')}`; }
+  release() {
+    if (this.task) { try { this.task.cancel(); } catch { } this.task = null; }
+    const c = el('canvas', { class: 'pcanvas' }); this.canvas.replaceWith(c); this.canvas = c;
+    this.renderedScale = 0; this.forms.innerHTML = ''; this.textBoxes.innerHTML = '';
+  }
+  drawOverlay() {
+    if (!this.vp) return;
+    this.g.innerHTML = '';
+    const idx = S.pages.indexOf(this.entry);
+    this.num.textContent = idx + 1;
+    // crop preview while the crop tool is active
+    if (V.tool === 'crop' && this.entry.crop) {
+      const v = this.meta.view, c = this.entry.crop;
+      svgEl('path', { d: `M${v[0]} ${v[1]}H${v[2]}V${v[3]}H${v[0]}Z M${c[0]} ${c[1]}V${c[3]}H${c[2]}V${c[1]}Z`, fill: 'rgba(10,12,20,.55)', 'fill-rule': 'evenodd' }, this.g);
+      svgEl('rect', { x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1], fill: 'none', stroke: '#7c6cff', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' }, this.g);
+    }
+    for (const o of this.entry.objs) drawObj(o, this.g);
+    // search hits
+    for (let i = 0; i < V.hits.length; i++) {
+      const h = V.hits[i]; if (h.key !== this.key) continue;
+      for (const r of h.rects) svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: i === V.hitIndex ? 'hit-cur' : 'hit-any' }, this.g);
+    }
+    if (V.preview && V.preview.key === this.key) V.preview.draw(this.g);
+    // selection
+    if (V.selected && V.selPage === this.key) {
+      const o = this.entry.objs.find(x => x.id === V.selected);
+      if (o) {
+        const b = objBBox(o), pad = 3 / V.zoom;
+        svgEl('rect', { x: b[0] - pad, y: b[1] - pad, width: b[2] - b[0] + 2 * pad, height: b[3] - b[1] + 2 * pad, class: 'sel-box', 'vector-effect': 'non-scaling-stroke' }, this.g);
+        if (RESIZABLE.has(o.type)) {
+          const hs = 11 / V.zoom, r = o.rect;
+          [[0, 1], [2, 1], [0, 3], [2, 3]].forEach(([xi, yi]) =>
+            svgEl('rect', { x: r[xi] - hs / 2, y: r[yi] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': `${xi}${yi}`, 'vector-effect': 'non-scaling-stroke' }, this.g));
+        }
+        if (o.type === 'line') {
+          const hs = 11 / V.zoom;
+          [0, 2].forEach(i => svgEl('rect', { x: o.pts[i] - hs / 2, y: o.pts[i + 1] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': 'p' + i, 'vector-effect': 'non-scaling-stroke' }, this.g));
+        }
+      }
+    }
+  }
+  async buildForms() {
+    this.forms.innerHTML = '';
+    if (!this.entry.src || !this.vp) return;
+    const annots = await pageAnnots(this.entry);
+    const src = this.entry.src;
+    this.forms.innerHTML = '';
+    const interactive = ['hand', 'select', 'fill'].includes(V.tool);
+    this.forms.classList.toggle('off', !interactive);
+    for (const a of annots) {
+      if (a.subtype !== 'Widget' || !a.fieldType || a.hidden) continue;
+      if (a.fieldType === 'Btn' && a.pushButton) continue;
+      const [x1, y1, x2, y2] = this.vpRect(a.rect);
+      const key = src + '|' + a.fieldName;
+      const box = el('div', { class: 'fw', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px` });
+      const h = y2 - y1;
+      if (a.readOnly) { box.classList.add('ro'); this.forms.append(box); continue; }
+      if (a.fieldType === 'Tx') {
+        const val = key in S.formValues ? S.formValues[key] : (a.fieldValue ?? '');
+        const multi = a.multiLine || h > 36 * V.zoom;
+        const inp = el(multi ? 'textarea' : 'input', { class: 'fw-in', 'aria-label': a.alternativeText || a.fieldName, maxlength: a.maxLen || undefined, spellcheck: 'false' });
+        inp.value = val;
+        inp.style.fontSize = Math.max(8, Math.min(h * (multi ? 0.35 : 0.7), (a.textSize || 11) * V.zoom * (a.textSize ? 1 : 1))) + 'px';
+        inp.addEventListener('focus', () => V.hooks.fieldFocus?.(inp, key));
+        inp.addEventListener('input', () => V.hooks.fieldInput?.(key, inp.value));
+        inp.addEventListener('blur', () => V.hooks.fieldBlur?.(this));
+        box.append(inp);
+      } else if (a.fieldType === 'Btn' && (a.checkBox || a.radioButton)) {
+        const b = el('button', { class: 'fw-btn', type: 'button', 'aria-label': a.alternativeText || a.fieldName });
+        b.addEventListener('click', () => V.hooks.fieldToggle?.(this, a, key));
+        box.append(b);
+      } else if (a.fieldType === 'Ch') {
+        const sel = el('select', { class: 'fw-sel', 'aria-label': a.fieldName });
+        const cur = key in S.formValues ? S.formValues[key] : a.fieldValue;
+        const curV = Array.isArray(cur) ? cur[0] : cur;
+        if (!a.options?.some(o => o.exportValue === curV)) sel.append(el('option', { value: '', text: '' }));
+        for (const o of a.options || []) { const op = el('option', { value: o.exportValue, text: o.displayValue }); if (o.exportValue === curV) op.selected = true; sel.append(op); }
+        sel.addEventListener('change', () => V.hooks.fieldChoice?.(this, key, sel.value));
+        box.append(sel);
+      } else if (a.fieldType === 'Sig') {
+        const b = el('button', { class: 'fw-sig', type: 'button', text: 'Sign here' });
+        b.addEventListener('click', () => V.hooks.sigField?.(this, a.rect));
+        box.append(b);
+      } else continue;
+      this.forms.append(box);
+    }
+  }
+  async buildTextBoxes() {
+    this.textBoxes.innerHTML = '';
+    if (!V.textEditMode || !this.entry.src || !this.vp) return;
+    const lines = await textLines(this.entry);
+    this.textBoxes.innerHTML = '';
+    const edited = new Set(this.entry.objs.filter(o => o.type === 'textedit').map(o => o.lineId));
+    for (const L of lines) {
+      if (edited.has(L.id) || L.angle % 90 !== 0) continue;
+      const [x1, y1, x2, y2] = this.vpRect(L.rect);
+      const b = el('div', { class: 'tbox', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px`, title: 'Edit this line' });
+      b.addEventListener('click', (e) => { e.stopPropagation(); V.hooks.editLine?.(this, L); });
+      this.textBoxes.append(b);
+    }
+  }
+}
+
+// Push current form values / deleted-annotation flags into pdf.js storage so the canvas reflects them.
+const touched = new Map(); // srcId -> Set(ids)
+async function syncStorage(entry) {
+  const src = srcById(entry.src); if (!src) return;
+  const annots = await pageAnnots(entry);
+  const st = src.pdf.annotationStorage;
+  const t = touched.get(src.id) || new Set(); touched.set(src.id, t);
+  for (const a of annots) {
+    if (a.subtype === 'Widget' && a.fieldType) {
+      const key = src.id + '|' + a.fieldName;
+      const has = key in S.formValues;
+      if (!has && !t.has(a.id)) continue;
+      t.add(a.id);
+      const v = S.formValues[key];
+      if (a.fieldType === 'Tx') st.setValue(a.id, { value: has ? v : (a.fieldValue ?? '') });
+      else if (a.checkBox) st.setValue(a.id, { value: has ? !!v : (a.fieldValue && a.fieldValue !== 'Off' && a.fieldValue === a.exportValue) });
+      else if (a.radioButton) st.setValue(a.id, { value: has ? v === a.buttonValue : a.fieldValue === a.buttonValue });
+      else if (a.fieldType === 'Ch') st.setValue(a.id, { value: has ? v : a.fieldValue });
+    } else {
+      const del = !!S.delAnnots[src.id + '|' + a.id];
+      if (del || t.has(a.id)) { t.add(a.id); st.setValue(a.id, { noView: del }); }
+    }
+  }
+}
+
+// ---------- page list ----------
+export function initViewer(scroller, pagesEl) {
+  V.scroller = scroller; V.pagesEl = pagesEl;
+  io = new IntersectionObserver((ents) => {
+    for (const e of ents) {
+      const pv = V.views.get(e.target.dataset.key); if (!pv) continue;
+      pv.visible = e.isIntersecting;
+      if (e.isIntersecting) { pv.render(); pv.buildForms(); pv.buildTextBoxes(); }
+    }
+  }, { root: scroller, rootMargin: '120% 0px' });
+  const far = new IntersectionObserver((ents) => {
+    for (const e of ents) if (!e.isIntersecting) { const pv = V.views.get(e.target.dataset.key); if (pv && pv.renderedScale) pv.release(); }
+  }, { root: scroller, rootMargin: '400% 0px' });
+  V._far = far;
+  scroller.addEventListener('scroll', debounce(updateCurrent, 60), { passive: true });
+  initPinch(scroller);
+}
+export async function syncPages() {
+  const keep = new Set(S.pages.map(p => p.key));
+  for (const [k, pv] of V.views) if (!keep.has(k)) { io.unobserve(pv.el); V._far.unobserve(pv.el); pv.el.remove(); V.views.delete(k); }
+  const frag = [];
+  for (const e of S.pages) {
+    let pv = V.views.get(e.key);
+    if (!pv) { pv = new PageView(e); V.views.set(e.key, pv); io.observe(pv.el); V._far.observe(pv.el); }
+    pv.entry = e; frag.push(pv.el);
+  }
+  // reorder DOM to match
+  let prev = null;
+  for (const n of frag) { if ((prev ? prev.nextSibling : V.pagesEl.firstChild) !== n) V.pagesEl.insertBefore(n, prev ? prev.nextSibling : V.pagesEl.firstChild); prev = n; }
+  await layoutAll();
+}
+export async function layoutAll() {
+  const first = S.pages[0] && V.views.get(S.pages[0].key);
+  if (first) await first.layout();
+  if (V.fit && first) { computeFit(first); await first.layout(); }
+  for (const e of S.pages.slice(1)) { const pv = V.views.get(e.key); if (pv) await pv.layout(); }
+}
+function computeFit(pv) {
+  const W = V.scroller.clientWidth - 24, H = V.scroller.clientHeight - 24;
+  const w = pv.vp.width / V.zoom, h = pv.vp.height / V.zoom;
+  let z = V.fit === 'page' ? Math.min(W / w, H / h) : W / w;
+  if (V.fit === 'width' && window.innerWidth >= 900) z = Math.min(z, 1.5);
+  V.zoom = clamp(z, 0.1, 8);
+}
+export function viewFor(key) { return V.views.get(key); }
+export function redraw(key) { const pv = V.views.get(key); if (pv) pv.drawOverlay(); }
+export function redrawAll() { for (const pv of V.views.values()) pv.drawOverlay(); }
+export function rerender(key) { const pv = V.views.get(key); if (pv && pv.visible) pv.render(true); }
+export function rebuildLayers() { for (const pv of V.views.values()) if (pv.visible) { pv.buildForms(); pv.buildTextBoxes(); } }
+
+export async function setZoom(z, fit = null, anchor) {
+  const sc = V.scroller;
+  const ax = anchor ? anchor.x : sc.clientWidth / 2, ay = anchor ? anchor.y : sc.clientHeight / 2;
+  const fx = (sc.scrollLeft + ax) / Math.max(1, sc.scrollWidth), fy = (sc.scrollTop + ay) / Math.max(1, sc.scrollHeight);
+  V.fit = fit;
+  if (!fit) V.zoom = clamp(z, 0.1, 8);
+  await layoutAll();
+  sc.scrollLeft = fx * sc.scrollWidth - ax; sc.scrollTop = fy * sc.scrollHeight - ay;
+  V.hooks.zoomed?.();
+}
+export function scrollToPage(i, userRect) {
+  const e = S.pages[i]; if (!e) return;
+  const pv = V.views.get(e.key); if (!pv) return;
+  let top = pv.el.offsetTop - 12, left = null;
+  if (userRect && pv.vp) { const r = pv.vpRect(userRect); top = pv.el.offsetTop + r[1] - Math.min(V.scroller.clientHeight / 3, 90); left = pv.el.offsetLeft + r[0] - 40; }
+  V.scroller.scrollTo({ top, left: left ?? V.scroller.scrollLeft, behavior: 'auto' });
+  V.current = i; V.hooks.pageChanged?.(i);
+}
+function updateCurrent() {
+  const sc = V.scroller, mid = sc.scrollTop + sc.clientHeight / 2;
+  let best = 0;
+  for (let i = 0; i < S.pages.length; i++) { const pv = V.views.get(S.pages[i].key); if (pv && pv.el.offsetTop <= mid) best = i; else break; }
+  if (best !== V.current) { V.current = best; V.hooks.pageChanged?.(best); }
+}
+
+// ---------- pinch & ctrl-wheel zoom ----------
+function initPinch(sc) {
+  const pts = new Map(); let start = null;
+  sc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      const r = sc.getBoundingClientRect();
+      start = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, z: V.zoom, scale: 1 };
+      V.pinching = true; V.hooks.pinchStart?.();
+      V.pagesEl.style.transformOrigin = `${sc.scrollLeft + start.mx}px ${sc.scrollTop + start.my}px`;
+    }
+  }, true);
+  sc.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (start && pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      start.scale = clamp(Math.hypot(a.x - b.x, a.y - b.y) / start.d, 0.1 / start.z, 8 / start.z);
+      V.pagesEl.style.transform = `scale(${start.scale})`;
+    }
+  }, true);
+  const end = async (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (start && pts.size < 2) {
+      const s = start; start = null;
+      V.pagesEl.style.transform = ''; V.pagesEl.style.transformOrigin = '';
+      if (Math.abs(s.scale - 1) > 0.02) {
+        const sc2 = V.scroller;
+        const cx = sc2.scrollLeft + s.mx, cy = sc2.scrollTop + s.my;
+        V.fit = null; V.zoom = clamp(s.z * s.scale, 0.1, 8);
+        await layoutAll();
+        sc2.scrollLeft = cx * s.scale - s.mx; sc2.scrollTop = cy * s.scale - s.my;
+        V.hooks.zoomed?.();
+      }
+      setTimeout(() => { V.pinching = false; }, 50);
+    }
+  };
+  sc.addEventListener('pointerup', end, true); sc.addEventListener('pointercancel', end, true);
+  sc.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const r = sc.getBoundingClientRect();
+    setZoom(V.zoom * Math.exp(-e.deltaY * 0.0025), null, { x: e.clientX - r.left, y: e.clientY - r.top });
+  }, { passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+}
+export { PageView };
+export const isUprightRot = (entry, meta) => effRot(entry, meta);
+export const frameOf = frame;

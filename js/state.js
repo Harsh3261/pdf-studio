@@ -1,0 +1,220 @@
+// Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js';
+
+export const FAMILIES = {
+  sans: { label: 'Sans (Helvetica)', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
+  serif: { label: 'Serif (Times)', css: 'Tinos', std: ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'], ttf: ['LiberationSerif-Regular', 'LiberationSerif-Bold', 'LiberationSerif-Italic', 'LiberationSerif-BoldItalic'] },
+  mono: { label: 'Mono (Courier)', css: 'Cousine', std: ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'], ttf: ['LiberationMono-Regular', 'LiberationMono-Bold', 'LiberationMono-Italic', 'LiberationMono-BoldItalic'] },
+};
+// Bundled families (OFL / Apache). files[i]: 0 regular, 1 bold, 2 italic, 3 bold italic (null = style not available).
+const EXTRA = {
+  roboto: ['Roboto', 'sans', 'roboto'], 'open-sans': ['Open Sans', 'sans', 'open-sans'], lato: ['Lato', 'sans', 'lato'], montserrat: ['Montserrat', 'sans', 'montserrat'],
+  oswald: ['Oswald (condensed)', 'sans', 'oswald', [1, 1, 0, 0]], merriweather: ['Merriweather', 'serif', 'merriweather'], 'playfair-display': ['Playfair Display', 'serif', 'playfair-display'],
+  'source-code-pro': ['Source Code Pro', 'mono', 'source-code-pro'], 'patrick-hand': ['Patrick Hand (handwriting)', 'sans', 'patrick-hand', [1, 0, 0, 0]],
+  caveat: ['Caveat (handwriting)', 'sans', 'caveat', [1, 1, 0, 0]], 'dancing-script': ['Dancing Script', 'serif', 'dancing-script', [1, 1, 0, 0]], pacifico: ['Pacifico', 'serif', 'pacifico', [1, 0, 0, 0]],
+};
+const STY = ['400-normal', '700-normal', '400-italic', '700-italic'];
+for (const [k, [label, fallback, slug, has = [1, 1, 1, 1]]] of Object.entries(EXTRA)) {
+  FAMILIES[k] = { label, css: label.replace(/ \(.*\)$/, ''), fallback, woff: STY.map((s, i) => has[i] ? `${slug}-latin-${s}` : null) };
+}
+for (const f of Object.values(FAMILIES)) if (!f.woff) f.has = [1, 1, 1, 1]; else f.has = f.woff.map(Boolean);
+// The style actually used (screen and PDF agree): bold-italic → bold → italic → regular when missing.
+export function fontIndex(o) {
+  const f = FAMILIES[o.family] || FAMILIES.sans;
+  const want = (o.bold ? 1 : 0) + (o.italic ? 2 : 0);
+  for (const i of [want, want & 1, want & 2, 0]) if (f.has[i]) return i;
+  return 0;
+}
+export const famOf = (o) => FAMILIES[o.family] ? o.family : 'sans';
+export function cssFont(o) { const i = fontIndex(o); return { family: FAMILIES[famOf(o)].css, weight: i & 1 ? 700 : 400, style: i & 2 ? 'italic' : 'normal' }; }
+export const ASC = 0.8;        // first baseline sits ASC*size below the box top (same on screen and in the PDF)
+export const LINE = 1.2;       // line height factor
+
+const mctx = document.createElement('canvas').getContext('2d');
+export function measure(str, o) {
+  const f = cssFont(o);
+  mctx.font = `${f.style} ${f.weight} 100px "${f.family}"`;
+  return mctx.measureText(str).width / 100 * o.size;
+}
+export function textBoxSize(o) {
+  const lines = (o.text || '').split('\n');
+  const w = Math.max(o.size * 0.5, ...lines.map(l => measure(l, o)));
+  return { W: w + 1, H: o.size * (ASC + 0.25) + (lines.length - 1) * o.size * LINE, lines };
+}
+
+export const S = {
+  sources: [],       // {id, name, bytes, pdf, count, encrypted}
+  pages: [],         // {key, src, idx, rot, crop, objs:[], blank:{w,h}}
+  formValues: {},    // srcId|fieldName -> value
+  delAnnots: {},     // srcId|annotId -> true
+  assets: new Map(), // id -> {bytes, mime, url, w, h}
+  fileName: '',
+  fileHandle: null,
+  dirty: false,
+};
+
+// ---------- history ----------
+const undoStack = [], redoStack = [];
+const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots });
+const listeners = new Set();
+export const onChange = (fn) => listeners.add(fn);
+export function emit(kind = 'objs', detail) { S.dirty = true; for (const f of listeners) f(kind, detail); }
+export function checkpoint() {
+  undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift();
+  redoStack.length = 0;
+}
+function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; emit('all'); }
+export function undo() { if (!undoStack.length) return false; redoStack.push(snap()); restore(undoStack.pop()); return true; }
+export function redo() { if (!redoStack.length) return false; undoStack.push(snap()); restore(redoStack.pop()); return true; }
+export const canUndo = () => undoStack.length > 0;
+export const canRedo = () => redoStack.length > 0;
+export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
+
+// ---------- sources ----------
+export async function addSource(bytes, name, askPassword) {
+  const copy = bytes.slice();
+  let encrypted = false;
+  try { const d = await PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false }); encrypted = d.isEncrypted; }
+  catch (e) { /* pdf-lib can't parse – pdf.js may still render it; saving will report */ encrypted = 'unparsable'; }
+  const task = pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() });
+  task.onPassword = async (update, reason) => {
+    const pw = askPassword ? await askPassword(name, reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD) : null;
+    if (pw == null) task.destroy(); else update(pw);
+  };
+  const pdf = await task.promise;
+  const src = { id: uid('s'), name, bytes: copy, pdf, count: pdf.numPages, encrypted };
+  S.sources.push(src);
+  return src;
+}
+export const srcById = (id) => S.sources.find(s => s.id === id);
+export function newEntry(src, idx) { return { key: uid('p'), src, idx, rot: 0, crop: null, objs: [] }; }
+
+// ---------- page metadata ----------
+const metaCache = new Map();
+export async function pageMeta(entry) {
+  if (!entry.src) { const [w, h] = [entry.blank.w, entry.blank.h]; return { view: [0, 0, w, h], rotate: 0, page: null }; }
+  const k = entry.src + ':' + entry.idx;
+  if (metaCache.has(k)) return metaCache.get(k);
+  const p = (async () => {
+    const page = await srcById(entry.src).pdf.getPage(entry.idx + 1);
+    return { view: page.view.slice(), rotate: page.rotate || 0, page };
+  })();
+  metaCache.set(k, p);
+  return p;
+}
+export const effView = (entry, meta, ignoreCrop) => (!ignoreCrop && entry.crop) ? entry.crop : meta.view;
+export const effRot = (entry, meta) => ((meta.rotate + entry.rot) % 360 + 360) % 360;
+
+// Same maths as pdf.js PageViewport (which v4 does not export): maps PDF user space → CSS/canvas pixels.
+export class Viewport {
+  constructor({ viewBox, scale, rotation, offsetX = 0, offsetY = 0, dontFlip = false }) {
+    this.viewBox = viewBox; this.scale = scale; this.rotation = rotation; this.offsetX = offsetX; this.offsetY = offsetY; this.dontFlip = dontFlip;
+    const cx = (viewBox[2] + viewBox[0]) / 2, cy = (viewBox[3] + viewBox[1]) / 2;
+    let a, b, c, d;
+    rotation %= 360; if (rotation < 0) rotation += 360;
+    switch (rotation) {
+      case 180: a = -1; b = 0; c = 0; d = 1; break;
+      case 90: a = 0; b = 1; c = 1; d = 0; break;
+      case 270: a = 0; b = -1; c = -1; d = 0; break;
+      default: a = 1; b = 0; c = 0; d = -1;
+    }
+    if (dontFlip) { c = -c; d = -d; }
+    let ox, oy, w, h;
+    if (a === 0) { ox = Math.abs(cy - viewBox[1]) * scale + offsetX; oy = Math.abs(cx - viewBox[0]) * scale + offsetY; w = (viewBox[3] - viewBox[1]) * scale; h = (viewBox[2] - viewBox[0]) * scale; }
+    else { ox = Math.abs(cx - viewBox[0]) * scale + offsetX; oy = Math.abs(cy - viewBox[1]) * scale + offsetY; w = (viewBox[2] - viewBox[0]) * scale; h = (viewBox[3] - viewBox[1]) * scale; }
+    this.transform = [a * scale, b * scale, c * scale, d * scale, ox - a * scale * cx - c * scale * cy, oy - b * scale * cx - d * scale * cy];
+    this.width = Math.abs(w); this.height = Math.abs(h);
+  }
+  get rawDims() { const v = this.viewBox; return { pageWidth: v[2] - v[0], pageHeight: v[3] - v[1], pageX: v[0], pageY: v[1] }; }
+  clone(o = {}) { return new Viewport({ viewBox: this.viewBox.slice(), scale: o.scale ?? this.scale, rotation: o.rotation ?? this.rotation, offsetX: o.offsetX ?? this.offsetX, offsetY: o.offsetY ?? this.offsetY, dontFlip: o.dontFlip ?? this.dontFlip }); }
+  convertToViewportPoint(x, y) { const m = this.transform; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+  convertToViewportRectangle(r) { const a = this.convertToViewportPoint(r[0], r[1]), b = this.convertToViewportPoint(r[2], r[3]); return [a[0], a[1], b[0], b[1]]; }
+  convertToPdfPoint(x, y) { const m = this.transform, det = m[0] * m[3] - m[1] * m[2]; return [(x * m[3] - y * m[2] + m[2] * m[5] - m[4] * m[3]) / det, (-x * m[1] + y * m[0] + m[4] * m[1] - m[5] * m[0]) / det]; }
+}
+export function viewport(entry, meta, scale, ignoreCrop) {
+  return new Viewport({ viewBox: effView(entry, meta, ignoreCrop), scale, rotation: effRot(entry, meta) });
+}
+
+// Text runs merged into lines, in user space. {str, x, y(baseline), w, size, angle, rect, fontName, family, bold, italic, items:[{str,x,w}]}
+const textCache = new Map();
+export function textLines(entry) {
+  if (!entry.src) return Promise.resolve([]);
+  const k = entry.src + ':' + entry.idx;
+  if (textCache.has(k)) return textCache.get(k);
+  const p = (async () => {
+    const meta = await pageMeta(entry);
+    const tc = await meta.page.getTextContent();
+    const runs = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.transform) continue;
+      const t = it.transform;
+      const size = Math.hypot(t[2], t[3]) || Math.hypot(t[0], t[1]);
+      const angle = Math.round(Math.atan2(t[1], t[0]) * 180 / Math.PI);
+      const st = tc.styles[it.fontName] || {};
+      runs.push({ str: it.str, x: t[4], y: t[5], w: it.width, size, angle, fontName: it.fontName, styleFamily: st.fontFamily || '', asc: st.ascent || 0.8, desc: st.descent || -0.2, eol: it.hasEOL });
+    }
+    // merge runs on the same baseline into lines
+    const lines = [];
+    for (const r of runs) {
+      if (!r.str.trim() && !lines.length) continue;
+      const L = lines[lines.length - 1];
+      if (L && L.angle === r.angle && L.angle === 0 && Math.abs(L.y - r.y) < r.size * 0.25 && Math.abs(L.size - r.size) < r.size * 0.3 && !L.eol) {
+        const gap = r.x - (L.x + L.w);
+        if (gap > -r.size * 0.5 && gap < r.size * 1.6) {
+          let s = r.str;
+          if (gap > r.size * 0.15 && !L.str.endsWith(' ') && !s.startsWith(' ')) { L.items.push({ str: ' ', x: L.x + L.w, w: gap }); L.str += ' '; }
+          L.items.push({ str: s, x: r.x, w: r.w });
+          L.str += s; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol;
+          continue;
+        }
+      }
+      if (!r.str.trim()) { if (L) L.eol = L.eol || r.eol; continue; }
+      lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, w: r.w }] });
+    }
+    for (const L of lines) {
+      L.str = L.str.replace(/\s+$/, '');
+      const a = L.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      const up = L.size * Math.min(1, Math.max(0.6, L.asc)), dn = L.size * Math.min(0.4, Math.abs(L.desc || 0.2));
+      const pts = [L.x - s * -dn, L.y + c * -dn, L.x + c * L.w + s * dn, L.y + s * L.w - c * dn, L.x - s * up, L.y + c * up, L.x + c * L.w - s * up, L.y + s * L.w + c * up];
+      L.rect = [Math.min(...pts.filter((_, i) => !(i % 2))), Math.min(...pts.filter((_, i) => i % 2)), Math.max(...pts.filter((_, i) => !(i % 2))), Math.max(...pts.filter((_, i) => i % 2))];
+      L.id = 'L' + Math.round(L.x * 10) + '_' + Math.round(L.y * 10);
+    }
+    return lines;
+  })();
+  textCache.set(k, p);
+  return p;
+}
+// Character x-offsets inside a horizontal line (proportional by measured glyph widths per item).
+export function charOffsets(L) {
+  if (L._off) return L._off;
+  const off = []; // off[i] = x of char i start; off[len] = end
+  const fam = /mono|courier/i.test(L.styleFamily) ? 'mono' : /serif|times|roman/i.test(L.styleFamily) && !/sans/i.test(L.styleFamily) ? 'serif' : 'sans';
+  for (const it of L.items) {
+    const total = measure(it.str, { family: fam, size: 10 }) || 1;
+    let acc = 0;
+    for (const ch of it.str) {
+      off.push(it.x + it.w * (acc / total));
+      acc += measure(ch, { family: fam, size: 10 });
+      for (let k = 1; k < ch.length; k++) off.push(it.x + it.w * (acc / total)); // surrogate pairs keep index parity
+    }
+  }
+  off.push(L.x + L.w);
+  L._off = off;
+  return off;
+}
+
+// Existing annotations (from the file) per page.
+const annCache = new Map();
+export function pageAnnots(entry) {
+  if (!entry.src) return Promise.resolve([]);
+  const k = entry.src + ':' + entry.idx;
+  if (annCache.has(k)) return annCache.get(k);
+  const p = pageMeta(entry).then(m => m.page.getAnnotations({ intent: 'display' })).catch(() => []);
+  annCache.set(k, p);
+  return p;
+}
+export async function fontInfo(entry, fontName) {
+  try { const m = await pageMeta(entry); if (m.page.commonObjs.has(fontName)) return m.page.commonObjs.get(fontName); } catch { }
+  return null;
+}
+export function resetCaches() { metaCache.clear(); textCache.clear(); annCache.clear(); }
