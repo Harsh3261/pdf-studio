@@ -1,12 +1,15 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js';
-import { fitText, TYPE_LABEL } from './objects.js';
-import { icon } from './icons.js';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js';
-import * as Panels from './panels.js';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.1.2';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.1.2';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.1.2';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.1.2';
+import { fitText, TYPE_LABEL } from './objects.js?v=2.1.2';
+import { icon } from './icons.js?v=2.1.2';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.1.2';
+import * as Panels from './panels.js?v=2.1.2';
+import * as ViewerMod from './viewer.js?v=2.1.2';
+import * as StateMod from './state.js?v=2.1.2';
+import * as SaveMod from './save.js?v=2.1.2';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
@@ -16,6 +19,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
+export const APP_VERSION = '2.1.2';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -118,15 +122,39 @@ function init() {
   initDrop(); initKeys(); initKeyboardInset();
   if ('launchQueue' in window) window.launchQueue.setConsumer(async (p) => { if (p.files?.length) openFiles(await Promise.all(p.files.map(h => h.getFile())), p.files[0]); });
   window.addEventListener('beforeunload', (e) => { if (S.dirty && S.pages.length) { e.preventDefault(); e.returnValue = ''; } });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    // the service worker asks which release this window runs, so it only ever reloads windows running old code
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'pdfstudio-version?' && e.ports[0]) e.ports[0].postMessage({ version: APP_VERSION }); });
+    navigator.serviceWorker.startMessages?.();
+    navigator.serviceWorker.ready.then(reg => reg.active?.postMessage({ type: 'warm' })).catch(() => { });
+    navigator.serviceWorker.addEventListener('controllerchange', () => navigator.serviceWorker.controller?.postMessage({ type: 'warm' })); // a new release took over: let it cache itself for offline use
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => { }); checkUpdate(); } });
+    }).catch(() => { });
+  }
+  checkUpdate();
+  $('#appVer').textContent = 'Version ' + APP_VERSION;
   // text boxes are measured with the web fonts; re-measure when a font finishes loading
   document.fonts?.addEventListener('loadingdone', () => {
     for (const p of S.pages) { let ch = false; for (const o of p.objs) if (o.type === 'text' || o.type === 'textedit') { fitText(o); ch = true; } if (ch) redraw(p.key); }
   });
-  window.__pdfstudio = { S, V, setTool, setTab, openFiles, Panels };
+  window.__pdfstudio = { S, V, setTool, setTab, openFiles, Panels, viewer: ViewerMod, state: StateMod, save: SaveMod, version: APP_VERSION };
   showEmpty(true);
 }
 let editingField = null;
+// Safety net: if this page is older than the published release (stale cache), reload once while no document is open.
+async function checkUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (!version || version === APP_VERSION) return;
+    if (!S.pages.length) {
+      const k = 'pdfstudio.reloadedFor';
+      if (sessionStorage.getItem(k) !== version) { sessionStorage.setItem(k, version); location.reload(); }
+    } else toast(`Version ${version} is available – save your work, then reload the page.`);
+  } catch { /* offline: keep running the cached release */ }
+}
 
 function rerenderSrc(src) { for (const pv of V.views.values()) if (pv.entry.src === src && pv.visible) pv.render(true); }
 function markDirty() { S.dirty = true; updateChrome(); }
@@ -486,7 +514,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.1.2').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

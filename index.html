@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=2.1.2">
 </head>
 <body>
 <div id="app">
@@ -39,7 +39,7 @@
           <div class="tiles" id="tiles"></div>
           <p class="hint" id="dropHint">You can also drop PDF files or photos anywhere on this window.</p>
         </div>
-        <footer class="maker">Built by Harsh Patel</footer>
+        <footer class="maker">Built by Harsh Patel<span class="ver" id="appVer"></span></footer>
       </section>
     </div>
     <div id="banner" hidden><span id="bannerText"></span><button type="button" class="btn small primary" id="bannerDone">Done</button></div>
@@ -69,6 +69,6 @@
 <input type="file" id="fileInsert" accept="application/pdf,.pdf" multiple hidden>
 <input type="file" id="fileImage" accept="image/*" hidden>
 <input type="file" id="fileImages" accept="image/*" multiple hidden>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=2.1.2"></script>
 </body>
 </html>

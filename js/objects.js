@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js';
-import { ASC, LINE, textBoxSize, S, cssFont } from './state.js';
-import * as SH from './shapes.js';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.1.2';
+import { ASC, LINE, textBoxSize, S, cssFont } from './state.js?v=2.1.2';
+import * as SH from './shapes.js?v=2.1.2';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',

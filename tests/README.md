@@ -1,0 +1,15 @@
+# PDF Studio tests (not part of the site)
+
+Run these before every push. Both need Node, Playwright and Chrome.
+
+- `sweep.mjs` – every placing tool (text, Fill & Sign text, rectangle, draw, stamp, signature, date, check, highlight),
+  undo and save, on a Blank PDF and a Photos to PDF document, with mouse and with touch.
+  Serve the site: `python3 -m http.server 8080`, then `node tests/sweep.mjs http://localhost:8080/`.
+- `coldopen.mjs` – the update path. A browser profile holds an OLD release's service worker and offline cache,
+  the site is updated, the app is cold-opened and the FIRST document (blank and photos) is used straight away,
+  on desktop and phone touch, for "last visit more than 10 minutes ago" and "within 10 minutes" (GitHub Pages
+  caches pages for 10 minutes). Passes only if everything works with no reload by the user.
+  Setup: an old build in `OLD_BUILD`, this build in `NEW_BUILD`, then
+  `python3 tests/ghserver.py <SRV_LINK> 8090` (sends GitHub's cache header) and `node tests/coldopen.mjs`.
+
+Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

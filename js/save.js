@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE } from './state.js';
-import { objBBox, stampTextWidth } from './objects.js';
-import * as SH from './shapes.js';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.1.2';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE } from './state.js?v=2.1.2';
+import { objBBox, stampTextWidth } from './objects.js?v=2.1.2';
+import * as SH from './shapes.js?v=2.1.2';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
