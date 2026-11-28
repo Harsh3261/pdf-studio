@@ -1,5 +1,5 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el } from './lib.js';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js';
 import { icon } from './icons.js';
 
 let sheetClose = null;
@@ -86,4 +86,17 @@ export function range(label, min, max, step, value, oninput, fmt = (v) => v) {
   r.addEventListener('input', () => { out.textContent = fmt(+r.value); oninput(+r.value, false); });
   r.addEventListener('change', () => oninput(+r.value, true));
   return el('div', { class: 'grp' }, el('label', { text: label }), r, out);
+}
+
+// "Your file is ready" step: the tap on the button gives the share sheet the user gesture iOS requires.
+export async function deliverFile(bytes, name, mime = 'application/pdf', note = '') {
+  const size = bytes instanceof Blob ? bytes.size : bytes.length;
+  if (!(isIOS || (isTouch && canShareFiles()))) { download(bytes, name, mime); toast(`Downloaded ${name} (${fmtBytes(size)}).`); return 'download'; }
+  const body = el('div', {}, el('div', { class: 'ready-name', text: name }), el('div', { class: 'ready-size', text: fmtBytes(size) + (note ? ' · ' + note : '') }),
+    el('p', { class: 'ready-tip', text: isIOS ? 'Tap “Save to Files”, then choose “Save to Files” (or Mail, AirDrop…) in the share sheet.' : 'Choose where to save or send it.' }));
+  const acts = [];
+  if (canShareFiles()) acts.push({ label: isIOS ? 'Save to Files…' : 'Save / Share…', primary: true, value: () => { shareFile(bytes, name, mime).then(() => toast('Saved.')).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); }); return 'share'; } });
+  acts.push({ label: 'Download', value: () => { download(bytes, name, mime); return 'download'; } });
+  acts.unshift({ label: 'Close', value: null });
+  return modal('Your file is ready', body, acts);
 }

@@ -1,6 +1,7 @@
 // PDF Studio service worker: offline shell. Files are processed locally; nothing is uploaded.
-const VERSION = 'pdfstudio-v2.0.0';
-const PRECACHE = ['./',
+const VERSION = 'pdfstudio-v2.1.0';
+const PRECACHE = [
+  './',
   'css/app.css',
   'css/fonts.css',
   'fonts/arimo-latin-400-italic.woff2',
@@ -101,7 +102,8 @@ const PRECACHE = ['./',
   'vendor/standard_fonts/FoxitSerifItalic.pfb',
   'vendor/standard_fonts/FoxitSymbol.pfb',
   'vendor/standard_fonts/LICENSE_FOXIT',
-  'vendor/standard_fonts/LICENSE_LIBERATION'];
+  'vendor/standard_fonts/LICENSE_LIBERATION'
+];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });

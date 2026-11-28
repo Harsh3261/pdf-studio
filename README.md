@@ -2,7 +2,7 @@
 
 A PDF editor that runs entirely in the browser. Files are opened, edited and saved on the device; nothing is uploaded and no external service is called. It is a static PWA for GitHub Pages and works offline after the first visit.
 
-Built by Harsh Patel · with Satureday
+Built by Harsh Patel
 
 ## Features
 - **View:** fast rendering of large files (only pages near the screen keep a canvas), thumbnails and page organizer, zoom (buttons, pinch, Ctrl+wheel, fit width/page), go to page, full-text search with *highlight all* and *mark all for redaction*.

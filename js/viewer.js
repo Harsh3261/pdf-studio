@@ -246,14 +246,32 @@ export function redrawAll() { for (const pv of V.views.values()) pv.drawOverlay(
 export function rerender(key) { const pv = V.views.get(key); if (pv && pv.visible) pv.render(true); }
 export function rebuildLayers() { for (const pv of V.views.values()) if (pv.visible) { pv.buildForms(); pv.buildTextBoxes(); } }
 
+// Find the page point under a scroller-relative position, so zooming keeps it fixed.
+function anchorAt(ax, ay) {
+  const r = V.scroller.getBoundingClientRect(), cx = r.left + ax, cy = r.top + ay;
+  let best = null, bd = Infinity;
+  for (const e of S.pages) {
+    const pv = V.views.get(e.key); if (!pv?.vp) continue;
+    const b = pv.el.getBoundingClientRect();
+    const d = cy < b.top ? b.top - cy : cy > b.bottom ? cy - b.bottom : 0;
+    if (d < bd) { bd = d; best = pv; if (!d) break; }
+  }
+  return best ? { pv: best, u: best.toUser(cx, cy) } : null;
+}
+function restoreAnchor(an, ax, ay) {
+  if (!an?.pv?.vp || !V.views.has(an.pv.key)) return;
+  const [vx, vy] = an.pv.vp.convertToViewportPoint(an.u[0], an.u[1]);
+  V.scroller.scrollLeft = an.pv.el.offsetLeft + vx - ax;
+  V.scroller.scrollTop = an.pv.el.offsetTop + vy - ay;
+}
 export async function setZoom(z, fit = null, anchor) {
   const sc = V.scroller;
   const ax = anchor ? anchor.x : sc.clientWidth / 2, ay = anchor ? anchor.y : sc.clientHeight / 2;
-  const fx = (sc.scrollLeft + ax) / Math.max(1, sc.scrollWidth), fy = (sc.scrollTop + ay) / Math.max(1, sc.scrollHeight);
+  const an = anchorAt(ax, ay);
   V.fit = fit;
   if (!fit) V.zoom = clamp(z, 0.1, 8);
   await layoutAll();
-  sc.scrollLeft = fx * sc.scrollWidth - ax; sc.scrollTop = fy * sc.scrollHeight - ay;
+  restoreAnchor(an, ax, ay);
   V.hooks.zoomed?.();
 }
 export function scrollToPage(i, userRect) {
@@ -272,53 +290,44 @@ function updateCurrent() {
 }
 
 // ---------- pinch & ctrl-wheel zoom ----------
+// Touch events (not pointer events): Safari cancels pointer streams once it starts scrolling, which kills a pinch.
 function initPinch(sc) {
-  const pts = new Map(); let start = null;
-  sc.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2) {
-      const [a, b] = [...pts.values()];
-      const r = sc.getBoundingClientRect();
-      start = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, z: V.zoom, scale: 1 };
-      V.pinching = true; V.hooks.pinchStart?.();
-      V.pagesEl.style.transformOrigin = `${sc.scrollLeft + start.mx}px ${sc.scrollTop + start.my}px`;
-    }
-  }, true);
-  sc.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId)) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (start && pts.size === 2) {
-      const [a, b] = [...pts.values()];
-      start.scale = clamp(Math.hypot(a.x - b.x, a.y - b.y) / start.d, 0.1 / start.z, 8 / start.z);
-      V.pagesEl.style.transform = `scale(${start.scale})`;
-    }
-  }, true);
+  let st = null;
+  const mid = (t, r) => [(t[0].clientX + t[1].clientX) / 2 - r.left, (t[0].clientY + t[1].clientY) / 2 - r.top];
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+  sc.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2) return;
+    e.preventDefault();
+    const r = sc.getBoundingClientRect(); const [mx, my] = mid(e.touches, r);
+    st = { d: dist(e.touches), mx, my, cx: mx, cy: my, z: V.zoom, scale: 1, an: anchorAt(mx, my) };
+    V.pinching = true; V.hooks.pinchStart?.();
+    V.pagesEl.style.transformOrigin = `${sc.scrollLeft + mx}px ${sc.scrollTop + my}px`;
+  }, { passive: false });
+  sc.addEventListener('touchmove', (e) => {
+    if (!st) return;
+    e.preventDefault();
+    if (e.touches.length < 2) return;
+    const r = sc.getBoundingClientRect(); [st.cx, st.cy] = mid(e.touches, r);
+    st.scale = clamp(dist(e.touches) / st.d, 0.1 / st.z, 8 / st.z);
+    V.pagesEl.style.transform = `translate(${st.cx - st.mx}px, ${st.cy - st.my}px) scale(${st.scale})`;
+  }, { passive: false });
   const end = async (e) => {
-    if (!pts.has(e.pointerId)) return;
-    pts.delete(e.pointerId);
-    if (start && pts.size < 2) {
-      const s = start; start = null;
-      V.pagesEl.style.transform = ''; V.pagesEl.style.transformOrigin = '';
-      if (Math.abs(s.scale - 1) > 0.02) {
-        const sc2 = V.scroller;
-        const cx = sc2.scrollLeft + s.mx, cy = sc2.scrollTop + s.my;
-        V.fit = null; V.zoom = clamp(s.z * s.scale, 0.1, 8);
-        await layoutAll();
-        sc2.scrollLeft = cx * s.scale - s.mx; sc2.scrollTop = cy * s.scale - s.my;
-        V.hooks.zoomed?.();
-      }
-      setTimeout(() => { V.pinching = false; }, 50);
-    }
+    if (!st || e.touches.length >= 2) return;
+    const s0 = st; st = null;
+    V.pagesEl.style.transform = ''; V.pagesEl.style.transformOrigin = '';
+    if (Math.abs(s0.scale - 1) > 0.02) { V.fit = null; V.zoom = clamp(s0.z * s0.scale, 0.1, 8); await layoutAll(); V.hooks.zoomed?.(); }
+    restoreAnchor(s0.an, s0.cx, s0.cy);
+    setTimeout(() => { V.pinching = false; }, 80);
   };
-  sc.addEventListener('pointerup', end, true); sc.addEventListener('pointercancel', end, true);
+  sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
   sc.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const r = sc.getBoundingClientRect();
     setZoom(V.zoom * Math.exp(-e.deltaY * 0.0025), null, { x: e.clientX - r.left, y: e.clientY - r.top });
   }, { passive: false });
-  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  // stop iOS Safari from zooming the whole app (we zoom the pages ourselves)
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }
 export { PageView };
 export const isUprightRot = (entry, meta) => effRot(entry, meta);
