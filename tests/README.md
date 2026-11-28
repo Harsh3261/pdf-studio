@@ -16,5 +16,7 @@ Run these before every push. Both need Node, Playwright and Chrome.
   the photo → add page → undo → Make PDF; desktop and phone touch, plus a blank-title report. `node tests/report.mjs http://localhost:8080/`.
 - `desc.mjs` – Photo Report description formatting: bold / italic on selected words, font + size, honest disabled
   B/I for families without those faces, real faces embedded in the PDF; desktop and phone touch.
+- `drag.mjs` – placed items win the touch: text, marker, circle, stamp, signature dragged on Photo Report and Photos to PDF
+  pages follow the finger exactly (per-frame check), the page photo never moves, a drag on bare photo pans, nudge arrows.
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

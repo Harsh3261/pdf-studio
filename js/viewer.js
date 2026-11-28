@@ -1,7 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.4.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.4.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE } from './objects.js?v=2.4.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.5.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.5.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.5.0';
+const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
   zoom: 1, fit: 'width', views: new Map(), scroller: null, pagesEl: null,
@@ -63,10 +64,12 @@ class PageView {
       this.task = null;
     }
     c.className = 'pcanvas';
+    if (V.dragging === this.key) { this._pending = c; this.renderedScale = scale; this.renderedKey = key; return; } // never swap the canvas under a finger
     this.canvas.replaceWith(c); this.canvas = c;
     this.renderedScale = scale; this.renderedKey = key;
     V.hooks.rendered?.(this);
   }
+  flushCanvas() { if (this._pending) { this.canvas.replaceWith(this._pending); this.canvas = this._pending; this._pending = null; } }
   renderKey() { return `${this.entry.src}:${this.entry.idx}:${this.entry.rot}:${(V.tool === 'crop' ? null : this.entry.crop)?.join(',')}`; }
   release() {
     if (this.task) { try { this.task.cancel(); } catch { } this.task = null; }
@@ -75,7 +78,14 @@ class PageView {
   }
   drawOverlay() {
     if (!this.vp) return;
-    this.g.innerHTML = '';
+    // During a touch drag the element under the finger must stay in the document, or the browser stops sending
+    // that finger's moves. Keep it as an invisible ghost and redraw everything else around it.
+    const keep = V.keepEl && this.g.contains(V.keepEl) ? V.keepEl : null;
+    if (keep) {
+      let top = keep; while (top.parentNode !== this.g) top = top.parentNode;
+      for (const c of [...this.g.childNodes]) if (c !== top) c.remove();
+      top.style.opacity = '0';
+    } else this.g.innerHTML = '';
     const idx = S.pages.indexOf(this.entry);
     this.num.textContent = idx + 1;
     // crop preview while the crop tool is active
@@ -84,6 +94,7 @@ class PageView {
       svgEl('path', { d: `M${v[0]} ${v[1]}H${v[2]}V${v[3]}H${v[0]}Z M${c[0]} ${c[1]}V${c[3]}H${c[2]}V${c[1]}Z`, fill: 'rgba(10,12,20,.55)', 'fill-rule': 'evenodd' }, this.g);
       svgEl('rect', { x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1], fill: 'none', stroke: '#7c6cff', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' }, this.g);
     }
+    setHitPad((COARSE ? 14 : 6) / V.zoom);
     for (const o of this.entry.objs) drawObj(o, this.g);
     // search hits
     for (let i = 0; i < V.hits.length; i++) {
@@ -98,12 +109,16 @@ class PageView {
         const b = objBBox(o), pad = 3 / V.zoom;
         svgEl('rect', { x: b[0] - pad, y: b[1] - pad, width: b[2] - b[0] + 2 * pad, height: b[3] - b[1] + 2 * pad, class: 'sel-box', 'vector-effect': 'non-scaling-stroke' }, this.g);
         if (RESIZABLE.has(o.type)) {
-          const hs = 11 / V.zoom, r = o.rect;
-          [[0, 1], [2, 1], [0, 3], [2, 3]].forEach(([xi, yi]) =>
-            svgEl('rect', { x: r[xi] - hs / 2, y: r[yi] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': `${xi}${yi}`, 'vector-effect': 'non-scaling-stroke' }, this.g));
+          const hs = (COARSE ? 24 : 11) / V.zoom, r = o.rect;
+          // handles sit just OUTSIDE the corners, so the whole item stays a move target (small items included)
+          const out = hs * 0.45;
+          [[0, 1], [2, 1], [0, 3], [2, 3]].forEach(([xi, yi]) => {
+            const cx = r[xi] + (xi === 0 ? -out : out), cy = r[yi] + (yi === 1 ? -out : out);
+            svgEl('rect', { x: cx - hs / 2, y: cy - hs / 2, width: hs, height: hs, rx: hs * 0.25, class: 'handle', 'data-h': `${xi}${yi}`, 'vector-effect': 'non-scaling-stroke' }, this.g);
+          });
         }
         if (o.type === 'line') {
-          const hs = 11 / V.zoom;
+          const hs = (COARSE ? 24 : 11) / V.zoom;
           [0, 2].forEach(i => svgEl('rect', { x: o.pts[i] - hs / 2, y: o.pts[i + 1] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': 'p' + i, 'vector-effect': 'non-scaling-stroke' }, this.g));
         }
       }

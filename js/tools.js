@@ -1,11 +1,11 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.4.0';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.4.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.5.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.5.0';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.4.0';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.4.0';
-import * as SH from './shapes.js?v=2.4.0';
+import { V, viewFor, redraw } from './viewer.js?v=2.5.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.5.0';
+import * as SH from './shapes.js?v=2.5.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -56,10 +56,18 @@ export function addObj(entry, o, keepTool) {
 }
 
 let drag = null;
-export function cancelDrag() { if (drag) { V.preview = null; const k = drag.key; drag = null; redraw(k); } }
+export function cancelDrag() { if (drag) { V.preview = null; const k = drag.key, pv = drag.pv; drag = null; endDragState(pv); redraw(k); } }
 
 export function attachPage(pv) {
   pv.el.addEventListener('pointerdown', (e) => onDown(e, pv));
+  // Safari ignores touch-action on SVG shapes: claim the touch ourselves when it starts on an item, a handle,
+  // or anywhere while a drawing tool is on — otherwise the page scrolls and the drag is lost.
+  pv.el.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || V.pinching) return;
+    const t = e.target;
+    if (t.closest?.('.inl-ed, .fw, .tbox')) return;
+    if (t.closest?.('.hit, .handle') || DRAW_TOOLS.has(V.tool)) e.preventDefault();
+  }, { passive: false });
   pv.el.addEventListener('pointermove', (e) => onMove(e, pv));
   pv.el.addEventListener('pointerup', (e) => onUp(e, pv));
   pv.el.addEventListener('pointercancel', () => cancelDrag());
@@ -88,11 +96,11 @@ function onDown(e, pv) {
       const was = V.selected === id && V.selPage === pv.key;
       select(pv.key, id);
       const o = findObj(pv.key, id);
-      // opening an editor from this press: stop the browser's mouse-down focus change, or it would close the editor at once
-      if (o.type === 'text' && o.placeholder && !o.text) { e.preventDefault(); H.openText?.(o, pv); return; } // empty caption/title: one tap starts writing
-      if (was && (o.type === 'text' || o.type === 'textedit') && e.pointerType !== 'mouse') { e.preventDefault(); H.openText?.(o, pv); return; }
-      if (was && o.type === 'note' && e.pointerType !== 'mouse') { H.openNote?.(o, pv); return; }
-      if (o.type !== 'markup') startDrag(e, pv, { mode: 'move', id, x0: x, y0: y, moved: false });
+      // A press on an item always starts a MOVE; only a tap that does not move opens the editor (decided on release).
+      const edit = (o.type === 'text' && o.placeholder && !o.text) ? 'text'
+        : (was && (o.type === 'text' || o.type === 'textedit') && e.pointerType !== 'mouse') ? 'text'
+          : (was && o.type === 'note' && e.pointerType !== 'mouse') ? 'note' : null;
+      if (o.type !== 'markup') startDrag(e, pv, { mode: 'move', id, x0: x, y0: y, moved: false, editOnTap: edit });
       return;
     }
     if (V.selected) select(null, null);
@@ -110,8 +118,11 @@ function onDown(e, pv) {
   }
   startDrag(e, pv, { mode: 'rect', x0: x, y0: y, x1: x, y1: y, rot });
 }
+function endDragState(pv) { V.keepEl = null; V.dragging = null; pv?.flushCanvas?.(); }
 function startDrag(e, pv, d) {
   d.key = pv.key; d.pv = pv; d.pointer = e.pointerId; drag = d;
+  V.dragging = pv.key;
+  V.keepEl = (d.mode === 'move' || d.mode === 'resize') && e.target instanceof SVGElement ? e.target : null;
   try { pv.el.setPointerCapture(e.pointerId); } catch { }
   if (d.mode === 'move' || d.mode === 'resize') { d.orig = structuredClone(findObj(pv.key, d.id)); d.checkpointed = false; }
   return d;
@@ -183,9 +194,17 @@ function onMove(e, pv) {
 function onUp(e, pv) {
   if (!drag || drag.pointer !== e.pointerId) return;
   const d = drag; drag = null; V.preview = null;
+  endDragState(pv); // full redraw from here on (the ghost element is dropped)
   try { pv.el.releasePointerCapture(e.pointerId); } catch { }
   const entry = pv.entry, t = V.tool;
-  if (d.mode === 'move' || d.mode === 'resize') { if (d.moved) { emit('objs', pv.key); H.select?.(findObj(pv.key, d.id), pv.key); } redraw(pv.key); return; }
+  if (d.mode === 'move' || d.mode === 'resize') {
+    if (d.moved) { emit('objs', pv.key); H.select?.(findObj(pv.key, d.id), pv.key); redraw(pv.key); return; }
+    redraw(pv.key);
+    const o = findObj(pv.key, d.id);
+    if (o && d.editOnTap === 'text') H.openText?.(o, pv); // focus inside the tap's release: iPhone opens the keyboard
+    else if (o && d.editOnTap === 'note') H.openNote?.(o, pv);
+    return;
+  }
   if (d.mode === 'ink') {
     if (d.pts.length >= 2) addObj(entry, { type: 'ink', paths: [d.pts], color: P.ink.color, width: P.ink.width, opacity: P.ink.opacity }, true);
     redraw(pv.key); return;
@@ -283,7 +302,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.4.0');
+  const { pageAnnots } = await import('./state.js?v=2.5.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }

@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.4.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.4.0';
-import * as SH from './shapes.js?v=2.4.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.5.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.5.0';
+import * as SH from './shapes.js?v=2.5.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -46,6 +46,10 @@ export function resizeObj(o, r) {
   o.rect = r;
 }
 
+// Invisible grab area around placed items, in page units (the viewer sets it from zoom + touch/mouse).
+let HP = 4;
+export const setHitPad = (v) => { HP = v; };
+const hitRect = (r, root) => { const q = padRect(r, HP); svgEl('rect', { x: q[0], y: q[1], width: q[2] - q[0], height: q[3] - q[1], fill: 'transparent', class: 'hit' }, root); };
 const PAT_ID = 'redact-hatch';
 export function ensureDefs(svg) {
   if (svg.querySelector('#' + PAT_ID)) return;
@@ -97,13 +101,13 @@ export function drawObj(o, g) {
       break;
     case 'ink':
       for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-      for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: 'transparent', 'stroke-width': Math.max(o.width, 10), fill: 'none', class: 'hit' }, root);
+      for (const p of o.paths) svgEl('path', { d: SH.toSvgD(SH.inkPath(p)), stroke: 'transparent', 'stroke-width': Math.max(o.width, HP * 2.4), fill: 'none', class: 'hit' }, root);
       break;
     case 'shape': {
       const d = SH.toSvgD(o.sub === 'ellipse' ? SH.ellipsePath(o.rect) : SH.rectPath(o.rect));
       if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, fill: 'none', 'stroke-opacity': op }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, fill: o.fill || 'none', 'fill-opacity': op, 'stroke-opacity': op, 'stroke-linejoin': 'miter' }, root);
-      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, 10), fill: o.fill ? 'transparent' : 'none', class: 'hit' }, root);
+      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, HP * 2.4), fill: o.fill ? 'transparent' : 'none', class: 'hit' }, root);
       break;
     }
     case 'line': {
@@ -111,7 +115,7 @@ export function drawObj(o, g) {
       const d = SH.toSvgD([['M', x1, y1], ['L', x2, y2], ...(o.arrow ? SH.arrowHead(x1, y1, x2, y2, o.width) : [])]);
       if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, 12), fill: 'none', class: 'hit' }, root);
+      svgEl('path', { d, stroke: 'transparent', 'stroke-width': Math.max(o.width, HP * 2.4), fill: 'none', class: 'hit' }, root);
       break;
     }
     case 'note': {
@@ -119,7 +123,7 @@ export function drawObj(o, g) {
       const n = SH.notePath(f.m.map((v, i) => i < 4 ? v : v));
       svgEl('path', { d: SH.toSvgD(n.outline), fill: o.color, stroke: '#222', 'stroke-width': 0.8, 'stroke-linejoin': 'round' }, root);
       svgEl('path', { d: SH.toSvgD(n.lines), stroke: '#222', 'stroke-width': 1, fill: 'none' }, root);
-      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      hitRect(o.rect, root);
       break;
     }
     case 'stamp': {
@@ -133,7 +137,7 @@ export function drawObj(o, g) {
       const t = svgEl('text', { x: f.W / 2, y: hasSub ? f.H * 0.52 : f.H * 0.5 + fs * 0.36, 'text-anchor': 'middle', fill: o.color, 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700, }, tg);
       t.textContent = o.label;
       if (hasSub) { const s = svgEl('text', { x: f.W / 2, y: f.H * 0.82, 'text-anchor': 'middle', fill: o.color, 'font-size': f.H * 0.2, 'font-family': '"Arimo"', 'font-weight': 700 }, tg); s.textContent = o.subtext; }
-      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      hitRect(o.rect, root);
       break;
     }
     case 'textedit':
@@ -141,7 +145,7 @@ export function drawObj(o, g) {
     // fallthrough
     case 'text':
       if (o.id !== S.editingId) textGroup(o, root);
-      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      hitRect(o.rect, root);
       break;
     case 'image': {
       const a = S.assets.get(o.asset);
@@ -149,13 +153,13 @@ export function drawObj(o, g) {
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})`, opacity: op }, root);
       // local frame is y-down; image draws top-down, matching
       if (a) svgEl('image', { href: a.url, x: 0, y: 0, width: f.W, height: f.H, preserveAspectRatio: 'none' }, tg);
-      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      if (!o.base) hitRect(o.rect, root); // a page photo is the page: touches on it pan/zoom, they never move it
       break;
     }
     case 'mark': {
       const d = o.sub === 'dot' ? SH.toSvgD(SH.ellipsePath(padRect(o.rect, -(o.rect[2] - o.rect[0]) * 0.3))) : SH.toSvgD(o.sub === 'check' ? SH.checkPath(o.rect) : SH.crossPath(o.rect));
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, fill: o.sub === 'dot' ? o.color : 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      hitRect(o.rect, root);
       break;
     }
     case 'marker': {
@@ -166,7 +170,7 @@ export function drawObj(o, g) {
       const fs = markerFont(o.n, d);
       const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
       t.textContent = String(o.n);
-      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      hitRect(o.rect, root);
       break;
     }
     case 'panel': // caption band: page content, not selectable (taps go to the caption text on top)
