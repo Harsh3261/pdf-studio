@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.1.2';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.2.0';
 
 export const FAMILIES = {
   sans: { label: 'Sans (Helvetica)', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -36,10 +36,34 @@ export function measure(str, o) {
   mctx.font = `${f.style} ${f.weight} 100px "${f.family}"`;
   return mctx.measureText(str).width / 100 * o.size;
 }
+// Lines as drawn: explicit line breaks, plus word-wrap when the box has a fixed width (o.wrapW, captions).
+export function layoutLines(o) {
+  const paras = (o.text || '').split('\n');
+  if (!o.wrapW) return paras;
+  const out = [];
+  for (const para of paras) {
+    if (!para.trim()) { out.push(''); continue; }
+    let line = '';
+    for (const tok of para.split(/(\s+)/)) {
+      if (!tok) continue;
+      const test = line + tok;
+      if (line.trim() && measure(test.trimEnd(), o) > o.wrapW) { out.push(line.trimEnd()); line = tok.trimStart(); }
+      else line = test;
+      while (line.length > 1 && measure(line, o) > o.wrapW) { // a single word longer than the box: break it
+        let k = line.length - 1;
+        while (k > 1 && measure(line.slice(0, k), o) > o.wrapW) k--;
+        out.push(line.slice(0, k)); line = line.slice(k);
+      }
+    }
+    out.push(line.trimEnd());
+  }
+  return out;
+}
 export function textBoxSize(o) {
-  const lines = (o.text || '').split('\n');
-  const w = Math.max(o.size * 0.5, ...lines.map(l => measure(l, o)));
-  return { W: w + 1, H: o.size * (ASC + 0.25) + (lines.length - 1) * o.size * LINE, lines };
+  const lines = layoutLines(o);
+  const w = o.wrapW ? o.wrapW : Math.max(o.size * 0.5, ...lines.map(l => measure(l, o)));
+  const n = Math.max(lines.length, o.minLines || 1);
+  return { W: w + 1, H: o.size * (ASC + 0.25) + (n - 1) * o.size * LINE, lines };
 }
 
 export const S = {

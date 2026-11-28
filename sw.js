@@ -2,11 +2,11 @@
 // Files are processed on the device; nothing is uploaded.
 // Update safety: the page is always fetched fresh when online; code/CSS URLs carry ?v=VERSION,
 // so this worker can only ever answer with files of its own release, never a previous one.
-const VERSION = 'pdfstudio-2.1.2';
+const VERSION = 'pdfstudio-2.2.0';
 const PRECACHE = [
   "./",
-  "css/app.css?v=2.1.2",
-  "css/fonts.css?v=2.1.2",
+  "css/app.css?v=2.2.0",
+  "css/fonts.css?v=2.2.0",
   "fonts/arimo-latin-400-italic.woff2",
   "fonts/arimo-latin-400-normal.woff2",
   "fonts/arimo-latin-700-italic.woff2",
@@ -78,22 +78,22 @@ const PRECACHE = [
   "icons/icon.svg",
   "icons/maskable-512.png",
   "index.html",
-  "js/app.js?v=2.1.2",
-  "js/icons.js?v=2.1.2",
-  "js/lib.js?v=2.1.2",
-  "js/objects.js?v=2.1.2",
-  "js/panels.js?v=2.1.2",
-  "js/save.js?v=2.1.2",
-  "js/shapes.js?v=2.1.2",
-  "js/state.js?v=2.1.2",
-  "js/tools.js?v=2.1.2",
-  "js/ui.js?v=2.1.2",
-  "js/viewer.js?v=2.1.2",
+  "js/app.js?v=2.2.0",
+  "js/icons.js?v=2.2.0",
+  "js/lib.js?v=2.2.0",
+  "js/objects.js?v=2.2.0",
+  "js/panels.js?v=2.2.0",
+  "js/save.js?v=2.2.0",
+  "js/shapes.js?v=2.2.0",
+  "js/state.js?v=2.2.0",
+  "js/tools.js?v=2.2.0",
+  "js/ui.js?v=2.2.0",
+  "js/viewer.js?v=2.2.0",
   "manifest.webmanifest",
-  "vendor/fontkit.umd.min.js?v=2.1.2",
-  "vendor/pdf-lib.esm.min.js?v=2.1.2",
-  "vendor/pdf.min.mjs?v=2.1.2",
-  "vendor/pdf.worker.min.mjs?v=2.1.2",
+  "vendor/fontkit.umd.min.js?v=2.2.0",
+  "vendor/pdf-lib.esm.min.js?v=2.2.0",
+  "vendor/pdf.min.mjs?v=2.2.0",
+  "vendor/pdf.worker.min.mjs?v=2.2.0",
   "vendor/standard_fonts/FoxitDingbats.pfb",
   "vendor/standard_fonts/FoxitFixed.pfb",
   "vendor/standard_fonts/FoxitFixedBold.pfb",
@@ -115,6 +115,8 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
 });
 async function warm() {
+  // an outgoing release may still have written to its own cache after activation deleted it: remove it again
+  for (const k of await caches.keys()) if (k !== VERSION && k.startsWith('pdfstudio')) await caches.delete(k);
   const c = await caches.open(VERSION);
   for (const u of PRECACHE) {
     if (await c.match(u)) continue;

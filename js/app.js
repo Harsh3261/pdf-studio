@@ -1,31 +1,32 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.1.2';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.1.2';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.1.2';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.1.2';
-import { fitText, TYPE_LABEL } from './objects.js?v=2.1.2';
-import { icon } from './icons.js?v=2.1.2';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.1.2';
-import * as Panels from './panels.js?v=2.1.2';
-import * as ViewerMod from './viewer.js?v=2.1.2';
-import * as StateMod from './state.js?v=2.1.2';
-import * as SaveMod from './save.js?v=2.1.2';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.2.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.2.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.2.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.2.0';
+import { fitText, TYPE_LABEL } from './objects.js?v=2.2.0';
+import { icon } from './icons.js?v=2.2.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.2.0';
+import * as Panels from './panels.js?v=2.2.0';
+import * as ViewerMod from './viewer.js?v=2.2.0';
+import * as StateMod from './state.js?v=2.2.0';
+import * as SaveMod from './save.js?v=2.2.0';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
-  { id: 'comment', label: 'Comment', icon: 'comment', def: 'select', tools: [['select', 'Select', 'select'], ['highlight', 'Highlight', 'highlight'], ['underline', 'Underline', 'underline'], ['strike', 'Strike', 'strike'], ['note', 'Note', 'note'], ['ink', 'Draw', 'ink'], ['rect', 'Rectangle', 'rect'], ['ellipse', 'Ellipse', 'ellipse'], ['line', 'Line', 'line'], ['arrow', 'Arrow', 'arrow'], ['stamp', 'Stamp', 'stamp'], ['-'], ['@comments', 'All comments', 'list']] },
+  { id: 'comment', label: 'Comment', icon: 'comment', def: 'select', tools: [['select', 'Select', 'select'], ['highlight', 'Highlight', 'highlight'], ['underline', 'Underline', 'underline'], ['strike', 'Strike', 'strike'], ['note', 'Note', 'note'], ['ink', 'Draw', 'ink'], ['rect', 'Rectangle', 'rect'], ['ellipse', 'Circle', 'ellipse'], ['line', 'Line', 'line'], ['arrow', 'Arrow', 'arrow'], ['marker', 'Number', 'marker'], ['stamp', 'Stamp', 'stamp'], ['-'], ['@comments', 'All comments', 'list']] },
   { id: 'edit', label: 'Edit', icon: 'edit', def: 'select', tools: [['select', 'Select', 'select'], ['edittext', 'Edit text', 'edittext'], ['text', 'Add text', 'text'], ['image', 'Image', 'image'], ['whiteout', 'Whiteout', 'whiteout'], ['redact', 'Redact', 'redact'], ['crop', 'Crop', 'crop']] },
   { id: 'sign', label: 'Fill & Sign', icon: 'sign', def: 'fill', tools: [['fill', 'Fill form', 'fill'], ['sign', 'Signature', 'sign'], ['initials', 'Initials', 'initials'], ['text', 'Text', 'text'], ['date', 'Date', 'date'], ['check', 'Check', 'check'], ['cross', 'Cross', 'cross'], ['dot', 'Dot', 'dot'], ['-'], ['ftext', 'Text field', 'ftext'], ['fmulti', 'Text box field', 'fmulti'], ['fcheck', 'Checkbox field', 'fcheck'], ['fdrop', 'Dropdown field', 'fdrop'], ['fsig', 'Signature field', 'fsig']] },
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.1.2';
+export const APP_VERSION = '2.2.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
   ['edit', 'Edit PDF', 'Change existing text, add text and images', 'edit'],
   ['sign', 'Fill & Sign', 'Fill forms, sign, add dates and ticks', 'sign'],
   ['photos', 'Photos to PDF', 'Turn photos or scans into one PDF', 'image'],
+  ['guide', 'Photo guide', 'Photos with circles, arrows, numbers and captions', 'guide'],
   ['merge', 'Merge PDFs', 'Combine several PDFs into one', 'insert'],
   ['comment', 'Comment', 'Highlight, draw, sticky notes, stamps', 'comment'],
   ['organize', 'Organize pages', 'Reorder, rotate, delete or add pages', 'grid'],
@@ -76,7 +77,7 @@ function init() {
   const tiles = $('#tiles');
   for (const [id, label, sub, ic] of TILES) tiles.append(el('button', { type: 'button', class: 'tile', 'data-tile': id, html: `<span class="ti">${icon(ic)}</span><span class="tl">${label}</span><span class="ts">${sub}</span>`, onclick: () => {
     if (id === 'blank') return newBlank();
-    if (id === 'photos') { Panels.openPhotos(); $('#fileImages').click(); return; }
+    if (id === 'photos' || id === 'guide') { Panels.openPhotos(false, id === 'guide' ? 'guide' : 'pages'); $('#fileImages').click(); return; }
     pendingIntent = id; openPicker();
   } }));
   $('#bannerDone').onclick = () => setTool(TABS.find(t => t.id === curTab).def);
@@ -258,7 +259,7 @@ export async function setTool(t) {
   if (t === 'image') { $('#fileImage').click(); }
   if ((t === 'sign' || t === 'initials') && !Panels.hasChosen(t)) Panels.openSign(t);
 }
-const BANNER = { highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
+const BANNER = { marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
 function updateBanner() {
   const t = V.tool, txt = BANNER[t];
   $('#banner').hidden = !txt || !S.pages.length;
@@ -305,6 +306,10 @@ export function renderProps() {
       x.rect = [cx - hw, cy - hh, cx + hw, cy + hh];
     }, 'rot' + Date.now())));
     if (o.type === 'mark') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c')));
+    if (o.type === 'marker') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c')),
+      el('button', { type: 'button', class: 'tg', text: '−', 'aria-label': 'Lower number', onclick: () => { mutateSel(x => x.n = Math.max(1, x.n - 1), 'n' + Date.now()); renderProps(); } }),
+      el('span', { class: 'info', text: 'No. ' + o.n }),
+      el('button', { type: 'button', class: 'tg', text: '+', 'aria-label': 'Raise number', onclick: () => { mutateSel(x => x.n = Math.min(999, x.n + 1), 'n' + Date.now()); renderProps(); } }));
     if (o.type === 'whiteout') add(info(HELP.whiteout, true), colorCtl(['#ffffff', '#f5f5f0', '#000000'], o.color, (c) => mutateSel(x => x.color = c, 'c')));
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
@@ -321,6 +326,7 @@ export function renderProps() {
   } else if (t === 'text' || t === 'date') textControls(add, P.text, (k, v) => setProp('text', k, v));
   else if (t === 'note') add(colorCtl(HILITE, P.note.color, (c) => setProp('note', 'color', c), false, false));
   else if (['check', 'cross', 'dot'].includes(t)) add(colorCtl(STROKE, P.mark.color, (c) => setProp('mark', 'color', c)));
+  else if (t === 'marker') add(colorCtl(STROKE, P.marker.color, (c) => setProp('marker', 'color', c)), info('Numbers count up per page; select one to change it.'));
   else if (t === 'stamp') {
     const sel = el('select', { class: 'sel', 'aria-label': 'Stamp' });
     const known = STAMPS.map(s => s[0]);
@@ -514,7 +520,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.1.2').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.2.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

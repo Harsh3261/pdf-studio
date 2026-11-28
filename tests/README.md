@@ -12,4 +12,7 @@ Run these before every push. Both need Node, Playwright and Chrome.
   Setup: an old build in `OLD_BUILD`, this build in `NEW_BUILD`, then
   `python3 tests/ghserver.py <SRV_LINK> 8090` (sends GitHub's cache header) and `node tests/coldopen.mjs`.
 
+- `guide.mjs` – Photo guide: guide pages from photos, one-tap caption writing with wrapping, title, circle,
+  arrow, numbered markers (1, 2…), text label, undo, save; desktop and phone touch. `node tests/guide.mjs http://localhost:8080/`.
+
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

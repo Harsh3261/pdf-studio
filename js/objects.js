@@ -1,14 +1,15 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.1.2';
-import { ASC, LINE, textBoxSize, S, cssFont } from './state.js?v=2.1.2';
-import * as SH from './shapes.js?v=2.1.2';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.2.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines } from './state.js?v=2.2.0';
+import * as SH from './shapes.js?v=2.2.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
   textedit: 'Edited text', image: 'Image', mark: 'Mark', whiteout: 'Whiteout', redact: 'Redaction mark', field: 'New form field',
+  marker: 'Number marker', panel: 'Caption band',
 };
 export const COMMENT_TYPES = new Set(['markup', 'ink', 'shape', 'line', 'note', 'stamp']);
-export const RESIZABLE = new Set(['shape', 'stamp', 'text', 'image', 'mark', 'whiteout', 'redact', 'field', 'textedit']);
+export const RESIZABLE = new Set(['shape', 'stamp', 'text', 'image', 'mark', 'whiteout', 'redact', 'field', 'textedit', 'marker']);
 
 export function objBBox(o) {
   switch (o.type) {
@@ -35,6 +36,7 @@ export function fitText(o) { // keep top-left anchor, recompute box from content
 export function resizeObj(o, r) {
   r = normRect(r);
   if (r[2] - r[0] < 2 || r[3] - r[1] < 2) return;
+  if (o.type === 'text' && o.wrapW) { const f1 = frame(r, o.rot || 0); o.wrapW = Math.max(40, f1.W - 1); o.rect = r; fitText(o); return; }
   if (o.type === 'text' || o.type === 'textedit') {
     const f0 = frame(o.rect, o.rot || 0), f1 = frame(r, o.rot || 0);
     o.size = Math.max(3, Math.min(400, o.size * f1.H / f0.H));
@@ -56,7 +58,7 @@ export function ensureDefs(svg) {
 function textGroup(o, g) {
   const f = frame(o.rect, o.rot || 0);
   const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
-  const lines = (o.text || '').split('\n');
+  const lines = layoutLines(o);
   const cf = cssFont(o);
   lines.forEach((ln, i) => {
     const t = svgEl('text', {
@@ -65,7 +67,10 @@ function textGroup(o, g) {
     }, tg);
     t.textContent = ln;
   });
-  if (!o.text) svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: 'none', stroke: o.color, 'stroke-dasharray': '2 2', 'stroke-width': 0.5, 'vector-effect': 'non-scaling-stroke' }, tg);
+  if (!o.text) {
+    svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: o.placeholder ? 'rgba(124,108,255,.06)' : 'none', stroke: o.placeholder ? '#8b7bff' : o.color, 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg);
+    if (o.placeholder) { const t = svgEl('text', { x: 4, y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; }
+  }
   return tg;
 }
 
@@ -142,6 +147,20 @@ export function drawObj(o, g) {
       svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
       break;
     }
+    case 'marker': {
+      const f = frame(o.rect, o.rot || 0);
+      const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, root);
+      const d = Math.min(f.W, f.H), r = d / 2;
+      svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color, stroke: '#ffffff', 'stroke-width': 1.5 }, tg);
+      const fs = markerFont(o.n, d);
+      const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
+      t.textContent = String(o.n);
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: 'transparent', class: 'hit' }, root);
+      break;
+    }
+    case 'panel': // caption band: page content, not selectable (taps go to the caption text on top)
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: o.fill, stroke: o.stroke || 'none', 'stroke-width': o.stroke ? 0.75 : 0 }, root);
+      break;
     case 'whiteout':
       svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: o.color || '#ffffff', class: 'hit' }, root);
       break;
@@ -162,5 +181,6 @@ export function drawObj(o, g) {
   }
   return root;
 }
+export const markerFont = (n, d) => d * (String(n).length > 2 ? 0.42 : String(n).length > 1 ? 0.5 : 0.6);
 const mc = document.createElement('canvas').getContext('2d');
 export function stampTextWidth(label, fs) { mc.font = `700 100px "Arimo"`; return mc.measureText(label).width / 100 * fs; }

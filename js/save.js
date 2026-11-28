@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.1.2';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE } from './state.js?v=2.1.2';
-import { objBBox, stampTextWidth } from './objects.js?v=2.1.2';
-import * as SH from './shapes.js?v=2.1.2';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.2.0';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines } from './state.js?v=2.2.0';
+import { objBBox, stampTextWidth, markerFont } from './objects.js?v=2.2.0';
+import * as SH from './shapes.js?v=2.2.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -203,13 +203,25 @@ function wrapExisting(doc, page) {
 }
 async function drawContent(doc, page, o, fonts, imgCache) {
   const op = o.opacity ?? 1;
+  if (o.type === 'panel') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.fill)), ...(o.stroke ? { borderColor: rgb(...hexToRgb(o.stroke)), borderWidth: 0.75 } : {}) }); return; }
+  if (o.type === 'marker') {
+    const f = frame(o.rect, o.rot || 0), d = Math.min(f.W, f.H);
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const res = pageResources(page, doc.context), fk = res.font(font.ref);
+    const fs = markerFont(o.n, d), label = String(o.n), tw = font.widthOfTextAtSize(label, fs);
+    const cx = f.W / 2, cy = f.H / 2, rr = d / 2 - 0.75;
+    page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), fillRgb(o.color), strokeRgb('#ffffff'), PL.setLineWidth(1.5),
+      ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), PL.fillAndStroke(),
+      fillRgb('#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label)), PL.endText(), PL.popGraphicsState());
+    return;
+  }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
   if (o.type === 'textedit') { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
   if (o.type === 'text' || o.type === 'textedit') {
     if (!o.text) return;
     const f = frame(o.rect, o.rot || 0);
     const color = rgb(...hexToRgb(o.color));
-    const lines = o.text.split('\n');
+    const lines = layoutLines(o);
     for (let i = 0; i < lines.length; i++) {
       const ln = lines[i]; if (!ln) continue;
       const v = ASC * o.size + i * o.size * LINE;
