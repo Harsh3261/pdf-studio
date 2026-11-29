@@ -71,6 +71,10 @@ async function run(mobile, how) {
   const count = (s) => txt.split(s).length - 1;
   ok(count('M16 passed with no wear.') === 1 && count('slight wear') === 0 && count('M12') === 0, `${tag} saved: the new line is real text once; the old line's words are gone from the text layer`);
   ok(/All seven micrometers passed the morning check\./.test(txt) && /Surface plate flatness/.test(txt), `${tag} saved: the other lines stay searchable`);
+  // the app's own search reads the page as it is now (2.23): new words found, the old line's words not
+  const find = async (q) => { await p.evaluate(() => window.__pdfstudio.Panels.action('search')); await p.waitForSelector('#srchStatus', { state: 'attached' }); await p.fill('#sheet input[type=search]', q); await p.press('#sheet input[type=search]', 'Enter'); await p.waitForFunction(() => !/Searching/.test(document.querySelector('#srchStatus').textContent) && document.querySelector('#srchStatus').textContent, null, { timeout: 15000 }); const r = await p.textContent('#srchStatus'); await p.keyboard.press('Escape'); await p.evaluate(() => document.querySelector('#sheetClose')?.click()); await p.waitForTimeout(150); return r; };
+  const sNew = await find('M16 passed'), sOld = await find('slight wear'), sOther = await find('micrometers');
+  ok(/^1 (of 1 )?match/.test(sNew) && /^No matches$/.test(sOld) && /^1 (of 1 )?match/.test(sOther), `${tag} in-app search after the edit: new text “${sNew}”, old text “${sOld}”, untouched line “${sOther}”`);
   const chk = sh('qpdf', ['--check', f]).stdout, rend = sh('pdftoppm', ['-r', '30', '-png', f, `${OUT}/r`]);
   ok(/No syntax or stream encoding errors/.test(chk) && !(rend.stderr || '').trim(), `${tag} saved file is clean`);
   await p.click('#btnUndo'); await p.waitForTimeout(300); await p.click('#btnUndo'); await p.waitForTimeout(300);

@@ -81,10 +81,10 @@ async function run(mobile) {
     const cdp = await ctx.newCDPSession(p);
     const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     await tp('touchStart', tb[0], tb[1]); for (let k = 1; k <= 8; k++) await tp('touchMove', tb[0], tb[1] + (tb[2] - 90 - tb[1]) * k / 8);
-    var tip = await p.textContent('#scrubTip'); await tp('touchEnd');
+    await p.waitForTimeout(120); var tip = await p.textContent('#scrubTip'); await tp('touchEnd'); // moves are coalesced to the next frame
   } else {
     await p.mouse.move(tb[0], tb[1]); await p.mouse.down(); await p.mouse.move(tb[0], tb[2] - 60, { steps: 8 });
-    var tip = await p.textContent('#scrubTip'); await p.mouse.up();
+    await p.waitForTimeout(120); var tip = await p.textContent('#scrubTip'); await p.mouse.up();
   }
   await p.waitForTimeout(400);
   const end = await p.evaluate(() => { const sc = window.__pdfstudio.V.scroller; return [sc.scrollTop / (sc.scrollHeight - sc.clientHeight), window.__pdfstudio.V.current]; });
