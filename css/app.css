@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.21.0');
+@import url('fonts.css?v=2.22.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -570,3 +570,4 @@ body.sheet-open #scrub, body.sheet-open #scrubTip { display: none; }
 @media (max-width: 430px) { #reportbar { gap: 2px; padding-left: 4px; padding-right: 4px; } .rb { font-size: 10.5px; padding: 0 1px; } .rb svg { width: 22px; height: 22px; } }
 .cam-top { flex-wrap: wrap; row-gap: 6px; }
 @media (max-width: 480px) { .cam-top .cam-chip { min-height: 36px; padding: 4px 10px; font-size: 13px; } .cam-title { flex: 1 1 auto; } }
+.tboxes .tbox-ocr { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); pointer-events: auto; z-index: 2; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); background: var(--float); white-space: nowrap; }

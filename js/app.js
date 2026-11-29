@@ -1,23 +1,24 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.21.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.21.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.21.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.21.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.21.0';
-import { icon } from './icons.js?v=2.21.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.21.0';
-import * as Panels from './panels.js?v=2.21.0';
-import * as Report from './report.js?v=2.21.0';
-import * as Scan from './scan.js?v=2.21.0';
-import * as ViewerMod from './viewer.js?v=2.21.0';
-import * as StateMod from './state.js?v=2.21.0';
-import * as SaveMod from './save.js?v=2.21.0';
-import * as Recent from './recent.js?v=2.21.0';
-import * as Basics from './basics.js?v=2.21.0';
-import * as Theme from './theme.js?v=2.21.0';
-import * as UserFonts from './userfonts.js?v=2.21.0';
-import * as Compare from './compare.js?v=2.21.0';
-import * as DocInfo from './docinfo.js?v=2.21.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.22.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.22.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.22.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.22.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.22.0';
+import { icon } from './icons.js?v=2.22.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.22.0';
+import * as Panels from './panels.js?v=2.22.0';
+import * as Report from './report.js?v=2.22.0';
+import * as Scan from './scan.js?v=2.22.0';
+import * as ViewerMod from './viewer.js?v=2.22.0';
+import * as StateMod from './state.js?v=2.22.0';
+import * as SaveMod from './save.js?v=2.22.0';
+import * as Recent from './recent.js?v=2.22.0';
+import * as Basics from './basics.js?v=2.22.0';
+import * as Theme from './theme.js?v=2.22.0';
+import * as UserFonts from './userfonts.js?v=2.22.0';
+import * as Compare from './compare.js?v=2.22.0';
+import * as Ocr from './ocr.js?v=2.22.0';
+import * as DocInfo from './docinfo.js?v=2.22.0';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -40,7 +41,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@ocr', 'Searchable (OCR)', 'search'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.21.0';
+export const APP_VERSION = '2.22.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -85,7 +86,9 @@ const IDLE = { hand: 'Drag to scroll · pinch or Ctrl+wheel to zoom · tap a com
 const STROKE = ['#e5383b', '#ff9f1c', '#1a9b5b', '#1f6bff', '#8b5cf6', '#111111'];
 const HILITE = ['#ffd84d', '#7ee081', '#6ec8ff', '#ff8fc8', '#ffa94d'];
 const TEXTC = ['#111111', '#1f3fbf', '#c62828', '#1a7a4a', '#ffffff'];
-export const STAMPS = [['APPROVED', '#1a9b5b'], ['NOT APPROVED', '#c62828'], ['REVIEWED', '#1f6bff'], ['RECEIVED', '#1f6bff'], ['DRAFT', '#6b5bd6'], ['FINAL', '#1a9b5b'], ['CONFIDENTIAL', '#c62828'], ['VOID', '#c62828'], ['FOR COMMENT', '#d97706'], ['NONCONFORMING', '#c62828'], ['ACCEPTED', '#1a9b5b'], ['REJECTED', '#c62828']];
+export const STAMPS = [['APPROVED', '#1a9b5b'], ['NOT APPROVED', '#c62828'], ['REVIEWED', '#1f6bff'], ['RECEIVED', '#1f6bff'], ['DRAFT', '#6b5bd6'], ['FINAL', '#1a9b5b'], ['CONFIDENTIAL', '#c62828'], ['VOID', '#c62828'], ['FOR COMMENT', '#d97706'], ['NONCONFORMING', '#c62828'], ['ACCEPTED', '#1a9b5b'], ['REJECTED', '#c62828'],
+  // QA / MRB dispositions
+  ['INSPECTED', '#1f6bff'], ['FIRST ARTICLE', '#1f6bff'], ['ON HOLD', '#d97706'], ['QUARANTINE', '#c62828'], ['USE AS IS', '#1a9b5b'], ['REWORK', '#d97706'], ['SCRAP', '#c62828'], ['RETURN TO SUPPLIER', '#c62828']];
 
 // ---------- startup ----------
 function init() {
@@ -185,6 +188,9 @@ function init() {
   // your fonts (kept on this device): every font menu offers "＋ Add a font…"; when the set changes, text re-measures
   StateMod.setAddFont(UserFonts.open);
   V.hooks.link = (pv, a) => DocInfo.followLink(pv, a);
+  // Edit text on a scan: read the page first (OCR), then its lines can be tapped
+  V.hooks.isPicture = async (e) => { try { return !(await Ocr.pageHasText(e)); } catch { return false; } };
+  V.hooks.readPageText = (pv) => Ocr.openOcr({ pages: [pv.entry], auto: true });
   UserFonts.init(() => {
     for (const p of S.pages) { let ch = false; for (const o of p.objs) if (o.type === 'text' || o.type === 'textedit') { fitText(o); ch = true; } if (ch) { reflowPage(p); redraw(p.key); } }
     if (pickerOpen()) afterPicker(renderProps); else renderProps();
@@ -419,7 +425,7 @@ function renderPropsInner() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.21.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.22.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -663,7 +669,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.21.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.22.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

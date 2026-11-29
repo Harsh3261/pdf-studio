@@ -1,11 +1,11 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.21.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.21.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.21.0';
-import * as SH from './shapes.js?v=2.21.0';
-import * as UserFonts from './userfonts.js?v=2.21.0';
-import * as Marks from './marks.js?v=2.21.0';
-import * as DocInfo from './docinfo.js?v=2.21.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.22.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.22.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.22.0';
+import * as SH from './shapes.js?v=2.22.0';
+import * as UserFonts from './userfonts.js?v=2.22.0';
+import * as Marks from './marks.js?v=2.22.0';
+import * as DocInfo from './docinfo.js?v=2.22.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -515,7 +515,13 @@ export async function buildPdf(opts = {}) {
     const pm = S.marks?.hf || S.marks?.wm ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
     if (wm?.behind) await drawWatermark(base, page, wm, fonts, true);
-    if (e.ocr?.words?.length) { wrapExisting(base, page); await drawOcrText(base, page, e.ocr, fonts); }
+    if (e.ocr?.words?.length) {
+      // words of a scanned line you retyped are left out of the invisible text (your text is real text now)
+      const gone = e.objs.filter(o => o.type === 'textedit' && /^O/.test(o.lineId || '') && o.text !== o.orig).map(o => o.cover);
+      const inside = (w) => { const x = (w.a[0] + w.b[0]) / 2, y = (w.a[1] + w.b[1]) / 2; return gone.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]); };
+      const words = gone.length ? e.ocr.words.filter(w => !inside(w)) : e.ocr.words;
+      if (words.length) { wrapExisting(base, page); await drawOcrText(base, page, { ...e.ocr, words }, fonts); }
+    }
     const objs = hf.length ? [...printObjs(e), ...hf] : printObjs(e);
     if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
     if (!objs.length) continue;
