@@ -1,17 +1,17 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.11.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.11.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.11.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.11.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.11.0';
-import { icon } from './icons.js?v=2.11.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.11.0';
-import * as Panels from './panels.js?v=2.11.0';
-import * as Report from './report.js?v=2.11.0';
-import * as Scan from './scan.js?v=2.11.0';
-import * as ViewerMod from './viewer.js?v=2.11.0';
-import * as StateMod from './state.js?v=2.11.0';
-import * as SaveMod from './save.js?v=2.11.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.12.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.12.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.12.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.12.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.12.0';
+import { icon } from './icons.js?v=2.12.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.12.0';
+import * as Panels from './panels.js?v=2.12.0';
+import * as Report from './report.js?v=2.12.0';
+import * as Scan from './scan.js?v=2.12.0';
+import * as ViewerMod from './viewer.js?v=2.12.0';
+import * as StateMod from './state.js?v=2.12.0';
+import * as SaveMod from './save.js?v=2.12.0';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -34,13 +34,13 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.11.0';
+export const APP_VERSION = '2.12.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
   ['edit', 'Edit PDF', 'Change existing text, add text and images', 'edit'],
   ['sign', 'Fill & Sign', 'Fill forms, sign, add dates and ticks', 'sign'],
-  ['scan', 'Scan document', 'Live camera: the page is traced and captured by itself, straightened and cleaned', 'scan'],
+  ['scan', 'Scan document', 'Camera finds the page and snaps it for you', 'scan'],
   ['photos', 'Photos to PDF', 'Turn photos or scans into one PDF', 'image'],
   ['report', 'Photo Report', 'Mark up photos, describe them, get one PDF', 'guide'],
   ['merge', 'Merge PDFs', 'Combine several PDFs into one', 'insert'],
@@ -115,7 +115,7 @@ function init() {
   Report.buildReportBar();
   $('#fileImage').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); else setTool('select'); };
   $('#zIn').onclick = () => setZoom(z => z * 1.25); $('#zOut').onclick = () => setZoom(z => z / 1.25);
-  $('#zVal').onclick = () => setZoom(null, V.fit === 'width' ? 'page' : 'width');
+  $('#zVal').onclick = () => openZoomMenu();
   $('#pageInd').onclick = async () => { const v = await promptText('Go to page', `Page number (1–${S.pages.length})`, String(V.current + 1), 'number'); const n = parseInt(v, 10); if (n >= 1 && n <= S.pages.length) scrollToPage(n - 1); };
   V.hooks.pageChanged = () => {
     updateIndicator();
@@ -314,6 +314,26 @@ function updateBanner() {
 
 // ---------- property bar ----------
 let coalesce = { k: null, t: 0 };
+// Zoom menu (the % in the zoom pill): fit width / fit page, common sizes, or type an exact percentage.
+function openZoomMenu() {
+  const zv = $('#zVal'), old = $('#zmenu');
+  const close = () => { $('#zmenu')?.remove(); zv.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); };
+  function outside(e) { if (!e.target.closest('#zmenu, #zVal')) close(); }
+  function esc(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); zv.focus(); } }
+  if (old) { close(); return; }
+  const cur = Math.round(V.zoom * 100), go = (z, fit) => { close(); setZoom(z, fit); };
+  const inp = el('input', { type: 'number', inputmode: 'numeric', min: 10, max: 800, step: 1, value: cur, 'aria-label': 'Zoom percentage', enterkeyhint: 'go' });
+  const apply = () => { const v = Math.round(+inp.value); if (!(v >= 10 && v <= 800)) { toast('Type a zoom between 10% and 800%.', true); inp.focus(); return; } go(v / 100); };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+  const b = (label, attrs, fn) => el('button', { type: 'button', class: 'btn small', text: label, onclick: fn, ...attrs });
+  const m = el('div', { id: 'zmenu', class: 'zmenu', role: 'dialog', 'aria-label': 'Zoom' },
+    el('div', { class: 'zrow' }, b('Fit width', { 'data-z': 'width', 'aria-pressed': String(V.fit === 'width') }, () => go(null, 'width')), b('Fit page', { 'data-z': 'page', 'aria-pressed': String(V.fit === 'page') }, () => go(null, 'page'))),
+    el('div', { class: 'zrow' }, ...[50, 75, 100, 150, 200, 400].map(p => b(p + '%', { 'data-z': p, 'aria-pressed': String(!V.fit && cur === p) }, () => go(p / 100)))),
+    el('div', { class: 'zrow ztype' }, el('label', { class: 'zin' }, inp, el('span', { text: '%' })), el('button', { type: 'button', class: 'btn small primary', 'data-z': 'go', text: 'Go', onclick: apply })));
+  $('#zoomPill').after(m); zv.setAttribute('aria-expanded', 'true');
+  document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', esc, true);
+  if (!isTouch) { inp.focus(); inp.select(); } else m.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+}
 // quiet: the change comes from a live control in the bar (colour picker, slider) – the bar already shows it and must
 // not be rebuilt under the finger (an open iPhone colour picker would lose its input: crash).
 let barQuiet = false;
@@ -340,11 +360,12 @@ export function renderProps() {
     add(info(TYPE_LABEL[o.type] + (o.sig ? ` (visual ${o.sig})` : '')));
     if (o.type === 'markup') { add(colorCtl(o.sub === 'highlight' ? HILITE : STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true))); if (o.sub === 'highlight') add(range('Opacity', 0.15, 1, 0.05, o.opacity, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%')); add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true))); }
     if (o.type === 'ink' || o.type === 'line' || o.type === 'shape') {
-      add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)));
+      add(colorCtl(STROKE, o.color, (c) => mutateSel(x => { x.color = c; if (x.edge) x.edge = edgeFor(c); }, 'c', true)));
       add(range('Width', 0.5, 12, 0.5, o.width, (v) => mutateSel(x => x.width = v, 'w', true), v => v + 'pt'));
       if (o.type === 'shape') add(el('label', { text: 'Fill' }), colorCtl(['#ffffff', ...STROKE.slice(0, 5)], o.fill, (c) => mutateSel(x => x.fill = c, 'f', true), true));
       add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'));
       if (o.type === 'line') add(btn('arrow', o.arrow ? 'Arrow: on' : 'Arrow: off', () => mutateSel(x => x.arrow = !x.arrow, 'a')));
+      if (o.type !== 'ink') { const b = btn('rect', o.edge ? 'Edge: on' : 'Edge: off', () => mutateSel(x => { x.edge = x.edge ? undefined : edgeFor(x.color); }, 'e')); b.setAttribute('aria-pressed', String(!!o.edge)); b.title = 'A thin contrasting edge keeps the colour visible on any photo'; add(b); }
       add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true)));
     }
     if (o.description) descControls(add, o);
@@ -369,14 +390,14 @@ export function renderProps() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.11.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.12.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
     pb.hidden = false; return;
   }
   const t = V.tool, pk = propKey(t);
-  if (S.report && ['ellipse', 'arrow', 'marker', 'text'].includes(t)) {
+  if (S.report && ['ellipse', 'rect', 'arrow', 'marker', 'text'].includes(t)) {
     add(el('label', { text: 'Markup colour' }), swatches(Report.MARKUP_COLOURS, Report.reportColour(), (c) => Report.setReportColour(c), false, true));
     pb.hidden = false; return;
   }
@@ -592,7 +613,9 @@ function doUndo() { if (undo()) { select(null, null); toast('Undone'); } }
 function doRedo() { if (redo()) { select(null, null); toast('Redone'); } }
 function initKeys() {
   document.addEventListener('keydown', (e) => {
-    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    // typing = a box that takes text; a colour box, slider, tick box or button keeps focus after use but must not swallow
+    // Ctrl+Z, Delete or the arrow keys
+    const ae = document.activeElement, typing = (ae?.tagName === 'INPUT' && !/^(color|range|checkbox|radio|button|submit|reset|file|image)$/.test(ae.type)) || /^(TEXTAREA|SELECT)$/.test(ae?.tagName) || ae?.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openPicker(); return; }
     if (!S.pages.length) return;
@@ -610,7 +633,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.11.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.12.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }
