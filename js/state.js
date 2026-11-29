@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.16.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.17.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -253,9 +253,13 @@ export function textLines(entry) {
   if (!entry.src) return Promise.resolve([]);
   const k = entry.src + ':' + entry.idx;
   if (textCache.has(k)) return textCache.get(k);
-  const p = (async () => {
-    const meta = await pageMeta(entry);
-    const tc = await meta.page.getTextContent();
+  const p = (async () => linesFromContent(await (await pageMeta(entry)).page.getTextContent()))();
+  textCache.set(k, p);
+  return p;
+}
+// pdf.js text content → lines (also used by Compare for the other version's pages)
+export function linesFromContent(tc) {
+  {
     const runs = [];
     for (const it of tc.items) {
       if (!it.str || !it.transform) continue;
@@ -292,9 +296,7 @@ export function textLines(entry) {
       L.id = 'L' + Math.round(L.x * 10) + '_' + Math.round(L.y * 10);
     }
     return lines;
-  })();
-  textCache.set(k, p);
-  return p;
+  }
 }
 // Character x-offsets inside a horizontal line (proportional by measured glyph widths per item).
 export function charOffsets(L) {
