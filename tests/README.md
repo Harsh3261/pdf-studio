@@ -31,7 +31,8 @@ Run these before every push. Both need Node, Playwright and Chrome.
   Chrome: `node tests/zoom.mjs http://localhost:8080/`.  WebKit (WebKitGTK, Safari's engine family):
   `apt install webkit2gtk-driver xvfb`, `xvfb-run -a WebKitWebDriver --port=4444 &`, `ENGINE=webkit node tests/zoom.mjs`
   (driver client: `wd-webkit.mjs`).
-- `desc.mjs` also covers the live B / I toggle when text already exists (Bold off + Italic on, a tap at the end of the
+- `desc.mjs` also reads the exported PDF: each bold word is drawn in a bold font and each italic word in an italic font
+  on the photo page (the rest regular). It also covers the live B / I toggle when text already exists (Bold off + Italic on, a tap at the end of the
   text, type → italic) and that moving the cursor elsewhere shows that spot's formatting.
 - `reportui.mjs` – Photo Report refinements: ‹ Page X of N › navigation (next/prev, ends disabled, follows scrolling),
   the page list (one tap to any page), the description's own editor (opens typing, roomy, live under the photo, fit
