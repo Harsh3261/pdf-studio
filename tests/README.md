@@ -40,5 +40,13 @@ Run these before every push. Both need Node, Playwright and Chrome.
   "CIDFont+F1" and "T1_0". Tapping each line names the font and size (toast + item bar) and picks: exact (bundled),
   same-width twin, nearest, by style, or "can't be identified – pick one"; "exact" only for the bundled one. The 16 new
   families are in the grouped menu, load on screen, and each retyped line is saved in its identified font.
+- `protect.mjs` – protect & unlock (qpdf WebAssembly on the device), every output checked with the system qpdf:
+  password to open + blocked printing/editing + owner password (AES-256 R6; wrong password refused; owner password
+  works), restrictions only (opens without a password, "can't be lifted later" said plainly), unlocking a file opened
+  with its password and an owner-restricted file (edit → saves unencrypted), "Just view" → Save offers Unlock, the
+  honest password prompt, and an unknown password leaving the file shut.
+- `shapes.mjs` – circles and rectangles are outlines (main editor and Photo Report), even with a fill stored by an older
+  version: the photo shows through unchanged (screen pixels), saved annotations carry no interior colour, a fill picked
+  for the tool lasts the session only. Run against the 2.7.0 build it fails (reproduces the filled circles).
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

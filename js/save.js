@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.8.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.8.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.8.0';
-import * as SH from './shapes.js?v=2.8.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.9.0';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.9.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.9.0';
+import * as SH from './shapes.js?v=2.9.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -399,7 +399,7 @@ export async function buildPdf(opts = {}) {
   const usedSrc = [...new Set(S.pages.filter(p => p.src).map(p => p.src))];
   for (const id of usedSrc) {
     const s = srcById(id);
-    if (s.encrypted === true) throw new SaveError(`"${s.name}" is encrypted. PDF Studio can display it, but cannot write changes into encrypted files. Remove its pages or open an unencrypted copy.`);
+    if (s.encrypted === true) throw Object.assign(new SaveError(`“${s.name}” is protected. Unlock it first (Export → Unlock), then save — a password can be added again under Password protection.`), { unlock: s.id });
     if (s.encrypted === 'unparsable') throw new SaveError(`"${s.name}" has a structure the PDF writer cannot parse, so it can only be viewed.`);
   }
   progress('Reading files…');

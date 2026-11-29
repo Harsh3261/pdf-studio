@@ -1,14 +1,15 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.8.0';
-import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.8.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.8.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.8.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.8.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.8.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.8.0';
-import { icon } from './icons.js?v=2.8.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.8.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.8.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.9.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.9.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.9.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.9.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.9.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.9.0';
+import { icon } from './icons.js?v=2.9.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.9.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.9.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.9.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -30,6 +31,8 @@ export function action(a) {
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
+    case 'protect': return openSave({ protect: true });
+    case 'unlock': { const src = S.sources.find(x => x.encrypted === true && S.pages.some(p => p.src === x.id)); if (!src) { toast(S.pages.some(p => srcById(p.src)?.unlocked) ? 'Already unlocked – this copy can be edited and saved.' : 'This document has no protection to remove. To add a password: Export → Protect.'); return; } return offerUnlock(src, true); }
     case 'photos': return openPhotos(true);
     case 'compress': return openExport('compress');
     case 'images': return openExport('images');
@@ -761,9 +764,39 @@ export async function quickSave() {
   }
   openSave();
 }
+// ---------- protect & unlock (qpdf on the device) ----------
+// Opened a protected file: offer to unlock this copy. With an open password the user just typed it; with only the
+// author's restrictions (no open password) removing them is said plainly. Unknown open passwords never get here.
+export async function offerUnlock(src, direct) {
+  if (!src || src.encrypted !== true) return;
+  const owner = !src.pw;
+  const go = await modal(owner ? 'PDF with restrictions' : 'Password-protected PDF',
+    owner ? `“${src.name}” opens without a password, but its author restricted what can be done with it (such as editing or printing). PDF Studio can remove the restrictions from this copy so you can edit and save it. Only do this for files you're allowed to change. The original file is not changed.`
+      : `“${src.name}” is protected with the password you just entered. To edit and save it, unlock this copy (on this device). The original file is not changed.`,
+    [{ label: 'Just view', value: false }, { label: owner ? 'Remove restrictions' : 'Unlock to edit', value: true, primary: true }]);
+  if (!go) { if (!direct) toast('Viewing only. To edit later: Export → Unlock.'); return false; }
+  return unlockSource(src);
+}
+export async function unlockSource(src) {
+  busy('Unlocking on this device…');
+  try {
+    const bytes = await decryptPdf(src.bytes, src.pw);
+    await replaceSourceBytes(src, bytes);
+    emit('all');
+    toast('Unlocked – this copy can be edited and saved. It saves without protection; add a password under Save → Password protection if needed.');
+    return true;
+  } catch (e) {
+    console.warn(e);
+    toast(/invalid password/i.test(e.message) ? 'That password does not unlock this file.' : `Could not unlock: ${e.message}`, true);
+    return false;
+  } finally { busy(null); }
+}
 // Save screen: the PDF is prepared first, then one tap hands it over (share sheet / download) — iPhone needs that tap.
-export function openSave() {
+export function openSave(opts = {}) {
   let prepared = null, building = 0;
+  // password protection for this save (never stored)
+  const prot = { open: '', owner: '', noPrint: false, noCopy: false, noEdit: false };
+  const protOn = () => !!(prot.open || prot.noPrint || prot.noCopy || prot.noEdit);
   const nameIn = el('input', { class: 'field big-in', value: baseName(S.fileName || 'document'), 'aria-label': 'File name', autocapitalize: 'off', spellcheck: 'false' });
   const status = el('div', { class: 'save-status', text: 'Preparing…' });
   const shareBtn = el('button', { type: 'button', class: 'btn primary big wide', disabled: true, html: icon(isIOS ? 'save' : 'share') + `<span>${isIOS ? 'Save to Files…' : 'Save / Share…'}</span>` });
@@ -782,14 +815,27 @@ export function openSave() {
     try {
       const r = await buildPdf({ ...saveOpts, compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
       if (my !== building) return;
+      let lockNote = '';
+      if (protOn()) {
+        status.textContent = 'Protecting (AES-256) on this device…';
+        let pr;
+        try { pr = await protectPdf(r.bytes, prot); }
+        catch (pe) { if (my !== building) return; status.textContent = 'Could not add the protection: ' + pe.message; status.className = 'save-status err'; return; }
+        if (my !== building) return;
+        r.bytes = pr.bytes;
+        const what = [prot.open && 'password to open', prot.noPrint && 'no printing', prot.noCopy && 'no copying', prot.noEdit && 'no editing'].filter(Boolean).join(', ');
+        lockNote = ` · protected: ${what}`;
+        if ((prot.noPrint || prot.noCopy || prot.noEdit) && pr.ownerGenerated) r.warnings.push('No owner password was set, so the restrictions can’t be lifted with a password later – keep your unprotected original.');
+      }
       prepared = r;
-      status.textContent = `Ready · ${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${fmtBytes(r.bytes.length)}`; status.className = 'save-status ok';
+      status.textContent = `Ready · ${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${fmtBytes(r.bytes.length)}${lockNote}`; status.className = 'save-status ok';
       for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = false;
       if (r.warnings.length) status.append(el('div', { class: 'note', text: r.warnings.join(' ') }));
     } catch (e) {
       if (my !== building) return;
       console.warn(e);
       status.textContent = e instanceof SaveError ? e.message : 'The PDF could not be written: ' + (e.message || e); status.className = 'save-status err';
+      if (e.unlock) { const src = srcById(e.unlock); status.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn small primary', 'data-act': 'unlock', html: icon('unlock') + '<span>Unlock it</span>', onclick: async () => { if (await offerUnlock(src, true)) prepare(); } }))); }
     }
   };
   openSheet('Save PDF', (b) => {
@@ -802,7 +848,26 @@ export function openSave() {
     more.append(check('Flatten comments', saveOpts.flattenAnnots, (v) => { saveOpts.flattenAnnots = v; persistSave(); prepare(); }, 'Burn highlights, notes, drawings and stamps into the page.'));
     more.append(check('Flatten form fields', saveOpts.flattenForms, (v) => { saveOpts.flattenForms = v; persistSave(); prepare(); }, 'Make filled fields permanent (no longer editable).'));
     more.append(el('button', { type: 'button', class: 'btn small', text: 'Compress, export images, split…', onclick: () => openExport('compress') }));
-    b.append(more);
+    // password protection (AES-256, on the device)
+    const pd = el('details', { class: 'more protect' }, el('summary', { html: icon('lock') + '<span>Password protection</span>' }));
+    if (opts.protect) pd.open = true;
+    let t; const later = () => { clearTimeout(t); t = setTimeout(prepare, 450); };
+    const pw = el('input', { class: 'field', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Leave empty: anyone can open it', 'aria-label': 'Password to open' });
+    pw.addEventListener('input', () => { prot.open = pw.value; later(); });
+    const own = el('input', { class: 'field', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'To lift the restrictions later', 'aria-label': 'Owner password' });
+    own.addEventListener('input', () => { prot.owner = own.value; later(); });
+    const ownRow = el('div', { class: 'col', hidden: true }, el('label', { text: 'Owner password (optional)' }), own);
+    const showOwn = () => { ownRow.hidden = !(prot.noPrint || prot.noCopy || prot.noEdit); };
+    const hide = check('Hide what I type', false, (v) => { pw.type = own.type = v ? 'password' : 'text'; });
+    pd.append(el('div', { class: 'col' }, el('label', { text: 'Password to open' }), pw),
+      el('p', { class: 'hint', text: 'Keep it safe: if it is lost, the file can’t be opened – PDF Studio can’t recover it. Encrypted with AES-256 on this device.' }),
+      el('label', { class: 'sublbl', text: 'Restrictions' }),
+      check('Block printing', false, (v) => { prot.noPrint = v; showOwn(); prepare(); }),
+      check('Block copying text', false, (v) => { prot.noCopy = v; showOwn(); prepare(); }),
+      check('Block editing', false, (v) => { prot.noEdit = v; showOwn(); prepare(); }, 'Restrictions are honoured by PDF apps; they are not a lock like the open password.'),
+      ownRow, hide);
+    b.append(more, pd);
+    if (opts.protect) setTimeout(() => { pd.scrollIntoView({ block: 'nearest' }); pw.focus({ preventScroll: true }); }, 50);
   }, { kind: 'save' });
   prepare();
 }
