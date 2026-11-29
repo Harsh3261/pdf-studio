@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.21.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.22.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -299,6 +299,35 @@ export function linesFromContent(tc) {
     }
     return lines;
   }
+}
+// Lines of a scanned / photo page from its OCR words (Searchable (OCR)), shaped like textLines() so Edit text works on
+// scans: baseline, size (fitted to the words' width in Arimo), angle (snapped to 0/90/180/270), box, one item per word.
+export function ocrLines(entry) {
+  const W = entry.ocr?.words || []; if (!W.length) return [];
+  const by = new Map(); for (const w of W) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }
+  const out = [];
+  for (const [l, ws] of by) {
+    const a0 = ws[0].a, b0 = ws[0].b, ang = Math.atan2(b0[1] - a0[1], b0[0] - a0[0]) * 180 / Math.PI, snap = Math.round(ang / 90) * 90;
+    if (Math.abs(ang - snap) > 4) continue;
+    const angle = ((snap % 360) + 360) % 360, ux = Math.cos(angle * Math.PI / 180), uy = Math.sin(angle * Math.PI / 180);
+    const along = (p) => (p[0] - a0[0]) * ux + (p[1] - a0[1]) * uy;
+    ws.sort((x, y) => along(x.a) - along(y.a));
+    const a = ws[0].a, end = ws[ws.length - 1].b, w = Math.max(1, along(end) - along(a));
+    const str = ws.map(x => x.t).join(' ');
+    const hs = ws.map(x => x.h).sort((x, y) => x - y), hMed = hs[Math.floor(hs.length / 2)] || 10, hMax = hs[hs.length - 1] || hMed;
+    // the size from the letters' height (what the words reach: descenders g j p q y, capitals and tall letters, or
+    // only small letters); matching the width instead would blow a narrow font up
+    const em = /[gjpqy,;]/.test(str) ? 1.0 : /[A-Z0-9bdfhklt]/.test(str) ? 0.74 : 0.54;
+    const byH = hMax / em, byW = w / (measure(str, { family: 'sans', size: 1 }) || 1);
+    // …nudged towards the width (up to 12 %): scans are often wider-set fonts than Arimo, which then looks small
+    const size = +Math.min(200, Math.max(4, Math.max(byH, Math.min(byW, byH * 1.12)))).toFixed(1);
+    const nx = -uy, ny = ux, up = hMax, dn = size * 0.22, pts = [];
+    for (const x of ws) for (const p of [x.a, x.b]) pts.push([p[0] + nx * up, p[1] + ny * up], [p[0] - nx * dn, p[1] - ny * dn]);
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    out.push({ id: 'O' + l, str, x: a[0], y: a[1], w, size, angle, fontName: '', styleFamily: '', asc: 0.8, desc: -0.2, eol: true, ocr: true,
+      rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], items: [{ str, x: a[0], w }] });
+  }
+  return out;
 }
 // Character x-offsets inside a horizontal line (proportional by measured glyph widths per item).
 export function charOffsets(L) {

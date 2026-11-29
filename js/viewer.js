@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.21.0';
-import { drawMarks } from './marks.js?v=2.21.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.21.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.21.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.22.0';
+import { drawMarks } from './marks.js?v=2.22.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.22.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.22.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -192,9 +192,16 @@ class PageView {
   }
   async buildTextBoxes() {
     this.textBoxes.innerHTML = '';
-    if (!V.textEditMode || !this.entry.src || !this.vp) return;
-    const lines = await textLines(this.entry);
+    if (!V.textEditMode || !this.vp) return;
+    // a scan or photo page: its OCR words make the lines (or it offers to read them first)
+    let lines = this.entry.src ? await textLines(this.entry) : [];
+    if (!lines.length && this.entry.ocr?.words?.length) lines = ocrLines(this.entry);
     this.textBoxes.innerHTML = '';
+    if (!lines.length && !this.entry.ocr?.words?.length && (isPhotoPage(this.entry) || (this.entry.src && (await V.hooks.isPicture?.(this.entry))))) {
+      const b = el('button', { type: 'button', class: 'tbox-ocr btn small', 'data-act': 'edit-scan-ocr', text: 'Read the text on this page to edit it' });
+      b.addEventListener('click', (e) => { e.stopPropagation(); V.hooks.readPageText?.(this); });
+      this.textBoxes.append(b); return;
+    }
     const edited = new Set(this.entry.objs.filter(o => o.type === 'textedit').map(o => o.lineId));
     for (const L of lines) {
       if (edited.has(L.id) || L.angle % 90 !== 0) continue;
