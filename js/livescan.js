@@ -2,13 +2,14 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.13.1';
-import { S, emit } from './state.js?v=2.13.1';
-import { toast } from './ui.js?v=2.13.1';
-import { icon } from './icons.js?v=2.13.1';
-import { showEmpty, updateChrome } from './app.js?v=2.13.1';
-import { scrollToPage } from './viewer.js?v=2.13.1';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES } from './scan.js?v=2.13.1';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.14.0';
+import { S, emit } from './state.js?v=2.14.0';
+import { toast } from './ui.js?v=2.14.0';
+import { icon } from './icons.js?v=2.14.0';
+import { showEmpty, updateChrome } from './app.js?v=2.14.0';
+import { scrollToPage } from './viewer.js?v=2.14.0';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES } from './scan.js?v=2.14.0';
+import * as Ocr from './ocr.js?v=2.14.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -133,7 +134,7 @@ export function closeLive() {
   freeCanvas(c.det); freeCanvas(c.big);
   c.root.remove();
   const n = c.pages.length;
-  if (n) { setTimeout(() => scrollToPage(S.pages.findIndex(e => e.key === c.pages[0].key)), 60); toast(`${n} page${n > 1 ? 's' : ''} scanned into ${S.fileName || 'the PDF'}. Save when you’re ready.`); }
+  if (n) { setTimeout(() => scrollToPage(S.pages.findIndex(e => e.key === c.pages[0].key)), 60); toast(`${n} page${n > 1 ? 's' : ''} scanned into ${S.fileName || 'the PDF'}. Save when you’re ready.`); setTimeout(() => Ocr.offerAfterScan(c.pages.map(p => p.key)), 400); }
 }
 
 const schedule = (ms) => { if (!cam) return; clearTimeout(cam.timer); cam.timer = setTimeout(tick, ms ?? Math.max(70, cam.cost * 1.5)); };

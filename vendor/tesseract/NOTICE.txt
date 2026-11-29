@@ -1,0 +1,8 @@
+Text recognition (OCR) in PDF Studio uses, unmodified:
+- tesseract.js 7.0.0 (worker + library) – Apache License 2.0 – https://github.com/naptha/tesseract.js
+- tesseract.js-core 7.0.0 (Tesseract OCR engine and Leptonica compiled to WebAssembly) – Apache License 2.0
+  (Tesseract: https://github.com/tesseract-ocr/tesseract; Leptonica: BSD-2-Clause style licence, http://leptonica.org)
+- English model eng.traineddata (tessdata_best, integer) from @tesseract.js-data/eng 1.0.0 – Apache License 2.0
+  https://github.com/tesseract-ocr/tessdata_best
+Licence texts: LICENSE-tesseract.js.txt, LICENSE-tesseract.js-core.txt (Apache 2.0).
+Everything runs on the device; no page is sent anywhere.

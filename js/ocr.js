@@ -1,0 +1,186 @@
+// Searchable scans (OCR), all on this device. Tesseract – the open-source text-recognition engine – compiled to
+// WebAssembly, with its English model, ships with the app (vendor/tesseract): pages are read here, nothing is uploaded.
+// The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
+// the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
+// and Copy text find the words here too. The pages look exactly the same.
+import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.14.0';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.14.0';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=2.14.0';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.14.0';
+import { icon } from './icons.js?v=2.14.0';
+import { V, scrollToPage } from './viewer.js?v=2.14.0';
+import { updateChrome } from './app.js?v=2.14.0';
+
+const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
+const DPI = 300, MAX_SIDE = 3500;
+let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCanvas: page image being prepared; inflight: the read the engine is doing
+function worker() {
+  const base = new URL('../vendor/tesseract/', import.meta.url).href;
+  return wk ??= Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.14.0', import.meta.url).href,
+    corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
+    langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
+    logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
+  });
+}
+// Hand the engine's memory back. A read in progress is allowed to finish first (in the background – the caller does not
+// wait for it): shutting the engine down in the middle of a read breaks the engine's own bookkeeping.
+export async function stop() {
+  const w = wk, busy = inflight; wk = null; inflight = null; freeCanvas(liveCanvas); liveCanvas = null; onProgress = null;
+  if (!w) return;
+  const end = async () => { try { await (await w).terminate(); } catch { } };
+  if (busy) busy.catch(() => { }).finally(end); else await end();
+}
+
+// ---- which pages can be read ----
+const basePic = (e) => (e.objs || []).find(o => o.base && o.type === 'image');
+export async function pageHasText(e) {
+  if (!e.src) return false;
+  try { const m = await pageMeta(e); return (await m.page.getTextContent()).items.some(it => it.str && it.str.trim()); } catch { return true; }
+}
+export async function picturePages() { // pages that are pictures with no text: scans, photos, image-only PDF pages
+  const out = [];
+  for (const e of S.pages) { if (!e.src && !basePic(e)) continue; if (!(await pageHasText(e))) out.push(e); }
+  return out;
+}
+
+// ---- one page → upright canvas + mapping from canvas pixels back to page units ----
+async function pageImage(e) {
+  const rot = (((e.src ? (await pageMeta(e)).rotate : 0) + (e.rot || 0)) % 360 + 360) % 360;
+  const cap = (w, h, k) => Math.min(k, MAX_SIDE / Math.max(w, h), Math.sqrt(Math.min(CANVAS_MAX, 12e6) / (w * h)));
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+  if (e.src) {
+    const m = await pageMeta(e), vp0 = m.page.getViewport({ scale: 1, rotation: rot }), k = cap(vp0.width, vp0.height, DPI / 72), vp = m.page.getViewport({ scale: k, rotation: rot });
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await m.page.render({ canvasContext: g, viewport: vp }).promise;
+    return { canvas: c, toPage: (u, v) => vp.convertToPdfPoint(u, v) };
+  }
+  // a photo / scan page: draw its picture as the page is shown (turned pages turned), then map back by hand
+  const o = basePic(e), a = S.assets.get(o.asset), Wp = e.blank.w, Hp = e.blank.h;
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('picture could not be read')); i.src = a.url; });
+  const k = cap(rot % 180 ? Hp : Wp, rot % 180 ? Wp : Hp, (a.w || img.naturalWidth) / (o.rect[2] - o.rect[0])), W = Wp * k, H = Hp * k;
+  c.width = Math.ceil(rot % 180 ? H : W); c.height = Math.ceil(rot % 180 ? W : H);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  if (rot === 90) { g.translate(H, 0); g.rotate(Math.PI / 2); } else if (rot === 180) { g.translate(W, H); g.rotate(Math.PI); } else if (rot === 270) { g.translate(0, W); g.rotate(-Math.PI / 2); }
+  g.drawImage(img, o.rect[0] * k, (Hp - o.rect[3]) * k, (o.rect[2] - o.rect[0]) * k, (o.rect[3] - o.rect[1]) * k);
+  img.src = '';
+  const toPage = rot === 90 ? (u, v) => [v / k, u / k] : rot === 180 ? (u, v) => [Wp - u / k, v / k] : rot === 270 ? (u, v) => [Wp - v / k, Hp - u / k] : (u, v) => [u / k, Hp - v / k];
+  return { canvas: c, toPage };
+}
+
+// ---- read one page → words in page units ----
+// each word: t (text), a / b (start / end of its baseline), h (height), c (confidence 0–100), l (line number)
+export async function readPage(e, progress) {
+  const { canvas, toPage } = await pageImage(e);
+  liveCanvas = canvas;
+  try {
+    onProgress = progress;
+    // the engine gets its own encoded copy, so freeing the canvas (done, or Stop) can never race with its reading
+    const png = await new Promise(r => canvas.toBlob(r, 'image/png')); freeCanvas(canvas);
+    if (!png) throw new Error('this page is too large to read on this device');
+    const job = (async () => (await worker()).recognize(png, {}, { text: true, blocks: true }))(); inflight = job;
+    const { data } = await job; if (inflight === job) inflight = null;
+    const words = []; let line = 0;
+    for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
+      for (const w of li.words || []) {
+        const t = (w.text || '').trim(); if (!t || w.confidence < 20) continue;
+        const { x0, y0, x1, y1 } = w.bbox, by = Math.min(y1, Math.max(y0, (li.baseline?.y0 ?? y1) + ((li.baseline?.y1 ?? y1) - (li.baseline?.y0 ?? y1)) * ((x0 + x1) / 2 - (li.baseline?.x0 ?? x0)) / Math.max(1, (li.baseline?.x1 ?? x1) - (li.baseline?.x0 ?? x0))));
+        const a = toPage(x0, by), b = toPage(x1, by), top = toPage(x0, y0), bot = toPage(x0, y1);
+        const r = (v) => Math.round(v * 100) / 100;
+        words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line });
+      }
+      line++;
+    }
+    return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
+  } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
+}
+
+// ---- text of an OCR'd page for Search: string + where each word sits ----
+export function ocrText(e) {
+  let str = ''; const spans = []; let last = -1;
+  for (const w of e.ocr?.words || []) {
+    if (str) str += w.l !== last ? '\n' : ' ';
+    spans.push({ start: str.length, end: str.length + w.t.length, w }); str += w.t; last = w.l;
+  }
+  return { str, spans };
+}
+// boxes (rects + quads) covering characters a..b of ocrText(e).str
+export function ocrRects(spans, a, b) {
+  const rects = [], quads = [];
+  for (const s of spans) {
+    const x0 = Math.max(a, s.start), x1 = Math.min(b, s.end); if (x1 <= x0) continue;
+    const { a: p, b: q, h } = s.w, n = s.end - s.start, f0 = (x0 - s.start) / n, f1 = (x1 - s.start) / n;
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, nx = -uy * h, ny = ux * h;
+    const s0 = [p[0] + (q[0] - p[0]) * f0, p[1] + (q[1] - p[1]) * f0], s1 = [p[0] + (q[0] - p[0]) * f1, p[1] + (q[1] - p[1]) * f1];
+    const pts = [[s0[0] + nx, s0[1] + ny], [s1[0] + nx, s1[1] + ny], s0, s1]; // top-left, top-right, bottom-left, bottom-right
+    quads.push(pts.flat()); const xs = pts.map(v => v[0]), ys = pts.map(v => v[1]);
+    rects.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  }
+  return { rects, quads };
+}
+
+// ---- the panel ----
+const fmt = (n) => n.toLocaleString();
+export async function openOcr({ pages: only, auto = false } = {}) {
+  if (!S.pages.length) return;
+  const pics = only || await picturePages(), cur = S.pages[V.current];
+  const done = pics.filter(e => e.ocr), todo = pics.filter(e => !e.ocr);
+  const st = { scope: only ? 'given' : todo.length ? 'todo' : 'this', running: false, stop: false };
+  openSheet('Searchable text (OCR)', (b) => {
+    const body = el('div', { class: 'col' });
+    const list = (es) => es.map(e => S.pages.indexOf(e) + 1).join(', ');
+    const intro = () => {
+      body.replaceChildren();
+      if (!pics.length && !cur) return;
+      body.append(el('p', { class: 'hint', text: pics.length
+        ? `${pics.length === S.pages.length ? (pics.length > 1 ? 'All ' + pics.length + ' pages are' : 'This page is') : pics.length + ' of ' + S.pages.length + ' pages are'} pictures (scans or photos) with no text${pics.length < S.pages.length ? ` – page${pics.length > 1 ? 's' : ''} ${list(pics)}` : ''}.${done.length ? ` ${done.length} already read.` : ''}`
+        : 'Every page already has text – nothing needs reading. You can still read this page again.' }));
+      body.append(el('p', { class: 'hint', text: 'Reading finds the words in the picture so Search and Copy text find them, and the saved PDF can be searched in any app. The text layer is invisible – the pages look the same. English; runs on this device.' }));
+      const opts = [];
+      if (only) opts.push(['given', `The ${only.length} new page${only.length > 1 ? 's' : ''}`]);
+      if (!only && todo.length) opts.push(['todo', `Picture pages not read yet (${todo.length})`]);
+      if (!only && done.length) opts.push(['all', `All picture pages again (${pics.length})`]);
+      opts.push(['this', `This page (${S.pages.indexOf(cur) + 1})`]);
+      if (!opts.some(o => o[0] === st.scope)) st.scope = opts[0][0];
+      const g = el('div', { class: 'seg wrap', role: 'group' }, ...opts.map(([v, l]) => el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(st.scope === v), text: l, onclick: () => { st.scope = v; for (const x of g.children) x.setAttribute('aria-pressed', String(x.dataset.v === v)); } })));
+      body.append(g, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'ocr-run', html: icon('search') + '<span>Read text</span>', onclick: () => run() })));
+    };
+    const run = async () => {
+      const targets = st.scope === 'given' ? only : st.scope === 'todo' ? todo : st.scope === 'all' ? pics : [cur];
+      st.running = true; st.stop = false;
+      // Stop ends the wait itself: a read the engine is shut down in the middle of never finishes on its own
+      const stopped = new Promise((_, rej) => { st.abort = rej; }); stopped.catch(() => { });
+      const bar = el('div', { class: 'ocr-bar' }, el('span')), status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite', text: 'Starting the text reader…' });
+      body.replaceChildren(status, bar, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-stop', text: 'Stop', onclick: () => { st.stop = true; status.textContent = 'Stopping…'; st.abort?.(new Error('stopped')); stop(); } })));
+      const results = new Map(); let failed = null;
+      for (let i = 0; i < targets.length && !st.stop; i++) {
+        const e = targets[i], show = (f) => { const t = (i + f) / targets.length; bar.firstChild.style.width = (t * 100).toFixed(1) + '%'; status.textContent = `Reading page ${S.pages.indexOf(e) + 1}${targets.length > 1 ? ` (${i + 1} of ${targets.length})` : ''}… ${Math.round(t * 100)}%`; };
+        show(0);
+        try { results.set(e, await Promise.race([readPage(e, show), stopped])); }
+        catch (err) { if (!st.stop) { failed = err; console.warn(err); } break; }
+      }
+      await stop(); st.running = false; // hand the engine's memory back
+      if (results.size) { checkpoint(); for (const [e, r] of results) e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; S.dirty = true; emit('pages'); updateChrome(); }
+      const words = [...results.values()].reduce((s, r) => s + r.words.length, 0), weak = [...results].filter(([, r]) => r.words.length && r.conf < 70).map(([e]) => S.pages.indexOf(e) + 1), none = [...results].filter(([, r]) => !r.words.length).map(([e]) => S.pages.indexOf(e) + 1);
+      const msg = (results.size ? `Read ${results.size} page${results.size > 1 ? 's' : ''}: ${fmt(words)} word${words === 1 ? '' : 's'} found.` : 'Nothing was read.')
+        + (st.stop && results.size < targets.length ? ` Stopped – ${targets.length - results.size} page${targets.length - results.size > 1 ? 's' : ''} not read.` : '')
+        + (failed ? ` The text reader failed: ${failed.message || failed}.` : '')
+        + (none.length ? ` No text found on page${none.length > 1 ? 's' : ''} ${none.join(', ')}.` : '')
+        + (weak.length ? ` Page${weak.length > 1 ? 's' : ''} ${weak.join(', ')} ${weak.length > 1 ? 'were' : 'was'} hard to read (blurred, small or faint text) – some words may be missed.` : '');
+      body.replaceChildren(el('p', { class: 'hint ocr-result', text: msg }),
+        ...(words ? [el('p', { class: 'hint', text: 'Search and Copy text now find these words; save to keep them in the PDF (searchable in any app). Undo removes them.' })] : []),
+        el('div', { class: 'save-actions' },
+          ...(words ? [el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'ocr-search', html: icon('search') + '<span>Search</span>', onclick: () => { closeSheet(); window.__pdfstudio?.Panels.action('search'); } })] : []),
+          el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-done', text: 'Done', onclick: () => closeSheet() })));
+      if (failed) toast('The text reader could not run: ' + (failed.message || failed), true);
+    };
+    b.append(body); intro();
+    if (auto) run();
+  }, { kind: 'ocr', onClose: () => { if (st.running) { st.stop = true; st.abort?.(new Error('stopped')); stop(); } } });
+}
+// after a camera scan: offer to make the new pages searchable
+export async function offerAfterScan(keys) {
+  const pages = keys.map(k => S.pages.find(e => e.key === k)).filter(Boolean); if (!pages.length) return;
+  const go = await modal('Make the scan searchable?', `Read the text on the ${pages.length} scanned page${pages.length > 1 ? 's' : ''}, so you can search and copy it – here and in any PDF app. Runs on this device; the pages look the same.`, [{ label: 'Not now', value: false }, { label: 'Make searchable', value: true, primary: true }]);
+  if (go) openOcr({ pages, auto: true });
+}

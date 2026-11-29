@@ -100,3 +100,8 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   answered from A's files) and the changed file reach the server – no fonts, PDF worker or engines (whole app ≈18 MB);
   the stale copy is dropped; served files match B byte for byte; offline B opens and loads its engine.
   `GH_LOG=/tmp/gh-access.log` on tests/ghserver.py records what reaches the server.
+- `ocr.mjs` + `ocr-pages.py` – searchable scans: invented sentences drawn with a real font (every word's box known).
+  Image-only PDF page found (page with real text skipped), 46/46 words read and placed within a third of a line height;
+  Search highlights the word on the picture; Copy text includes it; saved PDF: pdftotext finds every word at its place
+  and the page renders pixel-identical (invisible layer); Undo; phone-photo-looking page; sideways photo turned upright
+  in the app; Stop part-way; offer after a camera scan; offline (engine + model from the app's cache). Desktop + phone.

@@ -14,6 +14,8 @@ const TRUTH = JSON.parse(fs.readFileSync(`${DIR}/truth.json`, 'utf8')), NAMES = 
 const LETTER = '/tmp/livescan/letter.pdf';
 { const PL = await import('/home/claude/deps/node_modules/pdf-lib/cjs/index.js').then(m => m.default || m); const d = await PL.PDFDocument.create(); d.addPage([612, 792]); d.addPage([612, 792]); fs.writeFileSync(LETTER, await d.save()); }
 const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + m); };
+// finishing a scan offers OCR ("Make the scan searchable?"): read the question, answer Not now
+const offerOCR = async (p) => { const t = await p.waitForFunction(() => !document.querySelector('#modal').hidden && document.querySelector('#modal').textContent, null, { timeout: 4000 }).then(h => h.jsonValue()).catch(() => ''); for (const bt of await p.$$('#modalActions button')) if (/Not now/.test(await bt.textContent())) { await bt.click(); break; } await p.waitForTimeout(200); return t; };
 const DIAG = Math.hypot(1920, 1440);
 const qerr = (q, t) => q && t ? Math.max(...q.map((p, i) => Math.hypot(p[0] - t[i][0], p[1] - t[i][1]))) / DIAG : Infinity;
 const pct = (x) => (x * 100).toFixed(2) + '%';
@@ -122,6 +124,7 @@ async function session(mobile) {
   await show('desk'); await p.waitForTimeout(400);
   await tap('[data-act="cam-done"]');
   await p.waitForTimeout(400);
+  { const t = await offerOCR(p); ok(/Make the scan searchable/.test(t) && /5 scanned pages/.test(t), `${tag} Done offers to make the 5 scanned pages searchable (answered Not now)`); }
   const fin = await p.evaluate(() => ({ cam: !!document.querySelector('#cam'), ended: window.__cam.streams.every(s => s.getTracks().every(t => t.readyState === 'ended')), n: window.__pdfstudio.S.pages.length, toast: document.querySelector('#toast').textContent, held: window.__canvases.filter(c => !c.isConnected && c !== window.__cam.canvas && c.width * c.height > 50000).length }));
   ok(!fin.cam && fin.ended && fin.n === 5 && /5 pages scanned/.test(fin.toast), `${tag} Done: camera off, ${fin.n} pages in the document – "${fin.toast}"`);
   ok(fin.held === 0, `${tag} no full-size camera frames left holding memory (${fin.held})`);
@@ -136,7 +139,7 @@ async function session(mobile) {
   try { await p.waitForFunction(() => !document.querySelector('#modal').hidden, null, { timeout: 2500 }); for (const bt of await p.$$('#modalActions button')) if (/Open as new/.test(await bt.textContent())) { await bt.click(); break; } } catch { }
   await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(400);
   await show('A'); await p.evaluate(() => window.__pdfstudio.Scan.startScan());
-  { const [s] = await until(s => s?.count === 1, 6000); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  { const [s] = await until(s => s?.count === 1, 6000); await p.keyboard.press('Escape'); await p.waitForTimeout(300); await offerOCR(p);
     const v = await p.evaluate(() => ({ n: window.__pdfstudio.S.pages.length, name: window.__pdfstudio.S.fileName, cam: !!document.querySelector('#cam') }));
     ok(s?.count === 1 && v.n === 3 && /letter/.test(v.name) && !v.cam, `${tag} Scan page with a PDF open: page added to ${v.name} (${v.n} pages); Escape closes the camera`); }
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
@@ -175,7 +178,7 @@ async function session(mobile) {
   await show('hand'); await p.waitForTimeout(600); await show('B'); { const [s] = await until(s => s.count === 2, 5000); ok(s.count === 2, `${tag} next page captured`); }
   await p.tap('[data-act="cam-retake"]'); await p.waitForTimeout(200); { const s = await st(); ok(s.count === 1, `${tag} Retake by touch (${s.count} left)`); }
   await p.tap('[data-act="cam-auto"]'); await p.tap('[data-act="cam-shot"]'); { const [s] = await until(s => s.count === 2, 4000); ok(s.count === 2, `${tag} shutter by touch`); }
-  await p.tap('.cam-thumb'); await p.waitForTimeout(400);
+  await p.tap('.cam-thumb'); await p.waitForTimeout(400); await offerOCR(p);
   const v = await p.evaluate(() => ({ cam: !!document.querySelector('#cam'), n: window.__pdfstudio.S.pages.length, ended: window.__cam.streams.every(s => s.getTracks().every(t => t.readyState === 'ended')) }));
   ok(!v.cam && v.n === 2 && v.ended, `${tag} tapping the thumbnail finishes: camera off, ${v.n} pages`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
