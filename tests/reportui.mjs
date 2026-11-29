@@ -55,6 +55,15 @@ async function run(mobile) {
   await click('#sheet [data-act="desc-done"]');
   ok(await p.isHidden('#sheet') && await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).text) === 'Crack along the weld seam, see marker 1.', `${tag} Done closes it; the description stays`);
   ok(await p.evaluate(() => !window.__pdfstudio.V.selected) && await p.isHidden('#propbar button[aria-label="Bold"]'), `${tag} after Done nothing stays selected (no leftover toolbar)`);
+  // the open editor follows the page arrows
+  await tapAt(...await descPt(2)); await p.waitForTimeout(200);
+  const t1 = await p.textContent('#sheetTitle');
+  if (!mobile) { await click('#reportnav [data-act="prev"]'); await p.waitForTimeout(300); }
+  else await p.evaluate(() => document.querySelector('#reportnav [data-act="prev"]').click()); // (the bar hides under the phone keyboard)
+  await p.waitForTimeout(300);
+  ok(/photo 2/.test(t1) && await p.textContent('#sheetTitle') === 'Description · photo 1' && await p.evaluate(() => document.activeElement?.classList.contains('desc-ed')), `${tag} ‹ while editing photo 2's description → the editor switches to photo 1's ("${t1}" → "${await p.textContent('#sheetTitle')}")`);
+  ok(await p.evaluate(() => document.querySelector('.desc-ed').textContent) === 'Crack along the weld seam, see marker 1.', `${tag}   and shows photo 1's text`);
+  await click('#sheet [data-act="desc-done"]');
   // a selection left on a page is dropped when you move to another page
   await tapAt(...await descPt(1)); // one tap on a written description selects it
   const selBefore = await p.evaluate(() => window.__pdfstudio.V.selected);

@@ -1,15 +1,15 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.9.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.9.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.9.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.9.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.9.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.9.0';
-import { icon } from './icons.js?v=2.9.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.9.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.9.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.9.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.9.1';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.9.1';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.9.1';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.9.1';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.1';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.9.1';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.9.1';
+import { icon } from './icons.js?v=2.9.1';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.9.1';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.9.1';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.9.1';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -111,8 +111,9 @@ function htmlToSpans(root) {
   if (out.length && out[out.length - 1].t.endsWith('\n') && root.lastChild?.tagName === 'BR') out[out.length - 1].t = out[out.length - 1].t.slice(0, -1);
   return out.filter(sp => sp.t);
 }
-// Bold / italic in the description editor: selected words get it; with just a cursor it switches bold/italic on or off
-// for what is typed next (tap B, then type) — the button shows the state.
+// Bold / italic in the description editor: selected words get it; with just a cursor it sets bold/italic for what is
+// typed next (tap B, then type) — the button shows the state, and it sticks until toggled again or the cursor is moved
+// elsewhere (a tap on the same spot keeps it: browsers drop a toggled style on any tap, so it is re-applied).
 export function formatSelection(kind) {
   if (!descEd) return false;
   const ed = descEd.ed, sel = window.getSelection();
@@ -120,11 +121,19 @@ export function formatSelection(kind) {
   ed.focus({ preventScroll: true });
   if (!inside) { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
   try { document.execCommand('styleWithCSS', false, false); } catch { }
+  if (sel.isCollapsed) { descEd.toggleTyping(kind); return true; }
+  descEd.pend = null;
   document.execCommand(kind === 'b' ? 'bold' : 'italic');
   ed.dispatchEvent(new Event('input'));
   return true;
 }
 export const richEditing = () => !!descEd;
+// The page arrows moved to another page while the description editor is open: edit that page's description instead.
+export function descFollow(entry) {
+  if (!descEd || !entry || entry.key === descEd.key) return;
+  const o = entry.objs.find(x => x.description), pv = viewFor(entry.key);
+  if (o && pv) openDescEditor(o, pv); else closeSheet();
+}
 
 // ---- description editor: its own roomy sheet (photo descriptions + the title-page summary) ----
 // A clean typing area with the keyboard fully visible; what is typed renders under the photo as you type.
@@ -163,12 +172,29 @@ export function openDescEditor(o, pv) {
     if (!hasB || !hasI) tools.append(el('span', { class: 'info warn', text: `${F.css} has no ${!hasB && !hasI ? 'bold or italic' : !hasB ? 'bold' : 'italic'} face – shown and saved without it.` }));
     markBI();
   };
-  const markBI = () => { if (!tools) return; for (const [lab, cmd] of [['Bold', 'bold'], ['Italic', 'italic']]) { const b = tools.querySelector(`[aria-label="${lab}"]`); let on = false; try { on = document.activeElement === ed && document.queryCommandState(cmd); } catch { } if (b) b.setAttribute('aria-pressed', String(on)); } };
+  const qs = (cmd) => { try { return document.queryCommandState(cmd); } catch { return false; } };
+  // where the cursor is, as a character offset into the text (two DOM spots that look the same count as the same)
+  const caretAt = () => { const sl = window.getSelection(); if (!ed || !sl.rangeCount || !sl.isCollapsed || !ed.contains(sl.anchorNode)) return null; const r = document.createRange(); r.selectNodeContents(ed); r.setEnd(sl.anchorNode, sl.anchorOffset); return r.toString().length; };
+  const applyPend = () => { const pd = descEd?.pend; if (!pd) return; for (const [k, cmd] of [['b', 'bold'], ['i', 'italic']]) if (qs(cmd) !== pd[k]) { try { document.execCommand(cmd); } catch { } } };
+  const markBI = () => { if (!tools) return; const pd = descEd?.pend; for (const [lab, cmd, k] of [['Bold', 'bold', 'b'], ['Italic', 'italic', 'i']]) { const b = tools.querySelector(`[aria-label="${lab}"]`); const on = pd ? pd[k] : document.activeElement === ed && qs(cmd); if (b) b.setAttribute('aria-pressed', String(!!on)); } };
+  const toggleTyping = (kind) => {
+    const at = caretAt(), live = descEd.pend && descEd.pend.at === at ? descEd.pend : null; // a pending style counts only where it was set
+    const pd = live || { b: qs('bold'), i: qs('italic') };
+    descEd.pend = { b: pd.b, i: pd.i, [kind]: !pd[kind], at };
+    applyPend(); markBI();
+  };
+  // after a tap / arrow key: same spot → put the chosen style back; another spot → forget it, show that spot's style
+  const caretCheck = () => { const pd = descEd?.pend; if (!pd) return markBI(); const at = caretAt(); if (at === null) return; if (at === pd.at) applyPend(); else descEd.pend = null; markBI(); };
+  const caretMoved = () => setTimeout(caretCheck, 0);
+  const onSel = () => { if (descEd?.ed === ed) caretCheck(); }; // phones place the cursor after the touch ends: watch the selection itself
   openSheet(title, (b) => {
     tools = el('div', { class: 'row desc-tools' });
     ed = el('div', { class: 'desc-ed rich', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': title, 'data-ph': o.summary ? 'A few lines about this report' : 'What does this photo show?', spellcheck: 'true', autocapitalize: 'sentences' });
     ed.innerHTML = spansToHtml(o);
+    ed.addEventListener('beforeinput', (e) => { if (descEd?.pend && /^insert(Text|CompositionText|ReplacementText|FromComposition)?$/.test(e.inputType || '')) applyPend(); });
+    ed.addEventListener('pointerup', caretMoved); ed.addEventListener('keyup', (e) => { if (/^(Arrow|Home|End|Page)/.test(e.key)) caretMoved(); });
     ed.addEventListener('input', () => {
+      if (descEd?.pend) { const at = caretAt(); if (at !== null) descEd.pend.at = at; } // typing moves the cursor along with the style
       const t = cur(); if (!t) return;
       touch();
       t.spans = htmlToSpans(ed); t.text = t.spans.map(sp => sp.t).join('');
@@ -184,15 +210,15 @@ export function openDescEditor(o, pv) {
     b.append(tools, ed, note, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'desc-done', text: 'Done', onclick: () => closeSheet() })));
     buildTools(); styleEd(); fitNote();
   }, { kind: 'desc', onClose: () => {
-    document.removeEventListener('selectionchange', markBI);
+    document.removeEventListener('selectionchange', onSel);
     descEd = null; document.body.classList.remove('desc-open');
     const t = cur(); if (t && !t.text.trim()) { t.text = ''; t.spans = []; }
     if (V.selected === o.id) select(null, null); // Done: nothing left selected, no leftover toolbar
     emit('objs', key); renderProps();
   } });
-  descEd = { ed, o, key };
+  descEd = { ed, o, key, pend: null, toggleTyping };
   document.body.classList.add('desc-open');
-  document.addEventListener('selectionchange', markBI);
+  document.addEventListener('selectionchange', onSel);
   ed.focus({ preventScroll: true }); // synchronous: iPhone only opens the keyboard inside the tap
   const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
   renderProps();
