@@ -58,5 +58,8 @@ Run these before every push. Both need Node, Playwright and Chrome.
   (text gone from the decompressed bytes), search, extract, split, pages to images, merge, compression; on phone touch:
   crop (screen after Done + page boxes in the file + render) and the iPhone "Save to Files…" share path (share stubbed).
   Reports features not built yet as FAIL (copy text / .txt, recent files, page resize).
+- `exportfmt.mjs` – Satureday's realistic Photo Report sequence: description typed with live B / I toggles, then a
+  circle on the photo and a second photo, then Make PDF (editor closed with Done, and editor left open); every run of
+  the description is read from the PDF's text operators with its font (plain / Bold / Oblique).
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.
