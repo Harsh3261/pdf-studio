@@ -104,12 +104,16 @@ async function run({ mobile, recentVisit, doc }) {
     const out = `/tmp/coldopen-${mobile ? 'touch' : 'desk'}-${recentVisit ? 'recent' : 'old'}-${doc}.pdf`; await dl.saveAs(out);
     const size = fs.statSync(out).size;
     ok(size > 3000, `${tag} saved file contains the edits (${size} bytes; empty blank is ~600)`);
+    // offline for real: the PDF engine and a font must still load (served by the service worker from its cache)
+    await new Promise(r => setTimeout(r, 1500));
+    await ctx.setOffline(true);
     const offline = await p.evaluate(async () => {
-      const v = window.__pdfstudio.version, name = 'pdfstudio-' + v;
-      for (let i = 0; i < 20; i++) { if ((await caches.keys()).includes(name) && await (await caches.open(name)).match('vendor/pdf.worker.min.mjs?v=' + v)) return true; await new Promise(r => setTimeout(r, 500)); }
+      const v = window.__pdfstudio.version;
+      for (let i = 0; i < 30; i++) { try { const [a, b] = await Promise.all([fetch('vendor/pdf.worker.min.mjs?v=' + v), fetch('fonts/arimo-latin-400-normal.woff2')]); if (a.ok && b.ok && (await a.arrayBuffer()).byteLength > 100000) return true; } catch { } await new Promise(r => setTimeout(r, 500)); }
       return false;
     });
-    ok(offline, `${tag} offline cache filled in the background`);
+    await ctx.setOffline(false);
+    ok(offline, `${tag} offline: the PDF engine and fonts still load (cached in the background)`);
     ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   } finally { await b.close(); }
 }

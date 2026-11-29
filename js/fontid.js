@@ -5,7 +5,7 @@
 //   near     – not bundled; the closest look-alike is used, and the app says so
 //   guess    – a real name, but not one we know: nearest by its style (serif / sans / mono), say so
 //   unknown  – the PDF only carries a made-up name (subset tag, "CIDFont+F1", "T3" …): can't be identified, user picks
-import { FAMILIES } from './state.js?v=2.13.0';
+import { FAMILIES } from './state.js?v=2.13.1';
 
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // [pattern on the normalised name, family, kind]; first match wins, so specific names come before general ones

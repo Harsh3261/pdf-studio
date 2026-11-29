@@ -6,21 +6,45 @@ const VERSION = '__VERSION__';
 const PRECACHE = [
   __PRECACHE__
 ];
+// Files are kept by content fingerprint in one cache shared by all releases (ASSETS): an update downloads only files
+// whose content changed – fonts and engines are not fetched again. Every file is checked against this release's
+// fingerprint before it is kept, so a release can never be answered with another release's content.
+const ASSETS = 'pdfstudio-assets';
+const HASH = __HASH__;
+const SCOPE = new URL(self.registration.scope).pathname;
+const rel = (u) => decodeURIComponent(new URL(u, self.registration.scope).pathname.slice(SCOPE.length));
+const keyOf = (p) => new URL('__file__/' + HASH[p] + '/' + p, self.registration.scope).href;
+async function fingerprint(r) { const d = await crypto.subtle.digest('SHA-256', await r.clone().arrayBuffer()); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20); }
+async function keep(p, r) { if (r.ok && HASH[p] && await fingerprint(r) === HASH[p]) await (await caches.open(ASSETS)).put(keyOf(p), r.clone()); }
 // Install only the small app shell so a new release takes over within a moment of opening;
 // the rest (PDF engine, fonts, icons) is cached right after, in the background ("warm").
 const SHELL = PRECACHE.filter(u => u === './' || u.startsWith('css/') || u.startsWith('js/'));
 const fresh = (u) => new Request(u, { cache: 'reload' }); // bypass the browser's HTTP cache
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(VERSION), a = await caches.open(ASSETS);
+    for (const u of SHELL) {
+      const p = rel(u);
+      if (u !== './' && HASH[p] && await a.match(keyOf(p))) continue; // unchanged since an earlier release
+      const r = await fetch(fresh(u)); if (!r.ok) throw new Error('install: ' + u);
+      if (u === './' || !HASH[p]) await c.put(u, r); else { await keep(p, r); if (!(await a.match(keyOf(p)))) await c.put(u, r); }
+    }
+    await self.skipWaiting();
+  })());
 });
 async function warm() {
   // remove caches of OLDER releases only (an outgoing release may have re-created its own); never touch a newer one
-  for (const k of await caches.keys()) if (k !== VERSION && k.startsWith('pdfstudio') && older(k, VERSION)) await caches.delete(k);
-  const c = await caches.open(VERSION);
+  for (const k of await caches.keys()) if (k !== VERSION && k !== ASSETS && k.startsWith('pdfstudio') && older(k, VERSION)) await caches.delete(k);
+  const c = await caches.open(VERSION), a = await caches.open(ASSETS);
   for (const u of PRECACHE) {
-    if (await c.match(u)) continue;
-    try { const r = await fetch(fresh(u)); if (r.ok) await c.put(u, r); } catch { /* offline: try again next visit */ }
+    const p = rel(u);
+    if (u === './' || !HASH[p]) { if (await c.match(u)) continue; try { const r = await fetch(fresh(u)); if (r.ok) await c.put(u, r); } catch { } continue; }
+    if (await a.match(keyOf(p))) continue;
+    try { await keep(p, await fetch(fresh(u))); } catch { /* offline: try again next visit */ }
   }
+  // forget files this release no longer uses
+  const want = new Set(Object.keys(HASH).map(keyOf));
+  for (const r of await a.keys()) if (!want.has(r.url)) await a.delete(r);
 }
 function older(a, b) { // 'pdfstudio-2.1.0' older than 'pdfstudio-2.2.1'?
   const n = (k) => (k.match(/(\d+)\.(\d+)\.(\d+)/) || [0, 0, 0, 0]).slice(1).map(Number);
@@ -35,7 +59,7 @@ self.addEventListener('message', (e) => {
 });
 self.addEventListener('activate', (e) => {
   const done = (async () => {
-    const old = (await caches.keys()).filter(k => k !== VERSION);
+    const old = (await caches.keys()).filter(k => k !== VERSION && k !== ASSETS);
     await Promise.all(old.map(k => caches.delete(k)));
     await self.clients.claim();
     return old.some(k => k.startsWith('pdfstudio'));
@@ -74,8 +98,13 @@ self.addEventListener('fetch', (e) => {
       .catch(() => caches.open(VERSION).then(c => c.match('./'))));
     return;
   }
-  e.respondWith(caches.open(VERSION).then(c => c.match(req).then(hit => hit || fetch(req).then(r => {
-    if (r.ok) c.put(req, r.clone());
-    return r;
-  }))));
+  e.respondWith((async () => {
+    const c = await caches.open(VERSION), hit = await c.match(req); if (hit) return hit;
+    const p = rel(req.url), v = url.searchParams.get('v');
+    // a file stamped for ANOTHER release (a newer page loading while this worker is still in charge) is never answered
+    // from this release's files: straight from the network
+    if (v && 'pdfstudio-' + v !== VERSION) return fetch(req);
+    if (HASH[p]) { const a = await (await caches.open(ASSETS)).match(keyOf(p)); if (a) return a; const r = await fetch(req); keep(p, r).catch(() => { }); return r; }
+    const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r;
+  })());
 });

@@ -5,7 +5,7 @@ Why: an installed service worker (or the browser's HTTP cache) must never serve 
 build's code to a new page. Versioned URLs make every release a different set of URLs.
 Usage: python3 release.py 2.1.2
 """
-import json, os, re, sys
+import hashlib, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
@@ -47,8 +47,14 @@ for root, dirs, fs in os.walk("."):
             p += STAMP
         files.append(p)
 files = ["./"] + sorted(files)
+# content fingerprints: the service worker keeps files by fingerprint across releases, so an update downloads only
+# the files that really changed (and can never serve a file whose content differs from this release's)
+hashes = {}
+for f in files[1:]:
+    p = f.split("?")[0]
+    if os.path.exists(p): hashes[p] = hashlib.sha256(open(p, "rb").read()).hexdigest()[:20]
 sw = open("sw.template.js", encoding="utf-8").read()
-sw = sw.replace("__VERSION__", "pdfstudio-" + V).replace("__PRECACHE__", ",\n  ".join(json.dumps(f) for f in files))
+sw = sw.replace("__VERSION__", "pdfstudio-" + V).replace("__PRECACHE__", ",\n  ".join(json.dumps(f) for f in files)).replace("__HASH__", json.dumps(hashes, separators=(",", ":")))
 open("sw.js", "w", encoding="utf-8").write(sw)
 missing = [f for f in files if f != "./" and not os.path.exists(f.split("?")[0])]
 print(f"release {V}: {len(files)} precached files" + (f"; MISSING {missing}" if missing else ""))
