@@ -1,24 +1,25 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.22.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.22.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.22.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.22.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.22.0';
-import { icon } from './icons.js?v=2.22.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.22.0';
-import * as Panels from './panels.js?v=2.22.0';
-import * as Report from './report.js?v=2.22.0';
-import * as Scan from './scan.js?v=2.22.0';
-import * as ViewerMod from './viewer.js?v=2.22.0';
-import * as StateMod from './state.js?v=2.22.0';
-import * as SaveMod from './save.js?v=2.22.0';
-import * as Recent from './recent.js?v=2.22.0';
-import * as Basics from './basics.js?v=2.22.0';
-import * as Theme from './theme.js?v=2.22.0';
-import * as UserFonts from './userfonts.js?v=2.22.0';
-import * as Compare from './compare.js?v=2.22.0';
-import * as Ocr from './ocr.js?v=2.22.0';
-import * as DocInfo from './docinfo.js?v=2.22.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.23.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.23.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.23.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.23.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.23.0';
+import { icon } from './icons.js?v=2.23.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.23.0';
+import * as Panels from './panels.js?v=2.23.0';
+import * as Report from './report.js?v=2.23.0';
+import * as Scan from './scan.js?v=2.23.0';
+import * as ViewerMod from './viewer.js?v=2.23.0';
+import * as StateMod from './state.js?v=2.23.0';
+import * as SaveMod from './save.js?v=2.23.0';
+import * as Recent from './recent.js?v=2.23.0';
+import * as Basics from './basics.js?v=2.23.0';
+import * as Theme from './theme.js?v=2.23.0';
+import * as UserFonts from './userfonts.js?v=2.23.0';
+import * as Compare from './compare.js?v=2.23.0';
+import * as Ocr from './ocr.js?v=2.23.0';
+import * as DocInfo from './docinfo.js?v=2.23.0';
+import * as Isir from './isir.js?v=2.23.0';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -35,13 +36,13 @@ window.addEventListener('unhandledrejection', (e) => reportUncaught(e.reason));
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@bookmarks', 'Bookmarks', 'bookmark'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages'], ['-'], ['@compare', 'Compare', 'compare'], ['@props', 'Properties', 'info']] },
-  { id: 'comment', label: 'Comment', icon: 'comment', def: 'select', tools: [['select', 'Select', 'select'], ['highlight', 'Highlight', 'highlight'], ['underline', 'Underline', 'underline'], ['strike', 'Strike', 'strike'], ['note', 'Note', 'note'], ['ink', 'Draw', 'ink'], ['rect', 'Rectangle', 'rect'], ['ellipse', 'Circle', 'ellipse'], ['line', 'Line', 'line'], ['arrow', 'Arrow', 'arrow'], ['marker', 'Number', 'marker'], ['stamp', 'Stamp', 'stamp'], ['-'], ['@comments', 'All comments', 'list']] },
+  { id: 'comment', label: 'Comment', icon: 'comment', def: 'select', tools: [['select', 'Select', 'select'], ['highlight', 'Highlight', 'highlight'], ['underline', 'Underline', 'underline'], ['strike', 'Strike', 'strike'], ['note', 'Note', 'note'], ['ink', 'Draw', 'ink'], ['rect', 'Rectangle', 'rect'], ['ellipse', 'Circle', 'ellipse'], ['line', 'Line', 'line'], ['arrow', 'Arrow', 'arrow'], ['marker', 'Number', 'marker'], ['stamp', 'Stamp', 'stamp'], ['-'], ['balloon', 'Balloon', 'marker'], ['@isir', 'ISIR table', 'list'], ['@comments', 'All comments', 'list']] },
   { id: 'edit', label: 'Edit', icon: 'edit', def: 'select', tools: [['select', 'Select', 'select'], ['edittext', 'Edit text', 'edittext'], ['text', 'Add text', 'text'], ['image', 'Image', 'image'], ['whiteout', 'Whiteout', 'whiteout'], ['redact', 'Redact', 'redact'], ['crop', 'Crop', 'crop'], ['-'], ['@fonts', 'Your fonts', 'font']] },
   { id: 'sign', label: 'Fill & Sign', icon: 'sign', def: 'fill', tools: [['fill', 'Fill form', 'fill'], ['sign', 'Signature', 'sign'], ['initials', 'Initials', 'initials'], ['text', 'Text', 'text'], ['date', 'Date', 'date'], ['check', 'Check', 'check'], ['cross', 'Cross', 'cross'], ['dot', 'Dot', 'dot'], ['-'], ['ftext', 'Text field', 'ftext'], ['fmulti', 'Text box field', 'fmulti'], ['fcheck', 'Checkbox field', 'fcheck'], ['fdrop', 'Dropdown field', 'fdrop'], ['fsig', 'Signature field', 'fsig']] },
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@ocr', 'Searchable (OCR)', 'search'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.22.0';
+export const APP_VERSION = '2.23.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -52,6 +53,7 @@ const TILES = [
   ['report', 'Photo Report', 'Mark up photos, describe them, get one PDF', 'guide'],
   ['merge', 'Merge PDFs', 'Combine several PDFs into one', 'insert'],
   ['comment', 'Comment', 'Highlight, draw, sticky notes, stamps', 'comment'],
+  ['isir', 'Balloon / ISIR', 'Number dimensions, type specs and results, get the table', 'marker'],
   ['organize', 'Organize pages', 'Reorder, rotate, delete or add pages', 'grid'],
   ['split', 'Split / Extract', 'Take pages out into new PDFs', 'split'],
   ['compress', 'Compress', 'Make a large PDF smaller', 'compress'],
@@ -64,10 +66,11 @@ let pendingIntent = null;
 async function applyIntent() {
   const i = pendingIntent; pendingIntent = null;
   if (!i || !S.pages.length) return;
-  const map = { edit: 'edit', sign: 'sign', comment: 'comment', organize: 'pages', merge: 'pages', redact: 'edit', view: 'view' };
+  const map = { edit: 'edit', sign: 'sign', comment: 'comment', isir: 'comment', organize: 'pages', merge: 'pages', redact: 'edit', view: 'view' };
   if (map[i]) setTab(map[i], true);
   if (i === 'organize' || i === 'merge') { Panels.action('organize'); if (i === 'merge') toast('Add more files with “Insert PDF”, drag pages to reorder, then tap Save.'); }
   if (i === 'redact') setTool('redact');
+  if (i === 'isir') setTool('balloon');
   if (i === 'split' || i === 'compress' || i === 'images') Panels.openExport(i);
 }
 const HELP = {
@@ -147,6 +150,7 @@ function init() {
   V.hooks.viewCreated = (pv) => { attachPage(pv); pv.el.classList.toggle('drawing', DRAW_TOOLS.has(V.tool)); };
   H.openText = (o, pv, isNew) => Panels.openText(o, pv, isNew);
   H.openNote = (o, pv, isNew) => Panels.openNote(o, pv, isNew);
+  H.openBalloon = (o) => Isir.openBalloon(o);
   H.select = () => renderProps();
   H.pendingAsset = (t) => Panels.pendingAsset(t);
   H.afterCreate = (o) => { if (o.type === 'textedit' || o.type === 'text') { /* sheet handles */ } };
@@ -326,7 +330,7 @@ export async function setTool(t) {
   if (t === 'image') { $('#fileImage').click(); }
   if ((t === 'sign' || t === 'initials') && !Panels.hasChosen(t)) Panels.openSign(t);
 }
-const BANNER = { marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
+const BANNER = { balloon: 'Tap each dimension to balloon it 1, 2, 3…', marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
 // the hint shows in full for a few seconds (or until the first stroke), then shrinks to just its Done button
 let bannerT = 0, bannerFor = null;
 function updateBanner() {
@@ -392,7 +396,7 @@ function renderPropsInner() {
   const btn = (ic, label, fn, cls = '') => el('button', { type: 'button', class: 'btn small ' + cls, html: icon(ic) + `<span>${label}</span>`, onclick: fn });
   const colorCtl = (list, cur, apply, none) => swatches(S.report && list !== HILITE ? Report.MARKUP_COLOURS : list, cur, apply, none);
   if (o) {
-    add(info(TYPE_LABEL[o.type] + (o.sig ? ` (visual ${o.sig})` : '')));
+    add(info((o.balloon ? 'Balloon' : TYPE_LABEL[o.type]) + (o.sig ? ` (visual ${o.sig})` : '')));
     if (o.type === 'markup') { add(colorCtl(o.sub === 'highlight' ? HILITE : STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true))); if (o.sub === 'highlight') add(range('Opacity', 0.15, 1, 0.05, o.opacity, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%')); add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true))); }
     if (o.type === 'ink' || o.type === 'line' || o.type === 'shape') {
       add(colorCtl(STROKE, o.color, (c) => mutateSel(x => { x.color = c; if (x.edge) x.edge = edgeFor(c); }, 'c', true)));
@@ -417,7 +421,8 @@ function renderPropsInner() {
       x.rect = [cx - hw, cy - hh, cx + hw, cy + hh];
     }, 'rot' + Date.now())));
     if (o.type === 'mark') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)));
-    if (o.type === 'marker') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)),
+    if (o.balloon) add(btn('edit', 'Spec & results', () => Isir.openBalloon(o)), btn('list', 'ISIR table', () => Panels.action('isir')), info(`Balloon ${o.n}: ${({ pass: 'PASS', fail: 'FAIL', open: 'not measured', ref: 'reference' })[Isir.result(o)]}`, Isir.result(o) === 'fail'));
+    else if (o.type === 'marker') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)),
       el('button', { type: 'button', class: 'tg', text: '−', 'aria-label': 'Lower number', onclick: () => { mutateSel(x => x.n = Math.max(1, x.n - 1), 'n' + Date.now()); renderProps(); } }),
       el('span', { class: 'info', text: 'No. ' + o.n }),
       el('button', { type: 'button', class: 'tg', text: '+', 'aria-label': 'Raise number', onclick: () => { mutateSel(x => x.n = Math.min(999, x.n + 1), 'n' + Date.now()); renderProps(); } }));
@@ -425,7 +430,7 @@ function renderPropsInner() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.22.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.23.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -445,6 +450,7 @@ function renderPropsInner() {
   } else if (t === 'text' || t === 'date') textControls(add, P.text, (k, v) => setProp('text', k, v));
   else if (t === 'note') add(colorCtl(HILITE, P.note.color, (c) => setProp('note', 'color', c), false, false));
   else if (['check', 'cross', 'dot'].includes(t)) add(colorCtl(STROKE, P.mark.color, (c) => setProp('mark', 'color', c)));
+  else if (t === 'balloon') add(info('Tap a dimension: it gets the next number and its spec sheet opens. Numbers run across all pages.'));
   else if (t === 'marker') add(colorCtl(STROKE, P.marker.color, (c) => setProp('marker', 'color', c)), info('Numbers count up per page; select one to change it.'));
   else if (t === 'stamp') {
     const sel = el('select', { class: 'sel', 'aria-label': 'Stamp' });
@@ -518,7 +524,7 @@ function startDoc(name) {
   // rebuilt from their saved copy when next used.
   const oldAssets = new Set(); for (const e of S.pages) for (const o of e.objs || []) if (o.asset) oldAssets.add(o.asset);
   for (const id of oldAssets) { const a = S.assets.get(id); if (a?.url?.startsWith('blob:')) URL.revokeObjectURL(a.url); S.assets.delete(id); }
-  S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.marks = {}; S.bookmarks = undefined; S.bmEdited = false; S.docInfo = null; S.fileName = name; S.fileHandle = null; S.dirty = false; S.report = false;
+  S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.marks = {}; S.bookmarks = undefined; S.bmEdited = false; S.docInfo = null; S.isir = null; S.fileName = name; S.fileHandle = null; S.dirty = false; S.report = false;
   Report.leaveReportMode();
   resetCaches(); clearHistory(); select(null, null);
   V.hits = []; V.fit = 'width'; V.current = 0;
@@ -669,7 +675,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.22.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.23.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }
@@ -741,7 +747,7 @@ function initLessInTheWay() {
   let hideT = 0, drag = null;
   const room = () => sc.scrollHeight - sc.clientHeight;
   const track = () => { const top = 8, bottom = main.clientHeight - 64; return [top, Math.max(top + 40, bottom) - 44]; };
-  const pageAt = () => { const mid = sc.scrollTop + sc.clientHeight / 2; let best = 0; for (let i = 0; i < S.pages.length; i++) { const pv = V.views.get(S.pages[i].key); if (pv && pv.el.offsetTop <= mid) best = i; else break; } return best; };
+  const pageAt = () => { const mid = sc.scrollTop + sc.clientHeight / 2; let best = 0; for (let i = 0; i < S.pages.length; i++) { const pv = V.views.get(S.pages[i].key); if (!pv) continue; if (pv.el.offsetTop <= mid) best = i; else break; } return room() - sc.scrollTop < 4 ? S.pages.length - 1 : best; };
   const place = () => {
     const long = S.pages.length >= 4 && room() > sc.clientHeight * 2;
     thumb.hidden = bubble.hidden = !long; if (!long) return;
@@ -762,6 +768,7 @@ function initLessInTheWay() {
     if (!drag) return;
     const [a, b] = track(), r = main.getBoundingClientRect(), y = Math.min(b, Math.max(a, e.clientY - r.top - drag.off));
     sc.scrollTop = ((y - a) / Math.max(1, b - a)) * room();
+    bubble.textContent = `Page ${pageAt() + 1} / ${S.pages.length}`; // now, not a frame later on the scroll event
   });
   const end = () => { if (!drag) return; drag = null; thumb.classList.remove('drag'); show(); };
   thumb.addEventListener('pointerup', end); thumb.addEventListener('pointercancel', end);

@@ -1,11 +1,11 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.22.0';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.22.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.23.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.23.0';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.22.0';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.22.0';
-import * as SH from './shapes.js?v=2.22.0';
+import { V, viewFor, redraw } from './viewer.js?v=2.23.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.23.0';
+import * as SH from './shapes.js?v=2.23.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -20,7 +20,7 @@ P.shape = { ...P.shape, fill: null };
 export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify({ ...P, shape: { ...P.shape, fill: null } })); } catch { } };
 export const propKey = (tool) => ({ rect: 'shape', ellipse: 'shape', arrow: 'line', date: 'text', check: 'mark', cross: 'mark', dot: 'mark' })[tool] || tool;
 
-export const DRAW_TOOLS = new Set(['marker', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
+export const DRAW_TOOLS = new Set(['marker', 'balloon', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
 export const H = {}; // hooks set by app: openText, openNote, select, toast, pendingAsset(), afterCreate
 
 export const findObj = (key, id) => S.pages.find(p => p.key === key)?.objs.find(o => o.id === id);
@@ -114,7 +114,7 @@ function onDown(e, pv) {
   }
   e.preventDefault();
   const rot = effRot(entry, pv.meta);
-  const tapOnly = ['note', 'stamp', 'text', 'image', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'marker'];
+  const tapOnly = ['note', 'stamp', 'text', 'image', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'marker', 'balloon'];
   if (tapOnly.includes(t)) { startDrag(e, pv, { mode: 'tap', x0: x, y0: y, rot }); return; }
   if (t === 'ink') { startDrag(e, pv, { mode: 'ink', pts: [x, y] }); return; }
   if (['highlight', 'underline', 'strike'].includes(t)) {
@@ -278,8 +278,13 @@ export async function placeAt(pv, t, x, y, rot) {
   if (t === 'text') { const o = addObj(entry, S.report ? { ...makeText(x, y, rot, { family: 'sans', size: 14, color: RC(), bold: true, italic: false }, ''), outline: '#1a1a1a' } : makeText(x, y, rot, P.text, '')); H.openText?.(o, pv, true); H.toolDone?.(); return; }
   if (t === 'date') { addObj(entry, makeText(x, y, rot, P.text, today())); H.toolDone?.(); return; }
   if (t === 'note') { const o = addObj(entry, { type: 'note', rect: rectFromAnchor(x, y, 20, 20, rot), rot, text: '', color: P.note.color }); H.openNote?.(o, pv, true); H.toolDone?.(); return; }
+  if (t === 'balloon') { // ISIR balloon: numbered across the whole document, then its spec sheet opens
+    const n = Math.max(0, ...S.pages.flatMap(e => e.objs.filter(o => o.balloon).map(o => o.n))) + 1, d = 22;
+    const o = addObj(entry, { type: 'marker', balloon: true, n, rect: centeredRect(x, y, d, d, rot), rot, color: '#d62828', edge: '#ffffff', ink: '#ffffff', spec: { desc: '', kind: 'tol', nom: '', plus: '', minus: '', unit: 'mm' }, actual: [] }, true);
+    H.openBalloon?.(o, pv); return;
+  }
   if (t === 'marker') {
-    const n = Math.max(0, ...entry.objs.filter(o => o.type === 'marker').map(o => o.n)) + 1;
+    const n = Math.max(0, ...entry.objs.filter(o => o.type === 'marker' && !o.balloon).map(o => o.n)) + 1;
     const d = P.marker.size || 22;
     addObj(entry, S.report ? { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: RC(), edge: '#1a1a1a', ink: inkOn(RC()) } : { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color }, true);
     return;
@@ -314,7 +319,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.22.0');
+  const { pageAnnots } = await import('./state.js?v=2.23.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }
