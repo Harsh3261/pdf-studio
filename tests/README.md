@@ -105,3 +105,4 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   Search highlights the word on the picture; Copy text includes it; saved PDF: pdftotext finds every word at its place
   and the page renders pixel-identical (invisible layer); Undo; phone-photo-looking page; sideways photo turned upright
   in the app; Stop part-way; offer after a camera scan; offline (engine + model from the app's cache). Desktop + phone.
+- `theme.mjs` – Auto/Light/Dark: theme in place before the page body exists (no flash), browser bar and iPhone status-bar style follow it, measured text contrast ≥ 4.5:1 on the start screen, tools tray and a panel in both themes, camera stays dark, Dark remembered over a reload, Auto follows the phone live, Light stays light.
