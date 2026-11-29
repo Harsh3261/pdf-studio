@@ -1,19 +1,20 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.15.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.15.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.15.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.15.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.15.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.15.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.15.0';
-import * as Basics from './basics.js?v=2.15.0';
-import * as Recent from './recent.js?v=2.15.0';
-import * as Ocr from './ocr.js?v=2.15.0';
-import { icon } from './icons.js?v=2.15.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.15.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.15.0';
-import { startScan } from './scan.js?v=2.15.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.15.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.16.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.16.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.16.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.16.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.16.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.16.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.16.0';
+import * as Basics from './basics.js?v=2.16.0';
+import * as Recent from './recent.js?v=2.16.0';
+import * as Ocr from './ocr.js?v=2.16.0';
+import * as UserFonts from './userfonts.js?v=2.16.0';
+import { icon } from './icons.js?v=2.16.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.16.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.16.0';
+import { startScan } from './scan.js?v=2.16.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.16.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -45,6 +46,7 @@ export function action(a) {
     case 'pagesize': return Basics.openPageSize();
     case 'copytext': return Basics.openCopyText(build);
     case 'ocr': return Ocr.openOcr();
+    case 'fonts': return UserFonts.open();
   }
 }
 export function insertIndex() {
@@ -169,15 +171,15 @@ export function openDescEditor(o, pv) {
     const t = cur(); if (!t) return;
     const F = FAMILIES[FAMILIES[t.family] ? t.family : 'sans'], hasB = F.has[1], hasI = F.has[2];
     const keep = (b) => { b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('mousedown', (e) => e.preventDefault()); return b; }; // keep the selection in the text
-    const bB = keep(el('button', { type: 'button', class: 'tg big', text: 'B', 'aria-label': 'Bold', disabled: !hasB, title: hasB ? 'Bold (selected words, or all)' : `No bold face in ${F.css}`, onclick: () => formatSelection('b') }));
-    const bI = keep(el('button', { type: 'button', class: 'tg big', html: '<i>I</i>', 'aria-label': 'Italic', disabled: !hasI, title: hasI ? 'Italic (selected words, or all)' : `No italic face in ${F.css}`, onclick: () => formatSelection('i') }));
+    const bB = keep(el('button', { type: 'button', class: 'tg big', text: 'B', 'aria-label': 'Bold', disabled: !hasB, title: hasB ? 'Bold (selected words, or all)' : `No bold face in ${F.name}`, onclick: () => formatSelection('b') }));
+    const bI = keep(el('button', { type: 'button', class: 'tg big', html: '<i>I</i>', 'aria-label': 'Italic', disabled: !hasI, title: hasI ? 'Italic (selected words, or all)' : `No italic face in ${F.name}`, onclick: () => formatSelection('i') }));
     const fam = el('select', { class: 'sel', 'aria-label': 'Font' });
     fontOptions(fam, t.family);
     fam.onchange = () => { touch(); const x = cur(); x.family = fam.value; styleEd(); sync(); buildTools(); ed.focus({ preventScroll: true }); };
     const sizes = el('div', { class: 'grp' }, ...DESC_SIZES.map(v => keep(el('button', { type: 'button', class: 'tg', text: String(v), 'aria-label': v + ' point', 'aria-pressed': String(Math.abs(t.size - v) < 0.01), onclick: () => { touch(); cur().size = v; sync(); buildTools(); } }))));
     tools.innerHTML = '';
     tools.append(bB, bI, fam, sizes);
-    if (!hasB || !hasI) tools.append(el('span', { class: 'info warn', text: `${F.css} has no ${!hasB && !hasI ? 'bold or italic' : !hasB ? 'bold' : 'italic'} face – shown and saved without it.` }));
+    if (!hasB || !hasI) tools.append(el('span', { class: 'info warn', text: `${F.name} has no ${!hasB && !hasI ? 'bold or italic' : !hasB ? 'bold' : 'italic'} face – shown and saved without it.` }));
     markBI();
   };
   const qs = (cmd) => { try { return document.queryCommandState(cmd); } catch { return false; } };

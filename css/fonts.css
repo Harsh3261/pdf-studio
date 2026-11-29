@@ -128,3 +128,31 @@
 @font-face{font-family:'Lora';src:url('../fonts/lora-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
 @font-face{font-family:'Lora';src:url('../fonts/lora-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
 @font-face{font-family:'Lora';src:url('../fonts/lora-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+/* 2.16: look-alikes of Verdana, Gill Sans, Impact, Palatino, Bookman, Century Schoolbook, Century Gothic, Segoe UI */
+@font-face{font-family:'DejaVu Sans';src:url('../fonts/dejavu-sans-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'DejaVu Sans';src:url('../fonts/dejavu-sans-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:'DejaVu Sans';src:url('../fonts/dejavu-sans-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
+@font-face{font-family:'DejaVu Sans';src:url('../fonts/dejavu-sans-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+@font-face{font-family:'Cabin';src:url('../fonts/cabin-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Cabin';src:url('../fonts/cabin-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:'Cabin';src:url('../fonts/cabin-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
+@font-face{font-family:'Cabin';src:url('../fonts/cabin-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+@font-face{font-family:'Anton';src:url('../fonts/anton-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Pagella';src:url('../fonts/pagella-ps-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Pagella';src:url('../fonts/pagella-ps-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:'Pagella';src:url('../fonts/pagella-ps-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
+@font-face{font-family:'Pagella';src:url('../fonts/pagella-ps-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+@font-face{font-family:'Bonum';src:url('../fonts/bonum-ps-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Bonum';src:url('../fonts/bonum-ps-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:'Bonum';src:url('../fonts/bonum-ps-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
+@font-face{font-family:'Bonum';src:url('../fonts/bonum-ps-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+@font-face{font-family:'Schola';src:url('../fonts/schola-ps-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Schola';src:url('../fonts/schola-ps-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:'Schola';src:url('../fonts/schola-ps-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
+@font-face{font-family:'Schola';src:url('../fonts/schola-ps-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+@font-face{font-family:'Adventor';src:url('../fonts/adventor-ps-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Adventor';src:url('../fonts/adventor-ps-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:'Adventor';src:url('../fonts/adventor-ps-latin-400-italic.woff2') format('woff2');font-weight:400;font-style:italic;font-display:swap;}
+@font-face{font-family:'Adventor';src:url('../fonts/adventor-ps-latin-700-italic.woff2') format('woff2');font-weight:700;font-style:italic;font-display:swap;}
+@font-face{font-family:'Selawik';src:url('../fonts/selawik-latin-400-normal.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'Selawik';src:url('../fonts/selawik-latin-700-normal.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap;}

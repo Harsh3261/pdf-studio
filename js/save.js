@@ -1,8 +1,9 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.15.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.15.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.15.0';
-import * as SH from './shapes.js?v=2.15.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.16.0';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.16.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.16.0';
+import * as SH from './shapes.js?v=2.16.0';
+import * as UserFonts from './userfonts.js?v=2.16.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -105,13 +106,37 @@ async function markOps(o, res, doc, fonts) {
 // ---------- fonts ----------
 const fileCache = new Map();
 async function fontFile(name, ext) {
+  if (name.startsWith('user:')) return UserFonts.fileBytes(name.slice(5)); // a font you added (kept on this device)
   const k = name + ext;
   if (!fileCache.has(k)) fileCache.set(k, fetch(new URL(`../fonts/${name}${ext}`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name); return r.arrayBuffer(); }));
   return fileCache.get(k);
 }
+// your fonts: PostScript-outline (CFF) fonts and fonts whose licence forbids subsetting are embedded whole
+const subsetOk = (file) => !file.startsWith('user:') || UserFonts.canSubset(file.replace(/\.(woff|ttf)$/, '').slice(5));
+async function embedOne(doc, cache, file) {
+  doc.registerFontkit(await fontkit());
+  const name = file.replace(/\.(woff|ttf)$/, ''), sub = subsetOk(file);
+  const font = await doc.embedFont(await fontFile(name, (file.match(/\.(woff|ttf)$/) || ['.woff'])[0]), { subset: sub });
+  if (!sub && name.startsWith('user:') && UserFonts.isCff(name.slice(5))) (cache.cff ??= []).push(font);
+  return font;
+}
 async function embedFile(doc, cache, file) {
-  if (!cache.has(file)) cache.set(file, (async () => { doc.registerFontkit(await fontkit()); return doc.embedFont(await fontFile(file.replace(/\.(woff|ttf)$/, ''), file.match(/\.(woff|ttf)$/)[0]), { subset: true }); })());
+  if (!cache.has(file)) cache.set(file, embedOne(doc, cache, file));
   return cache.get(file);
+}
+// pdf-lib writes a whole (unsubset) OpenType-CFF font as if it were TrueType (CIDFontType2 + FontFile2). Once all
+// text is drawn, write it out and relabel it as the PDF spec has it (CIDFontType0 + FontFile3 /OpenType), so every
+// reader takes it. Called just before saving.
+async function finishFonts(doc, cache) {
+  for (const f of cache?.cff || []) {
+    try {
+      await f.embed();
+      const t0 = doc.context.lookup(f.ref, PDFDict), cid = t0.lookup(N('DescendantFonts'), PDFArray).lookup(0, PDFDict);
+      cid.set(N('Subtype'), N('CIDFontType0')); cid.delete(N('CIDToGIDMap'));
+      const fd = cid.lookup(N('FontDescriptor'), PDFDict), ref = fd.get(N('FontFile2'));
+      if (ref) { fd.delete(N('FontFile2')); fd.set(N('FontFile3'), ref); doc.context.lookup(ref).dict.set(N('Subtype'), N('OpenType')); }
+    } catch (e) { cache.warn?.('A font you added could not be finished cleanly: ' + e.message); }
+  }
 }
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
@@ -138,19 +163,19 @@ async function fontRuns(doc, cache, o, text) {
     if (last && last.k === k) last.text += ch; else runs.push({ k, text: ch });
   }
   if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
-  if (fam.woff && runs.some(r => r.k > 0)) cache.warn?.(`Some characters are not in ${fam.css}; they were saved in a fallback font.`);
+  if (fam.woff && runs.some(r => r.k > 0)) cache.warn?.(`Some characters are not in ${fam.name}; they were saved in a fallback font.`);
   return runs.map(r => ({ text: r.text, font: fonts[r.k] }));
 }
 async function getFont(doc, cache, family, idx, text, warn) {
   const fam = FAMILIES[family] || FAMILIES.sans;
   if (fam.woff) {
     const key = 'w:' + family + idx;
-    if (!cache.has(key)) cache.set(key, (async () => { doc.registerFontkit(await fontkit()); return doc.embedFont(await fontFile(fam.woff[idx], '.woff'), { subset: true }); })());
+    if (!cache.has(key)) cache.set(key, embedOne(doc, cache, fam.woff[idx] + '.woff'));
     const font = await cache.get(key);
     const fk = font.embedder?.font;
     const missing = fk && [...(text || '')].some(ch => ch !== '\n' && !fk.hasGlyphForCodePoint(ch.codePointAt(0)));
     if (!missing) return font;
-    warn?.(`Some characters are not in ${fam.css}; that text was saved in ${FAMILIES[fam.fallback].label} instead.`);
+    warn?.(`Some characters are not in ${fam.name}; that text was saved in ${FAMILIES[fam.fallback].label} instead.`);
     return getFont(doc, cache, fam.fallback, idx, text, warn);
   }
   const uni = !isWinAnsi(text || '');
@@ -486,6 +511,7 @@ export async function buildPdf(opts = {}) {
   base.setProducer('PDF Studio (pdf-lib)'); base.setModificationDate(new Date());
   if (compress) { progress('Compressing images…'); await recompressImages(base, compress, warn); }
   progress('Saving…');
+  await finishFonts(base, fonts);
   let bytes = await base.save({ useObjectStreams: true, updateFieldAppearances: false });
   if (redactions.length) bytes = await applyRedactions(bytes, redactions, progress, warn);
   return { bytes, warnings };

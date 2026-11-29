@@ -1,24 +1,13 @@
 // Recent files: the last PDFs opened or saved, kept on this device only (in the browser's own storage), so they reopen
 // with one tap. The copy is the file as it was opened or saved – unsaved changes are not kept. Remove one, clear all, or
 // turn the list off (that also deletes it).
-import { el, $, pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.15.0';
-import { icon } from './icons.js?v=2.15.0';
+import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=2.16.0';
+import { icon } from './icons.js?v=2.16.0';
 
 const MAX = 8, MAX_FILE = 60e6, MAX_TOTAL = 200e6, OFF = 'pdfstudio.recent.off';
 export const recentOn = () => { try { return localStorage.getItem(OFF) !== '1'; } catch { return true; } };
-let dbp = null, failed = false; // failed: this browser would not store the last file (private browsing, storage full)
-function db() {
-  return dbp ??= new Promise((res, rej) => {
-    const r = indexedDB.open('pdfstudio', 1);
-    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('recent')) r.result.createObjectStore('recent', { keyPath: 'id' }); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
-}
-async function tx(mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => { const t = d.transaction('recent', mode), st = t.objectStore('recent'); let out; Promise.resolve(fn(st)).then(v => { out = v; }); t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
-}
-const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+let failed = false; // this browser would not store the last file (private browsing, storage full)
+const tx = (mode, fn) => idbTx('recent', mode, fn), req = idbReq;
 export async function list() { try { const all = await tx('readonly', st => req(st.getAll())); return all.sort((a, b) => b.when - a.when); } catch { return []; } }
 export async function get(id) { return tx('readonly', st => req(st.get(id))); }
 export async function remove(id) { await tx('readwrite', st => req(st.delete(id))); }

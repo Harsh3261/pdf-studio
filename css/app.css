@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.15.0');
+@import url('fonts.css?v=2.16.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -434,3 +434,15 @@ body.desc-open #propbar { display: none !important; }
 .ocr-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .theme-sw { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .theme-seg button { padding: 6px 12px; min-height: 36px; font-size: 13px; }
+
+/* Your fonts window */
+.uf { display: grid; gap: 10px; text-align: left; }
+.uf .hint { margin-top: 0 !important; }
+.uf-status.warn { color: var(--warn) !important; font-weight: 600; }
+.uf-list { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; overscroll-behavior: contain; }
+.uf-fam { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 10px; background: var(--raised); }
+.uf-info { flex: 1 1 auto; min-width: 0; }
+.uf-name { font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; color: var(--text); }
+.uf-faces { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13px; color: var(--muted); }
+.uf-face { display: inline-flex; gap: 2px; align-items: center; }
+.uf-face .linkbtn { font-size: 13px; min-height: 32px; }

@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.15.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.16.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -19,30 +19,56 @@ const EXTRA = {
   'libre-franklin': ['Libre Franklin', 'sans', 'libre-franklin'], jost: ['Jost', 'sans', 'jost'], poppins: ['Poppins', 'sans', 'poppins'], 'roboto-condensed': ['Roboto Condensed', 'sans', 'roboto-condensed'],
   'comic-neue': ['Comic Neue', 'sans', 'comic-neue'], 'eb-garamond': ['EB Garamond', 'serif', 'eb-garamond'], 'crimson-pro': ['Crimson Pro', 'serif', 'crimson-pro'], lora: ['Lora', 'serif', 'lora'],
   inconsolata: ['Inconsolata', 'mono', 'inconsolata', [1, 1, 0, 0]],
+  // 2.16: free look-alikes of more fonts that PDFs commonly use (Adobe / Office / Apple defaults)
+  'dejavu-sans': ['DejaVu Sans (Verdana / Tahoma style)', 'sans', 'dejavu-sans'], cabin: ['Cabin (Gill Sans style)', 'sans', 'cabin'],
+  anton: ['Anton (Impact style)', 'sans', 'anton', [1, 0, 0, 0]], selawik: ['Selawik (Segoe UI style)', 'sans', 'selawik', [1, 1, 0, 0]],
+  adventor: ['Adventor (Avant Garde widths, Century Gothic look)', 'sans', 'adventor-ps'], pagella: ['Pagella (Palatino widths)', 'serif', 'pagella-ps'],
+  bonum: ['Bonum (Bookman widths)', 'serif', 'bonum-ps'], schola: ['Schola (Century Schoolbook widths)', 'serif', 'schola-ps'],
 };
+// what a look-alike stands in for, shown in the menu (the font itself is named first)
+const LIKE = { 'source-sans-3': 'Myriad style', 'crimson-pro': 'Minion style', inconsolata: 'Consolas style', 'libre-franklin': 'Franklin Gothic style', jost: 'Futura style', 'comic-neue': 'Comic Sans style', montserrat: 'Gotham style', 'roboto-condensed': 'Arial Narrow style' };
+for (const [k, v] of Object.entries(LIKE)) if (EXTRA[k] && !/\(/.test(EXTRA[k][0])) EXTRA[k][0] += ` (${v})`;
 const STY = ['400-normal', '700-normal', '400-italic', '700-italic'];
 for (const [k, [label, fallback, slug, has = [1, 1, 1, 1], group]] of Object.entries(EXTRA)) {
   FAMILIES[k] = { label, css: label.replace(/ \(.*\)$/, ''), fallback, group: group || fallback, woff: STY.map((s, i) => has[i] ? `${slug}-latin-${s}` : null) };
 }
-// Font menu: grouped, alphabetical inside each group (the three base families first)
-export const FONT_GROUPS = [['sans', 'Sans serif'], ['serif', 'Serif'], ['mono', 'Monospaced'], ['hand', 'Handwriting & script']];
+// Font menu: grouped, alphabetical inside each group (the three base families first). "Your fonts" (files you added)
+// come first, with "＋ Add a font…" – picking that opens the Your fonts window instead of changing the font.
+export const FONT_GROUPS = [['user', 'Your fonts'], ['sans', 'Sans serif'], ['serif', 'Serif'], ['mono', 'Monospaced'], ['hand', 'Handwriting & script']];
+export const ADD_FONT = '__add-font';
+let addFont = null;
+export function setAddFont(fn) { addFont = fn; }
 export function fontOptions(sel, value) {
-  for (const [g, label] of FONT_GROUPS) {
-    const og = document.createElement('optgroup'); og.label = label;
-    const ks = Object.keys(FAMILIES).filter(k => FAMILIES[k].group === g).sort((a, b) => (FAMILIES[a].woff ? 1 : 0) - (FAMILIES[b].woff ? 1 : 0) || FAMILIES[a].label.localeCompare(FAMILIES[b].label));
-    for (const k of ks) { const o = document.createElement('option'); o.value = k; o.textContent = FAMILIES[k].label; og.append(o); }
-    sel.append(og);
-  }
-  sel.value = FAMILIES[value] ? value : 'sans';
+  const fill = (v) => {
+    sel.replaceChildren();
+    for (const [g, label] of FONT_GROUPS) {
+      const og = document.createElement('optgroup'); og.label = label;
+      const ks = Object.keys(FAMILIES).filter(k => FAMILIES[k].group === g).sort((a, b) => (FAMILIES[a].woff ? 1 : 0) - (FAMILIES[b].woff ? 1 : 0) || FAMILIES[a].label.localeCompare(FAMILIES[b].label));
+      for (const k of ks) { const o = document.createElement('option'); o.value = k; o.textContent = FAMILIES[k].label; og.append(o); }
+      if (g === 'user' && addFont) { const o = document.createElement('option'); o.value = ADD_FONT; o.textContent = '＋ Add a font…'; og.append(o); }
+      if (og.children.length) sel.append(og);
+    }
+    sel.value = FAMILIES[v] ? v : 'sans';
+    sel.dataset.prev = sel.value;
+  };
+  fill(value);
+  // runs before the caller's own onchange (capture listeners on the target fire first) and hides this pick from it
+  sel.addEventListener('change', (e) => {
+    if (sel.value !== ADD_FONT) { sel.dataset.prev = sel.value; return; }
+    e.stopImmediatePropagation();
+    sel.value = sel.dataset.prev || 'sans';
+    // (the bar may have been rebuilt meanwhile; this select's own handler still applies to the current selection)
+    addFont?.({ pick: true }).then((k) => { if (!k || !FAMILIES[k]) return; fill(k); sel.dispatchEvent(new Event('change')); }).catch(() => { });
+  }, true);
   return sel;
 }
-for (const f of Object.values(FAMILIES)) if (!f.woff) f.has = [1, 1, 1, 1]; else f.has = f.woff.map(Boolean);
+for (const f of Object.values(FAMILIES)) { f.has = f.woff ? f.woff.map(Boolean) : [1, 1, 1, 1]; f.name = f.css; }
 // The style actually used (screen and PDF agree): bold-italic → bold → italic → regular when missing.
 export function fontIndex(o) {
   const f = FAMILIES[o.family] || FAMILIES.sans;
   const want = (o.bold ? 1 : 0) + (o.italic ? 2 : 0);
   for (const i of [want, want & 1, want & 2, 0]) if (f.has[i]) return i;
-  return 0;
+  return Math.max(0, f.has.findIndex(Boolean)); // a family you added may have only, say, its bold
 }
 export const famOf = (o) => FAMILIES[o.family] ? o.family : 'sans';
 export function cssFont(o) { const i = fontIndex(o); return { family: FAMILIES[famOf(o)].css, weight: i & 1 ? 700 : 400, style: i & 2 ? 'italic' : 'normal' }; }
