@@ -1,7 +1,7 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.9.1';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.9.1';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.9.1';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.9.2';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.9.2';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.9.2';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -250,17 +250,18 @@ export async function syncPages() {
   await layoutAll();
 }
 export async function layoutAll() {
-  const first = S.pages[0] && V.views.get(S.pages[0].key);
-  if (first) await first.layout();
-  if (V.fit && first) { computeFit(first); await first.layout(); }
-  for (const e of S.pages.slice(1)) { const pv = V.views.get(e.key); if (pv) await pv.layout(); }
-}
-function computeFit(pv) {
-  const W = V.scroller.clientWidth - 24, H = V.scroller.clientHeight - 24;
-  const w = pv.vp.width / V.zoom, h = pv.vp.height / V.zoom;
-  let z = V.fit === 'page' ? Math.min(W / w, H / h) : W / w;
-  if (V.fit === 'width' && window.innerWidth >= 900) z = Math.min(z, 1.5);
-  V.zoom = clamp(z, 0.1, 8);
+  // fit width/page from the WIDEST page (every page fits), not the first one: a cropped or small first page used to blow
+  // the zoom up so the other pages overflowed the screen and the cropped page sat half off to the side
+  if (V.fit && S.pages.length) {
+    const metas = await Promise.all(S.pages.map(e => pageMeta(e)));
+    const W = V.scroller.clientWidth - 24, H = V.scroller.clientHeight - 24;
+    let z = Infinity;
+    S.pages.forEach((e, i) => { const vp = viewport(e, metas[i], 1, V.tool === 'crop'); z = Math.min(z, V.fit === 'page' ? Math.min(W / vp.width, H / vp.height) : W / vp.width); });
+    if (V.fit === 'width' && window.innerWidth >= 900) z = Math.min(z, 1.5);
+    if (isFinite(z)) V.zoom = clamp(z, 0.1, 8);
+  }
+  for (const e of S.pages) { const pv = V.views.get(e.key); if (pv) await pv.layout(); }
+  V.hooks.laidOut?.(); // zoom indicator etc. always match what is on screen
 }
 export function viewFor(key) { return V.views.get(key); }
 export function redraw(key) { const pv = V.views.get(key); if (pv) pv.drawOverlay(); }

@@ -51,5 +51,12 @@ Run these before every push. Both need Node, Playwright and Chrome.
 - `shapes.mjs` – circles and rectangles are outlines (main editor and Photo Report), even with a fill stored by an older
   version: the photo shows through unchanged (screen pixels), saved annotations carry no interior colour, a fill picked
   for the tool lasts the session only. Run against the 2.7.0 build it fails (reproduces the filled circles).
+- `functions.mjs` – function-by-function sweep, each result checked in the saved file (pdftotext / pdfinfo / pypdf /
+  qpdf / pdfimages): open, blank, Photos to PDF, add text, font identification, circle/rectangle (no fill), arrow,
+  freehand, stamp, highlight, sticky note, number marker, undo/redo, Fill & Sign (date, tick, signature), create + fill
+  form fields, flatten comments (incl. ones already in the file) + forms, insert/rotate/delete/reorder pages, redaction
+  (text gone from the decompressed bytes), search, extract, split, pages to images, merge, compression; on phone touch:
+  crop (screen after Done + page boxes in the file + render) and the iPhone "Save to Files…" share path (share stubbed).
+  Reports features not built yet as FAIL (copy text / .txt, recent files, page resize).
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.
