@@ -74,3 +74,9 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   page was shrunk to 0×0 (iPhone frees canvas memory only then) and page canvases stay within budget. An A1 drawing:
   export at 600 dpi and redaction stay within iPhone's 16.7 MP canvas limit and are not blank. A closed report's
   photos are released, the new one shows. An uncaught error shows a message. Desktop + phone touch (iPhone browser id).
+- `livescan.mjs` + `live-frames.py` – the live camera scan, fed through getUserMedia by a fake camera showing synthetic
+  frames (invented pages on a cluttered desk, projected by a pinhole camera so the page's true shape is known). Outline
+  traced live and following a moving page; no capture while it moves; automatic capture when still, corners to ~1 px;
+  Letter shape recovered; the same page (also dimmer) never captured twice; next page after a hand swap and after a swap
+  in place; page cut off → "move back"; Auto off + shutter; Retake; Black & white; camera released in the background
+  and restarted; Done; saved PDF; denied / no camera / no camera API; Scan page into an open PDF; phone touch layout.

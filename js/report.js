@@ -1,13 +1,13 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.10.1';
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.10.1';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.10.1';
-import { reflowPage } from './objects.js?v=2.10.1';
-import { P, saveProps } from './tools.js?v=2.10.1';
-import { icon } from './icons.js?v=2.10.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.10.1';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.10.1';
-import { openSave, commitInline, descFollow } from './panels.js?v=2.10.1';
+import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.11.0';
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.11.0';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.11.0';
+import { reflowPage } from './objects.js?v=2.11.0';
+import { P, saveProps } from './tools.js?v=2.11.0';
+import { icon } from './icons.js?v=2.11.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.11.0';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.11.0';
+import { openSave, commitInline, descFollow } from './panels.js?v=2.11.0';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
