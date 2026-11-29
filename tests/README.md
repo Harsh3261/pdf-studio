@@ -21,5 +21,15 @@ Run these before every push. Both need Node, Playwright and Chrome.
 - `summary.mjs` – Photo Report title-page summary: box under the title on the start screen; typed text prints under the
   title on page 1 (title → summary → rule → date); editable on the page (rule/date follow); blank prints nothing and
   takes no space in the PDF. Desktop + phone touch, qpdf-checked.
+- `zoom.mjs` (+ `regcheck.py`) – zoom integrity. Text, circle, arrow, marker, stamp and signature on a photo page and an
+  ordinary page; buttons 100→~200→~50→100%, two quick + taps, pinch out/in (real two-finger touch on the phone,
+  ctrl+wheel on desktop), double-tap. After every step the screenshot is checked pixel by pixel: each item's paint sits
+  where the page geometry puts it (and at the same place inside its box as at 100%), the photo's edges and its own grid
+  lines are where they belong, the point under the fingers/centre stayed put, and the markup layer is a fresh element.
+  Zoom while typing: the open editor stays on its text. `FAULT=text|photo` nudges a layer after each zoom: the check
+  must fail (negative control).
+  Chrome: `node tests/zoom.mjs http://localhost:8080/`.  WebKit (WebKitGTK, Safari's engine family):
+  `apt install webkit2gtk-driver xvfb`, `xvfb-run -a WebKitWebDriver --port=4444 &`, `ENGINE=webkit node tests/zoom.mjs`
+  (driver client: `wd-webkit.mjs`).
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

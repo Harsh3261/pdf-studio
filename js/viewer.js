@@ -1,7 +1,7 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.5.1';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.5.1';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.5.1';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.6.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.6.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.6.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -30,6 +30,12 @@ class PageView {
     const meta = await pageMeta(this.entry);
     this.meta = meta;
     this.vp = viewport(this.entry, meta, V.zoom, V.tool === 'crop');
+    // A brand-new markup layer for every layout (zoom, pinch, double-tap, resize): Safari can keep painting SVG text at
+    // its old place/scale when only the attributes change. Never while a finger is dragging on this page.
+    if (V.dragging !== this.key) {
+      const svg = svgEl('svg', { class: 'ovl' }); ensureDefs(svg); const g = svgEl('g', {}, svg);
+      this.svg.replaceWith(svg); this.svg = svg; this.g = g;
+    }
     this.el.style.width = this.vp.width + 'px';
     this.el.style.height = this.vp.height + 'px';
     this.svg.setAttribute('width', this.vp.width); this.svg.setAttribute('height', this.vp.height);
@@ -276,18 +282,37 @@ function anchorAt(ax, ay) {
 }
 function restoreAnchor(an, ax, ay) {
   if (!an?.pv?.vp || !V.views.has(an.pv.key)) return;
+  // put the page point that was under the fingers/centre back under them: measured on screen, so page centring and
+  // container padding can't skew it
   const [vx, vy] = an.pv.vp.convertToViewportPoint(an.u[0], an.u[1]);
-  V.scroller.scrollLeft = an.pv.el.offsetLeft + vx - ax;
-  V.scroller.scrollTop = an.pv.el.offsetTop + vy - ay;
+  const sr = V.scroller.getBoundingClientRect(), pr = an.pv.el.getBoundingClientRect();
+  V.scroller.scrollLeft += (pr.left + vx) - (sr.left + ax);
+  V.scroller.scrollTop += (pr.top + vy) - (sr.top + ay);
 }
-export async function setZoom(z, fit = null, anchor) {
+// Zooms run one at a time: a fast burst (trackpad pinch, ctrl+wheel, quick taps on +) used to start overlapping
+// layouts whose anchor corrections fought each other, so the point under the fingers drifted.
+// z may be a function of the zoom reached so far (z => z * 1.25), so queued steps compound correctly.
+let zoomChain = Promise.resolve();
+export function setZoom(z, fit = null, anchor) {
+  const run = zoomChain.then(() => zoomNow(z, fit, anchor));
+  zoomChain = run.catch(() => { });
+  return run;
+}
+let lastAn = null;
+async function zoomNow(z, fit, anchor) {
   const sc = V.scroller;
   const ax = anchor ? anchor.x : sc.clientWidth / 2, ay = anchor ? anchor.y : sc.clientHeight / 2;
-  const an = anchorAt(ax, ay);
+  let an = anchorAt(ax, ay);
+  // steps of one gesture (wheel/trackpad pinch, repeated +): keep the exact page point from the first step instead of
+  // re-reading it from a scroll position the browser has rounded — otherwise the rounding adds up step after step
+  const l = lastAn;
+  if (l && performance.now() - l.t < 700 && Math.abs(l.ax - ax) < 2 && Math.abs(l.ay - ay) < 2 && an && l.an.pv === an.pv
+    && Math.abs(sc.scrollLeft - l.sl) < 1.5 && Math.abs(sc.scrollTop - l.st) < 1.5) an = l.an;
   V.fit = fit;
-  if (!fit) V.zoom = clamp(z, 0.1, 8);
+  if (!fit) V.zoom = clamp(typeof z === 'function' ? z(V.zoom) : z, 0.1, 8);
   await layoutAll();
   restoreAnchor(an, ax, ay);
+  lastAn = an ? { an, ax, ay, sl: sc.scrollLeft, st: sc.scrollTop, t: performance.now() } : null;
   V.hooks.zoomed?.();
 }
 export function scrollToPage(i, userRect) {
@@ -307,6 +332,7 @@ function updateCurrent() {
 
 // ---------- pinch & ctrl-wheel zoom ----------
 // Touch events (not pointer events): Safari cancels pointer streams once it starts scrolling, which kills a pinch.
+let wheelZoom = null;
 function initPinch(sc) {
   let st = null;
   const mid = (t, r) => [(t[0].clientX + t[1].clientX) / 2 - r.left, (t[0].clientY + t[1].clientY) / 2 - r.top];
@@ -331,6 +357,7 @@ function initPinch(sc) {
     if (!st || e.touches.length >= 2) return;
     const s0 = st; st = null;
     V.pagesEl.style.transform = ''; V.pagesEl.style.transformOrigin = '';
+    await zoomChain; // let any queued zoom finish first, then apply this pinch from where it started
     if (Math.abs(s0.scale - 1) > 0.02) { V.fit = null; V.zoom = clamp(s0.z * s0.scale, 0.1, 8); await layoutAll(); V.hooks.zoomed?.(); }
     restoreAnchor(s0.an, s0.cx, s0.cy);
     setTimeout(() => { V.pinching = false; }, 80);
@@ -340,7 +367,11 @@ function initPinch(sc) {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const r = sc.getBoundingClientRect();
-    setZoom(V.zoom * Math.exp(-e.deltaY * 0.0025), null, { x: e.clientX - r.left, y: e.clientY - r.top });
+    // fold a burst of wheel events into the zoom already waiting, so they apply as one step at the latest pointer
+    const f = Math.exp(-e.deltaY * 0.0025), at = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (wheelZoom) { wheelZoom.f *= f; Object.assign(wheelZoom.at, at); return; } // the queued step reads the latest pointer
+    wheelZoom = { f, at };
+    setZoom((z) => { const w = wheelZoom; wheelZoom = null; return z * w.f; }, null, at);
   }, { passive: false });
   // stop iOS Safari from zooming the whole app (we zoom the pages ourselves)
   for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
