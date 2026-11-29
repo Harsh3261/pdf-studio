@@ -58,7 +58,7 @@ async function run(mobile, title, out) {
   // 4) description directly under the photo
   const dpt = await p.evaluate(() => { const { S, V } = window.__pdfstudio; const e = S.pages[1], d = e.objs.find(o => o.description), pv = V.views.get(e.key); const [vx, vy] = pv.vp.convertToViewportPoint((d.rect[0] + d.rect[2]) / 2, d.rect[3] - 5); V.scroller.scrollTop = pv.el.offsetTop + vy - V.scroller.clientHeight / 2; const r = pv.el.getBoundingClientRect(); return [r.left + vx, r.top + vy]; });
   await tap(...dpt);
-  ok(await p.evaluate(() => document.activeElement?.classList.contains('inl-ed')), `${tag} one tap under the photo starts the description`);
+  ok(await p.evaluate(() => document.activeElement?.classList.contains('desc-ed')) && await p.isVisible('#sheet[data-kind="desc"]'), `${tag} one tap under the photo opens the description editor`);
   await p.keyboard.type('Description written under the photo. It is long enough that it has to wrap onto a second line across the page width.');
   await p.keyboard.press('Escape'); await p.waitForTimeout(250);
   const geo = await p.evaluate(() => { const e = window.__pdfstudio.S.pages[1]; const im = e.objs.find(o => o.type === 'image'), d = e.objs.find(o => o.description); return { gap: im.rect[1] - d.rect[3], lines: window.__pdfstudio.state.layoutLines(d).length }; });

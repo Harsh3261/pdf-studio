@@ -1,13 +1,13 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.6.0';
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.6.0';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.6.0';
-import { reflowPage } from './objects.js?v=2.6.0';
-import { P, saveProps } from './tools.js?v=2.6.0';
-import { icon } from './icons.js?v=2.6.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.6.0';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.6.0';
-import { openSave, commitInline } from './panels.js?v=2.6.0';
+import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.7.0';
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.7.0';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.7.0';
+import { reflowPage } from './objects.js?v=2.7.0';
+import { P, saveProps } from './tools.js?v=2.7.0';
+import { icon } from './icons.js?v=2.7.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.7.0';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.7.0';
+import { openSave, commitInline } from './panels.js?v=2.7.0';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
@@ -31,7 +31,7 @@ function titlePage(title, summary) {
   const [pw, ph] = PAGE, w = pw - 2 * M;
   const t = textObj(M, ph - 54, { size: 18, bold: true, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Report title', text: title || '' });
   // optional report summary under the title; blank prints nothing and takes no space in the PDF
-  const sum = { ...textObj(M, 0, { size: 11, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Tap to add a summary (optional)', description: true, summary: true, text: summary || '' }), below: t.id, gap: 8 };
+  const sum = { ...textObj(M, 0, { size: 12, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Tap to add a summary (optional)', description: true, summary: true, text: summary || '' }), below: t.id, gap: 8 };
   const rule = { id: uid(), type: 'panel', rect: [M, 0, pw - M, 0.75], fill: '#9aa0ad', below: sum.id, gap: 10 };
   const author = (() => { try { return JSON.parse(localStorage.getItem('pdfstudio.saveopts') || '{}').author || ''; } catch { return ''; } })();
   const date = { ...textObj(M, 0, { size: 7.5, italic: true, align: 'center', wrapW: w, color: '#333333', text: `Created ${stampNow()}` + (author ? ` by ${author}` : '') }), below: rule.id, gap: 5 };
@@ -44,7 +44,7 @@ function photoPage(a) {
   const k = Math.min(w / a.w, maxH / a.h);
   const iw = a.w * k, ih = a.h * k, x = (pw - iw) / 2, top = ph - M;
   const img = { id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, top - ih, x + iw, top], base: true }; // the page photo: part of the page, never grabbed
-  const desc = textObj(M, top - ih - 12, { size: 11, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Tap to write the description', description: true });
+  const desc = textObj(M, top - ih - 12, { size: 12, align: 'center', wrapW: w, keepEmpty: true, placeholder: 'Tap to write the description', description: true });
   return { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, report: 'photo', objs: [img, desc] };
 }
 async function readPhotos(files) {
@@ -119,7 +119,52 @@ export function buildReportBar() {
     bar.append(b);
   }
 }
+// ---------- page navigation: ‹  Page X of N  ›, and a page list to jump anywhere in one tap ----------
+const kindOf = (i) => { const e = S.pages[i]; if (!e) return ''; if (e.report === 'title') return 'Title'; if (e.report === 'photo') return 'Photo ' + S.pages.slice(0, i + 1).filter(x => x.report === 'photo').length; return ''; };
+export function buildReportNav() {
+  const nav = $('#reportnav'); nav.innerHTML = '';
+  const go = (d) => { commitInline(); const i = Math.max(0, Math.min(S.pages.length - 1, V.current + d)); scrollToPage(i); updateReportNav(); };
+  nav.append(
+    el('button', { type: 'button', class: 'rn', 'data-act': 'prev', 'aria-label': 'Previous page', html: icon('left'), onclick: () => go(-1) }),
+    el('button', { type: 'button', class: 'rn-lab', 'data-act': 'pages', 'aria-label': 'All pages', onclick: () => openPageList() }),
+    el('button', { type: 'button', class: 'rn', 'data-act': 'next', 'aria-label': 'Next page', html: icon('right'), onclick: () => go(1) }));
+  updateReportNav();
+}
+export function updateReportNav() {
+  const nav = $('#reportnav'); if (!nav || !S.report) return;
+  const n = S.pages.length, i = Math.min(V.current, n - 1), lab = nav.querySelector('.rn-lab'); if (!lab) return;
+  const k = kindOf(i);
+  lab.innerHTML = ''; lab.append(document.createTextNode(`Page ${i + 1} of ${n}`));
+  if (k) lab.append(el('span', { class: 'sub', text: '· ' + k }));
+  lab.insertAdjacentHTML('beforeend', icon('grid'));
+  nav.querySelector('[data-act="prev"]').disabled = i <= 0;
+  nav.querySelector('[data-act="next"]').disabled = i >= n - 1;
+}
+export function openPageList() {
+  commitInline();
+  openSheet('Pages', (b) => {
+    const grid = el('div', { class: 'rpages' });
+    S.pages.forEach((e, i) => {
+      const th = el('div', { class: 'th', 'aria-hidden': 'true' });
+      const img = e.objs.find(o => o.type === 'image' && o.base), desc = e.objs.find(o => o.description);
+      if (e.report === 'title') {
+        th.append(el('div', { class: 'tt', text: e.objs[0]?.text || 'Report title' }));
+        if (desc?.text) th.append(el('div', { class: 'dd', text: desc.text }));
+      } else {
+        const a = img && S.assets.get(img.asset); if (a) th.append(el('img', { src: a.url, alt: '' }));
+        if (desc?.text) th.append(el('div', { class: 'dd', text: desc.text }));
+      }
+      const sub = e.report === 'title' ? (desc?.text ? 'With summary' : 'Title page') : (desc?.text ? desc.text : 'No description yet');
+      const card = el('button', { type: 'button', class: 'rpage', 'data-page': String(i), 'aria-label': `Page ${i + 1}${kindOf(i) ? ', ' + kindOf(i) : ''}`, onclick: () => { closeSheet(); scrollToPage(i); updateReportNav(); } },
+        th, el('span', { class: 'pl', text: `${i + 1} · ${kindOf(i) || 'Page'}` }), el('span', { class: 'ps', text: sub }));
+      if (i === V.current) card.setAttribute('aria-current', 'page');
+      grid.append(card);
+    });
+    b.append(el('p', { class: 'hint', text: `${S.pages.length} pages – tap one to go there.` }), grid);
+    setTimeout(() => grid.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }), 0);
+  }, { kind: 'rpages' });
+}
 export function markReportBar() { for (const b of document.querySelectorAll('#reportbar .rb[aria-pressed]')) b.setAttribute('aria-pressed', String(b.dataset.t === V.tool)); }
-export function enterReportMode() { document.body.classList.add('report-mode'); setTool('select'); markReportBar(); }
+export function enterReportMode() { document.body.classList.add('report-mode'); setTool('select'); markReportBar(); buildReportNav(); }
 export function leaveReportMode() { document.body.classList.remove('report-mode'); }
 export { viewFor, baseName };

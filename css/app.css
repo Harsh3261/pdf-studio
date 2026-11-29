@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.6.0');
+@import url('fonts.css?v=2.7.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -274,7 +274,28 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; p
 #reportbar { grid-area: rbar; display: none; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + var(--safe-b)); gap: 4px; }
 body.report-mode #reportbar { display: flex; }
 body.report-mode #tabs, body.report-mode #toolstrip, body.report-mode #tray { display: none !important; }
-body.report-mode #app { grid-template-rows: var(--top-h) 1fr auto auto !important; grid-template-areas: "top" "main" "prop" "rbar" !important; }
+body.report-mode #app { grid-template-rows: var(--top-h) auto 1fr auto auto !important; grid-template-areas: "top" "rnav" "main" "prop" "rbar" !important; }
+/* report page navigation: ‹  Page X of N  › — always visible; the label opens the page list */
+#reportnav { grid-area: rnav; display: none; align-items: center; justify-content: center; gap: 6px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+body.report-mode #reportnav { display: flex; }
+body.kb #reportnav { display: none !important; }
+#reportnav .rn { width: 44px; height: 38px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg); display: grid; place-items: center; }
+#reportnav .rn:disabled { opacity: .35; }
+#reportnav .rn svg { width: 20px; height: 20px; }
+#reportnav .rn-lab { min-width: 150px; height: 38px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg); font-weight: 700; font-size: 15px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+#reportnav .rn-lab .sub { font-weight: 500; color: var(--muted); font-size: 13px; }
+#reportnav .rn-lab svg { width: 14px; height: 14px; opacity: .7; }
+body.report-mode #pageInd, body.report-mode #zoomPill .zsep { display: none; }
+/* page list: one tap to any page */
+.rpages { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin: 6px 0 4px; }
+.rpage { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 12px; border: 1px solid var(--line2); background: var(--bg); text-align: left; }
+.rpage[aria-current="page"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.rpage .th { aspect-ratio: 612 / 792; background: #fff; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6% 6% 0; gap: 4%; }
+.rpage .th img { max-width: 100%; max-height: 64%; object-fit: contain; }
+.rpage .th .tt { color: #111; font-weight: 700; font-size: 10px; text-align: center; margin-top: 10%; overflow-wrap: anywhere; }
+.rpage .th .dd { color: #333; font-size: 7px; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.rpage .pl { font-size: 13px; font-weight: 700; }
+.rpage .ps { font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rb { flex: 1 1 0; min-width: 0; height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--text); font-size: 11.5px; font-weight: 600; }
 .rb svg { width: 24px; height: 24px; }
 .rb[aria-pressed="true"] { background: rgba(139,123,255,.18); border-color: rgba(139,123,255,.7); }
@@ -282,9 +303,17 @@ body.report-mode #app { grid-template-rows: var(--top-h) 1fr auto auto !importan
 @media (min-width: 900px) { #reportbar { justify-content: center; } .rb { flex: 0 0 110px; } }
 body.kb #reportbar { display: none !important; }
 
-.inl-ed.rich { white-space: pre-wrap; overflow-wrap: break-word; outline: 1.5px dashed var(--accent); outline-offset: 2px; background: rgba(139,123,255,.06); min-width: 60px; cursor: text; -webkit-user-select: text; user-select: text; }
-.inl-ed.rich:empty::before { content: attr(data-ph); color: #8a8fa3; font-style: italic; }
-.inl-ed.rich b, .inl-ed.rich strong { font-weight: 700; }
+/* description editor: its own roomy sheet, a white "paper" typing area, keyboard fully visible below it */
+#sheet[data-kind="desc"] { height: calc(100% - var(--kb) - 8px); max-height: calc(100% - var(--kb) - 8px); }
+#sheet[data-kind="desc"] .sheet-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.desc-tools { flex: none; margin: 2px 0 8px; }
+.desc-ed { flex: 1; min-height: 110px; overflow-y: auto; background: #fff; color: #111; border: 2px solid var(--line2); border-radius: 12px; padding: 12px 14px; font-size: 17px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: break-word; outline: none; cursor: text; -webkit-user-select: text; user-select: text; }
+.desc-ed:focus { border-color: var(--accent); }
+.desc-ed:empty::before { content: attr(data-ph); color: #8a8fa3; font-style: italic; }
+.desc-ed b, .desc-ed strong { font-weight: 700; }
+.desc-fit { flex: none; margin: 8px 2px 0; } .desc-fit.warn { color: #ffb4a8; font-weight: 600; }
+#sheet[data-kind="desc"] .save-actions { flex: none; margin-top: 10px; }
+body.desc-open #propbar { display: none !important; }
 .tg.big { min-width: 44px; height: 40px; font-size: 17px; }
 .tg:disabled { opacity: .35; }
 #propbar .grp .tg { min-width: 38px; height: 38px; }
@@ -294,3 +323,8 @@ body.kb #reportbar { display: none !important; }
 /* The item bar never changes height with its contents (on desktop it sits above the page: a change would shift the page under the pointer). */
 #propbar { height: 56px; min-height: 56px; box-sizing: border-box; overflow-y: hidden; }
 #propbar .tg, #propbar .btn.small, #propbar .sel, #propbar .num, #propbar .tg.big, #propbar .tg.nud { max-height: 40px; }
+.desc-tools .grp { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.desc-tools .info { font-size: 12px; color: var(--muted); flex-basis: 100%; }
+.desc-tools .info.warn { color: var(--warn); }
+.desc-tools .tg { min-width: 40px; height: 40px; }
+.desc-tools .sel { height: 40px; }
