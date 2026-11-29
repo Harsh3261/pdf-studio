@@ -1,13 +1,16 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.20.0';
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.20.0';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.20.0';
-import { reflowPage } from './objects.js?v=2.20.0';
-import { P, saveProps } from './tools.js?v=2.20.0';
-import { icon } from './icons.js?v=2.20.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.20.0';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.20.0';
-import { openSave, commitInline, descFollow } from './panels.js?v=2.20.0';
+import { $, el, uid, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.21.0';
+import * as Live from './livescan.js?v=2.21.0';
+// Camera: the live camera, with a check after each photo (Retake / Keep & take another / Done)
+const camera = () => { if (Live.liveSupported()) Live.openLive({ photo: true }); else $('#fileReport').click(); };
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.21.0';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.21.0';
+import { reflowPage } from './objects.js?v=2.21.0';
+import { P, saveProps } from './tools.js?v=2.21.0';
+import { icon } from './icons.js?v=2.21.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.21.0';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.21.0';
+import { openSave, commitInline, descFollow } from './panels.js?v=2.21.0';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
@@ -73,7 +76,8 @@ export function openReportStart() {
     sm.value = pendingSummary;
     sm.addEventListener('input', () => { pendingSummary = sm.value; });
     b.append(el('div', { class: 'col' }, el('label', { text: 'Summary — optional' }), sm, el('p', { class: 'hint', text: 'Prints under the title on page 1. Leave it blank and nothing prints.' })));
-    b.append(el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'first-photo', html: icon('image') + '<span>Add first photo</span>', onclick: () => { pendingTitle = t.value; pendingSummary = sm.value; $('#fileReport').click(); } })));
+    b.append(el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'first-photo', html: icon('image') + '<span>Add first photo</span>', onclick: () => { pendingTitle = t.value; pendingSummary = sm.value; $('#fileReport').click(); } }),
+      el('button', { type: 'button', class: 'btn big wide', 'data-act': 'first-camera', html: icon('scan') + '<span>Take photos with the camera</span>', onclick: () => { pendingTitle = t.value; pendingSummary = sm.value; closeSheet(true); camera(); } })));
     b.append(el('p', { class: 'hint', text: 'On a phone you can take the photo now or pick it from your library.' }));
     setTimeout(() => t.focus({ preventScroll: true }), 0);
   }, { kind: 'report-start' });
@@ -105,7 +109,7 @@ function appendPhotos(assets) {
 }
 
 // ---------- the section's single bottom bar ----------
-const BAR = [['@photo', 'Add photo', 'image'], ['ellipse', 'Circle', 'ellipse'], ['rect', 'Box', 'rect'], ['arrow', 'Arrow', 'arrow'], ['marker', 'Point', 'marker'], ['text', 'Text', 'text'], ['@pdf', 'Make PDF', 'save']];
+const BAR = [['@camera', 'Camera', 'scan'], ['@photo', 'Add photo', 'image'], ['ellipse', 'Circle', 'ellipse'], ['rect', 'Box', 'rect'], ['arrow', 'Arrow', 'arrow'], ['marker', 'Point', 'marker'], ['text', 'Text', 'text'], ['@pdf', 'Make PDF', 'save']];
 export function buildReportBar() {
   const bar = $('#reportbar'); bar.innerHTML = '';
   for (const [t, label, ic] of BAR) {
@@ -113,6 +117,7 @@ export function buildReportBar() {
     if (!t.startsWith('@')) b.setAttribute('aria-pressed', 'false');
     b.onclick = () => {
       if (t === '@photo') { commitInline(); $('#fileReport').click(); return; }
+      if (t === '@camera') { commitInline(); camera(); return; }
       if (t === '@pdf') { commitInline(); openSave(); return; }
       setTool(V.tool === t ? 'select' : t);
     };

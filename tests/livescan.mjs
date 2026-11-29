@@ -39,6 +39,7 @@ async function session(mobile) {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, acceptDownloads: true, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}) });
   await ctx.addInitScript(FAKE);
+  await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('rv')) { localStorage.setItem('pdfstudio.camReview', '0'); sessionStorage.setItem('rv', '1'); } } catch { } });
   await ctx.route('**/__live/*', (r) => r.fulfill({ path: `${DIR}/${r.request().url().split('/').pop()}`, contentType: 'image/jpeg' }));
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile');

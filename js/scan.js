@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.20.0';
-import { S, emit, checkpoint } from './state.js?v=2.20.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.20.0';
-import { icon } from './icons.js?v=2.20.0';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.20.0';
-import { scrollToPage } from './viewer.js?v=2.20.0';
-import * as Live from './livescan.js?v=2.20.0';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.21.0';
+import { S, emit, checkpoint } from './state.js?v=2.21.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.21.0';
+import { icon } from './icons.js?v=2.21.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.21.0';
+import { scrollToPage } from './viewer.js?v=2.21.0';
+import * as Live from './livescan.js?v=2.21.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -290,7 +290,7 @@ function lookStage() {
 }
 // Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
-  const res = enhance(flatImg, mode, contrast, sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
+  const res = (arguments[4] && arguments[4].enhanced) || enhance(flatImg, mode, contrast, sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
   const mime = 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, mode === 'bw' ? 0.8 : 0.85));
   const cw = c.width, ch = c.height; freeCanvas(c);
   if (!blob) throw new Error('this device ran out of memory for the picture');

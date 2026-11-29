@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.20.0');
+@import url('fonts.css?v=2.21.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -554,3 +554,19 @@ body.sheet-open #scrub, body.sheet-open #scrubTip { display: none; }
 #banner { transition: padding .25s, opacity .25s; }
 #banner.mini { padding: 4px; gap: 0; opacity: .9; }
 #banner.mini #bannerText { display: none; }
+
+/* camera: check each page / photo (2.21) */
+.cam-review { position: absolute; inset: 0; z-index: 5; background: #0c0d10; display: flex; flex-direction: column; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px calc(env(safe-area-inset-bottom, 0px) + 14px); }
+.cam-review-top { color: #fff; font: 600 15px var(--ui); text-align: center; }
+.cam-review-pic { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; }
+.cam-review-pic canvas, .cam-review-pic img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; box-shadow: 0 8px 30px rgba(0, 0, 0, .6); background: #fff; }
+.cam-review .cam-modes { justify-content: center; }
+.cam-review-acts { justify-content: center; gap: 10px; }
+.cam-chip.big { min-height: 48px; padding: 0 16px; font-size: 15px; }
+.cam-keep { display: inline-flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px; border: 0; border-radius: 26px; background: #7c6cff; color: #fff; font: 700 16px var(--ui); }
+.cam-keep svg { width: 22px; height: 22px; }
+.cam[data-mode="review"] .cam-hint, .cam[data-mode="review"] .cam-bottom, .cam[data-mode="review"] .cam-top { visibility: hidden; }
+.cam.photo .cam-ovl { display: none; }
+@media (max-width: 430px) { #reportbar { gap: 2px; padding-left: 4px; padding-right: 4px; } .rb { font-size: 10.5px; padding: 0 1px; } .rb svg { width: 22px; height: 22px; } }
+.cam-top { flex-wrap: wrap; row-gap: 6px; }
+@media (max-width: 480px) { .cam-top .cam-chip { min-height: 36px; padding: 4px 10px; font-size: 13px; } .cam-title { flex: 1 1 auto; } }
