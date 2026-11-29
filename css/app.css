@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.19.0');
+@import url('fonts.css?v=2.20.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -531,3 +531,26 @@ body.desc-open #propbar { display: none !important; }
 .props { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 13px; }
 .props dt { color: var(--muted); } .props dd { margin: 0; overflow-wrap: anywhere; }
 .pm-f + .pm-f { margin-top: 6px; }
+
+/* Out of the way (2.20): handle dots, fading zoom pill, folding options, page scrubber */
+.ovl .handle { fill: transparent; stroke: none; }
+.ovl .handle-dot { fill: #fff; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+#zoomPill { transition: opacity .35s ease; }
+#zoomPill.idle { opacity: .38; }
+#zoomPill.idle:hover, #zoomPill.idle:focus-within { opacity: 1; }
+#zoomPill.away { opacity: 0 !important; pointer-events: none; }
+body.props-min #propbar { display: none !important; }
+#propChip { display: none; position: absolute; left: 10px; bottom: 10px; z-index: 5; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 8px; border-radius: 18px; border: 1px solid var(--line); background: var(--float); color: var(--text); font: 600 13px var(--ui); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); opacity: .85; }
+#propChip svg { width: 18px; height: 18px; }
+body.props-min.has-props #propChip { display: flex; }
+#propbar .prop-fold { flex: none; margin-right: -2px; }
+#scrub { position: absolute; right: 0; top: 8px; width: 34px; height: 44px; z-index: 6; display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .3s; touch-action: none; cursor: grab; }
+#scrub.on { opacity: 1; pointer-events: auto; }
+#scrub .scrub-bar { width: 7px; height: 40px; border-radius: 4px; background: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+#scrub.drag .scrub-bar { width: 9px; }
+#scrubTip { position: absolute; right: 40px; z-index: 6; padding: 5px 10px; border-radius: 10px; background: var(--toast-bg); color: var(--toast-fg); font: 600 13px var(--ui); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#scrubTip.on { opacity: 1; }
+body.sheet-open #scrub, body.sheet-open #scrubTip { display: none; }
+#banner { transition: padding .25s, opacity .25s; }
+#banner.mini { padding: 4px; gap: 0; opacity: .9; }
+#banner.mini #bannerText { display: none; }
