@@ -1,31 +1,33 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.9.2';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.9.2';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.9.2';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.9.2';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.2';
-import { icon } from './icons.js?v=2.9.2';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.9.2';
-import * as Panels from './panels.js?v=2.9.2';
-import * as Report from './report.js?v=2.9.2';
-import * as ViewerMod from './viewer.js?v=2.9.2';
-import * as StateMod from './state.js?v=2.9.2';
-import * as SaveMod from './save.js?v=2.9.2';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.10.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.10.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.10.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.10.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.10.0';
+import { icon } from './icons.js?v=2.10.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.10.0';
+import * as Panels from './panels.js?v=2.10.0';
+import * as Report from './report.js?v=2.10.0';
+import * as Scan from './scan.js?v=2.10.0';
+import * as ViewerMod from './viewer.js?v=2.10.0';
+import * as StateMod from './state.js?v=2.10.0';
+import * as SaveMod from './save.js?v=2.10.0';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
   { id: 'comment', label: 'Comment', icon: 'comment', def: 'select', tools: [['select', 'Select', 'select'], ['highlight', 'Highlight', 'highlight'], ['underline', 'Underline', 'underline'], ['strike', 'Strike', 'strike'], ['note', 'Note', 'note'], ['ink', 'Draw', 'ink'], ['rect', 'Rectangle', 'rect'], ['ellipse', 'Circle', 'ellipse'], ['line', 'Line', 'line'], ['arrow', 'Arrow', 'arrow'], ['marker', 'Number', 'marker'], ['stamp', 'Stamp', 'stamp'], ['-'], ['@comments', 'All comments', 'list']] },
   { id: 'edit', label: 'Edit', icon: 'edit', def: 'select', tools: [['select', 'Select', 'select'], ['edittext', 'Edit text', 'edittext'], ['text', 'Add text', 'text'], ['image', 'Image', 'image'], ['whiteout', 'Whiteout', 'whiteout'], ['redact', 'Redact', 'redact'], ['crop', 'Crop', 'crop']] },
   { id: 'sign', label: 'Fill & Sign', icon: 'sign', def: 'fill', tools: [['fill', 'Fill form', 'fill'], ['sign', 'Signature', 'sign'], ['initials', 'Initials', 'initials'], ['text', 'Text', 'text'], ['date', 'Date', 'date'], ['check', 'Check', 'check'], ['cross', 'Cross', 'cross'], ['dot', 'Dot', 'dot'], ['-'], ['ftext', 'Text field', 'ftext'], ['fmulti', 'Text box field', 'fmulti'], ['fcheck', 'Checkbox field', 'fcheck'], ['fdrop', 'Dropdown field', 'fdrop'], ['fsig', 'Signature field', 'fsig']] },
-  { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
+  { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.9.2';
+export const APP_VERSION = '2.10.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
   ['edit', 'Edit PDF', 'Change existing text, add text and images', 'edit'],
   ['sign', 'Fill & Sign', 'Fill forms, sign, add dates and ticks', 'sign'],
+  ['scan', 'Scan document', 'Camera scan: edges found, page straightened and cleaned', 'scan'],
   ['photos', 'Photos to PDF', 'Turn photos or scans into one PDF', 'image'],
   ['report', 'Photo Report', 'Mark up photos, describe them, get one PDF', 'guide'],
   ['merge', 'Merge PDFs', 'Combine several PDFs into one', 'insert'],
@@ -80,6 +82,7 @@ function init() {
     if (id === 'blank') return newBlank();
     if (id === 'photos') { Panels.openPhotos(); $('#fileImages').click(); return; }
     if (id === 'report') { Report.openReportStart(); return; }
+    if (id === 'scan') { Scan.startScan(); return; }
     pendingIntent = id; openPicker();
   } }));
   $('#bannerDone').onclick = () => setTool(TABS.find(t => t.id === curTab).def);
@@ -93,6 +96,7 @@ function init() {
   $('#fileInsert').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) insertFiles(f, Panels.insertIndex()); };
   $('#fileImages').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Panels.photosAdd(f); };
   $('#fileReport').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Report.photosChosen(f); };
+  $('#fileScan').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Scan.scanFiles(f); };
   $('#btnHome').onclick = () => goHome();
   Report.buildReportBar();
   $('#fileImage').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); else setTool('select'); };
@@ -156,7 +160,7 @@ function init() {
   document.fonts?.addEventListener('loadingdone', () => {
     for (const p of S.pages) { let ch = false; for (const o of p.objs) if (o.type === 'text' || o.type === 'textedit') { fitText(o); ch = true; } if (ch) { reflowPage(p); redraw(p.key); } }
   });
-  window.__pdfstudio = { S, V, setTool, setTab, openFiles, Panels, viewer: ViewerMod, state: StateMod, save: SaveMod, version: APP_VERSION };
+  window.__pdfstudio = { S, V, setTool, setTab, openFiles, Panels, Scan, viewer: ViewerMod, state: StateMod, save: SaveMod, version: APP_VERSION };
   showEmpty(true);
 }
 let editingField = null;
@@ -345,7 +349,7 @@ export function renderProps() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.9.2').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.10.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -579,7 +583,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.9.2').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.10.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

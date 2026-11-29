@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.9.2');
+@import url('fonts.css?v=2.10.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -334,3 +334,17 @@ body.desc-open #propbar { display: none !important; }
 .more.protect summary svg { width: 16px; height: 16px; }
 .sublbl { display: block; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 2px; }
 .save-status .row { margin: 8px 0 0; }
+/* scan */
+#sheet[data-kind="scan"] { height: calc(100% - var(--kb) - 8px); max-height: calc(100% - var(--kb) - 8px); }
+#sheet[data-kind="scan"] .sheet-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#sheet[data-kind="scan"] .sheet-body > * { flex-shrink: 0; } /* never squeeze the buttons under the photo: scroll instead */
+.scan-box { position: relative; align-self: center; flex: none; display: flex; align-items: center; justify-content: center; margin: 4px 0 8px; max-width: 100%; }
+.scan-box > div, .scan-box { max-width: 100%; }
+.scan-img, .scan-prev { display: block; max-width: 100%; max-height: min(46vh, calc(100vh - 420px)); width: auto; height: auto; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.4); background: #fff; }
+.scan-frame { position: relative; max-width: 100%; }
+.scan-frame .scan-ovl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; overflow: visible; }
+.scan-poly { fill: rgba(124,108,255,.14); stroke: #8b7bff; vector-effect: non-scaling-stroke; stroke-width: 2.5px; }
+.scan-h { fill: rgba(255,255,255,.92); stroke: #7c6cff; stroke-width: 3px; vector-effect: non-scaling-stroke; cursor: grab; }
+.scan-modes { flex-wrap: wrap; margin: 4px 0; }
+.scan-modes button { flex: 1 1 auto; }
+.scan-sl { display: flex; align-items: center; gap: 10px; font-size: 14px; } .scan-sl span { width: 70px; color: var(--muted); } .scan-sl input { flex: 1; }

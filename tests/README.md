@@ -61,5 +61,9 @@ Run these before every push. Both need Node, Playwright and Chrome.
 - `exportfmt.mjs` – Satureday's realistic Photo Report sequence: description typed with live B / I toggles, then a
   circle on the photo and a second photo, then Make PDF (editor closed with Done, and editor left open); every run of
   the description is read from the PDF's text operators with its font (plain / Bold / Oblique).
+- `scan.mjs` – scan mode with synthetic phone photos of known geometry (a Letter sheet seen by a pinhole camera, tilted,
+  with a shadow): corners found (vs. the true ones), a corner drag, Detect again, the true page shape recovered (Letter),
+  white page with the shadow gone, level text lines, B&W truly black/white, a second page, the saved PDF; a photo with no
+  page asks for the corners by hand; harder photos (light table, page filling the frame, rotated 30°, busy background).
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.
