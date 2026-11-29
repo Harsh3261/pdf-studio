@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.13.1');
+@import url('fonts.css?v=2.14.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -417,3 +417,5 @@ body.desc-open #propbar { display: none !important; }
 .recent-meta { font-size: 12px; color: var(--muted); }
 .recent-x { width: 44px; height: 44px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; flex: none; cursor: pointer; } .recent-x svg { width: 18px; height: 18px; }
 .recent-off { font-size: 13px; color: var(--dim); margin: 0 0 10px; }
+.ocr-bar { height: 8px; border-radius: 4px; background: var(--raised2); overflow: hidden; margin: 6px 0 12px; }
+.ocr-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }

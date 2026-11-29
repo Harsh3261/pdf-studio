@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.13.1';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.13.1';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.13.1';
-import * as SH from './shapes.js?v=2.13.1';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.14.0';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.14.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.14.0';
+import * as SH from './shapes.js?v=2.14.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -461,6 +461,7 @@ export async function buildPdf(opts = {}) {
     // crop: the page's boxes all become the crop (MediaBox too), so every viewer and printer shows exactly the crop —
     // some apps ignore a CropBox alone. Content outside stays in the file, hidden (Redact removes content).
     if (e.crop) { const c = e.crop, a = [c[0], c[1], c[2] - c[0], c[3] - c[1]]; page.setMediaBox(...a); page.setCropBox(...a); page.setTrimBox(...a); page.setBleedBox(...a); page.setArtBox(...a); }
+    if (e.ocr?.words?.length) { wrapExisting(base, page); await drawOcrText(base, page, e.ocr, fonts); }
     const objs = printObjs(e);
     if (!objs.length) continue;
     const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
@@ -490,6 +491,24 @@ export async function buildPdf(opts = {}) {
   return { bytes, warnings };
 }
 
+// Searchable scans: the words OCR found, written as INVISIBLE text (rendering mode 3) exactly over the picture – each
+// word on its own baseline, squeezed to its measured width – so any PDF app can search, select and copy them while the
+// page looks the same. Standard Helvetica (WinAnsi): characters it cannot write become '?'.
+async function drawOcrText(doc, page, ocr, fonts) {
+  fonts.ocr ??= await doc.embedFont(StandardFonts.Helvetica);
+  const f = fonts.ocr; page.setFont(f); const key = page.fontKey;
+  const ops = [PL.pushGraphicsState(), PL.beginText(), PL.setTextRenderingMode(PL.TextRenderingMode.Invisible)];
+  const words = ocr.words;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i], t = [...w.t].map(ch => isWinAnsi(ch) ? ch : '?').join('') + (words[i + 1]?.l === w.l ? ' ' : '');
+    const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], len = Math.hypot(dx, dy); if (len < 0.5 || !t.trim()) continue;
+    const size = Math.max(1, w.h), wide = f.widthOfTextAtSize(t.trimEnd(), size); if (!wide) continue;
+    const cs = dx / len, sn = dy / len;
+    ops.push(PL.setFontAndSize(key, size), PL.setCharacterSqueeze(Math.max(1, Math.min(1000, 100 * len / wide))), PL.setTextMatrix(cs, sn, -sn, cs, w.a[0], w.a[1]), PL.showText(f.encodeText(t)));
+  }
+  ops.push(PL.endText(), PL.popGraphicsState());
+  page.pushOperators(...ops);
+}
 // Burn a page's existing comment annotations into its content: each one's own appearance (AP /N) is drawn where the
 // annotation sits (BBox·Matrix mapped onto Rect, as the PDF spec places appearances) and the annotation is removed.
 // Links and form widgets stay (forms have their own flatten). An annotation without an appearance is left as it is.

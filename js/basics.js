@@ -1,11 +1,11 @@
 // Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
-import { PL, pdfjsLib, PDFJS_OPTS, el, baseName } from './lib.js?v=2.13.1';
-import { S, emit, checkpoint, addSource, srcById, pageMeta } from './state.js?v=2.13.1';
-import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.13.1';
-import { icon } from './icons.js?v=2.13.1';
-import { V } from './viewer.js?v=2.13.1';
-import { transformObj } from './objects.js?v=2.13.1';
-import { updateChrome } from './app.js?v=2.13.1';
+import { PL, pdfjsLib, PDFJS_OPTS, el, baseName } from './lib.js?v=2.14.0';
+import { S, emit, checkpoint, addSource, srcById, pageMeta } from './state.js?v=2.14.0';
+import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.14.0';
+import { icon } from './icons.js?v=2.14.0';
+import { V } from './viewer.js?v=2.14.0';
+import { transformObj } from './objects.js?v=2.14.0';
+import { updateChrome } from './app.js?v=2.14.0';
 
 // ---------------- page size ----------------
 export const SIZES = [['letter', 'Letter', 612, 792], ['a4', 'A4', 595.28, 841.89], ['legal', 'Legal', 612, 1008], ['a3', 'A3', 841.89, 1190.55], ['a5', 'A5', 419.53, 595.28], ['tabloid', 'Tabloid', 792, 1224]];
@@ -123,10 +123,12 @@ export async function openCopyText(build) {
       ta.value = text();
       const idx = st.scope === 'all' ? all.map((_, i) => i) : [cur], empty = idx.filter(i => !all[i]);
       info.textContent = `${ta.value.length.toLocaleString()} characters` + (empty.length ? ` · ${empty.length === idx.length ? (idx.length > 1 ? 'these pages have' : 'this page has') : 'page' + (empty.length > 1 ? 's ' : ' ') + empty.map(i => i + 1).join(', ') + (empty.length > 1 ? ' have' : ' has')} no text – ${empty.length > 1 ? 'they are pictures' : 'it is a picture'} (a scan or photo)` : '');
+      ocrBtn.hidden = !empty.length;
     };
+    const ocrBtn = el('button', { type: 'button', class: 'btn small', 'data-act': 'copy-ocr', html: icon('search') + '<span>Read the text in pictures (OCR)</span>', onclick: () => { closeSheet(); window.__pdfstudio?.Panels.action('ocr'); } });
     const g = el('div', { class: 'seg', role: 'group' }, ...[['this', `This page (${cur + 1})`], ['all', `All ${S.pages.length} pages`]].map(([v, l]) => el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(st.scope === v), text: l, onclick: () => { st.scope = v; for (const x of g.children) x.setAttribute('aria-pressed', String(x.dataset.v === v)); show(); } })));
     if (S.pages.length > 1) b.append(g);
-    b.append(ta, info, el('div', { class: 'save-actions' },
+    b.append(ta, info, ocrBtn, el('div', { class: 'save-actions' },
       el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'copy-text', html: icon('copy') + '<span>Copy</span>', onclick: async () => {
         const t = ta.value; if (!t) { toast('There is no text to copy.', true); return; }
         try { await navigator.clipboard.writeText(t); } catch { ta.removeAttribute('readonly'); ta.select(); const okc = document.execCommand?.('copy'); ta.setAttribute('readonly', ''); if (!okc) { toast('Copying is blocked here – select the text and copy it by hand.', true); return; } }
