@@ -1,11 +1,24 @@
-@import url('fonts.css?v=2.14.0');
+@import url('fonts.css?v=2.15.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
-  --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
+  --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
   --accent: #8b7bff; --accent-2: #4fd1b5; --accent-ink: #0e1015; --danger: #ff6161; --warn: #f2b84b;
   --kb: 0px; --top-h: 52px; --safe-b: env(safe-area-inset-bottom, 0px);
   --ui: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --float: rgba(21, 24, 33, .94); --float2: rgba(28, 32, 44, .96); --scrim: rgba(8, 9, 12, .62);
+  --toast-bg: #f3efe6; --toast-fg: #111; --page-shadow: 0 2px 14px rgba(0, 0, 0, .5);
+  --well: #08090c; /* behind the pages */ --sel-bg: rgba(139, 123, 255, .16); --sel-line: rgba(139, 123, 255, .6); --sel-fg: #fff;
   color-scheme: dark;
+}
+/* Light theme (Auto follows the phone; Light/Dark on the start screen). Warm paper; every text colour ≥ 4.5:1. */
+:root[data-theme="light"] {
+  --bg: #eceae4; --panel: #fbfaf7; --raised: #f2f0eb; --raised2: #e6e3db; --line: #d8d4ca; --line2: #c8c3b6;
+  --text: #1d1f25; --muted: #4f5463; --dim: #575c6b; /* ≥ 4.5:1 on the page background too */
+  --accent: #5a48d8; --accent-2: #0d8c72; --accent-ink: #ffffff; --danger: #c93636; --warn: #8f5b00;
+  --float: rgba(251, 250, 247, .96); --float2: rgba(251, 250, 247, .97); --scrim: rgba(30, 28, 40, .38);
+  --toast-bg: #22252e; --toast-fg: #f3efe6; --page-shadow: 0 1px 8px rgba(40, 36, 30, .22);
+  --well: #dfdcd4; --sel-bg: rgba(90, 72, 216, .12); --sel-line: rgba(90, 72, 216, .55); --sel-fg: #2b1f99;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.4 var(--ui); overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -39,9 +52,9 @@ button { cursor: pointer; }
 
 /* viewer */
 #main { grid-area: main; position: relative; min-height: 0; overflow: hidden; }
-#scroller { position: absolute; inset: 0; overflow: auto; background: #08090c; outline: none; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+#scroller { position: absolute; inset: 0; overflow: auto; background: var(--well); outline: none; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
 #pages { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 12px 12px 90px; width: max-content; min-width: 100%; }
-.page { position: relative; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.5); flex: none; touch-action: pan-x pan-y; }
+.page { position: relative; background: #fff; box-shadow: var(--page-shadow); flex: none; touch-action: pan-x pan-y; }
 .page.drawing, .page.drawing * { touch-action: none; }
 .pcanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ovl { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; touch-action: none; } /* browsers read touch-action from the <svg>, not its shapes: a touch that lands on an item is never a pan; bare page/photo touches don't hit the svg and still scroll */
@@ -80,7 +93,7 @@ textarea.fw-in { padding: 2px; }
 .maker { color: var(--dim); font-size: 12px; letter-spacing: .02em; padding-bottom: var(--safe-b); }
 body.dragover #scroller { box-shadow: inset 0 0 0 3px var(--accent); }
 
-#zoomPill { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; background: rgba(21, 24, 33, .94); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 5; }
+#zoomPill { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; background: var(--float); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 5; }
 .zb, .zv { border: 0; background: transparent; color: var(--text); height: 34px; border-radius: 9px; }
 .zb { width: 34px; font-size: 20px; line-height: 1; }
 .zv { padding: 0 8px; font: 500 12px var(--mono); min-width: 52px; }
@@ -96,7 +109,7 @@ body.dragover #scroller { box-shadow: inset 0 0 0 3px var(--accent); }
 #toolstrip::-webkit-scrollbar, #tabs::-webkit-scrollbar { display: none; }
 .tool { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 62px; height: 54px; padding: 0 6px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); font-size: 11px; }
 .tool:hover { background: var(--raised2); }
-.tool[aria-pressed="true"] { background: rgba(139, 123, 255, .16); border-color: rgba(139, 123, 255, .6); color: #fff; }
+.tool[aria-pressed="true"] { background: var(--sel-bg); border-color: var(--sel-line); color: var(--sel-fg); }
 .tool.sep { min-width: 1px; width: 1px; padding: 0; margin: 8px 4px; background: var(--line2); height: auto; border: 0; }
 #propbar { grid-area: prop; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; min-height: 48px; }
 #propbar::-webkit-scrollbar { display: none; }
@@ -192,14 +205,14 @@ mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
 .sigcard .x { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; border-radius: 6px; border: 0; background: rgba(0,0,0,.6); color: #fff; }
 .sigtype { font-size: 40px; color: #111; text-align: center; background: #fff; border-radius: 10px; padding: 8px; min-height: 70px; overflow: hidden; white-space: nowrap; }
 
-#toast { position: fixed; left: 50%; top: calc(var(--top-h) + env(safe-area-inset-top, 0px) + 10px); transform: translateX(-50%) translateY(-12px); opacity: 0; pointer-events: none; background: #f3efe6; color: #111; padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; max-width: min(92vw, 520px); text-align: center; transition: .2s; z-index: 200; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+#toast { position: fixed; left: 50%; top: calc(var(--top-h) + env(safe-area-inset-top, 0px) + 10px); transform: translateX(-50%) translateY(-12px); opacity: 0; pointer-events: none; background: var(--toast-bg); color: var(--toast-fg); padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; max-width: min(92vw, 520px); text-align: center; transition: .2s; z-index: 200; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
 #toast.on { opacity: 1; transform: translateX(-50%); }
 #toast.err { background: #ffd3d3; }
-#busy { position: fixed; inset: 0; background: rgba(8, 9, 12, .6); display: grid; place-items: center; z-index: 300; }
+#busy { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 300; }
 .busy-card { background: var(--panel); border: 1px solid var(--line2); padding: 18px 22px; border-radius: 14px; display: flex; align-items: center; gap: 14px; }
 .spin { width: 22px; height: 22px; border: 3px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: sp 0.8s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
-#modal { position: fixed; inset: 0; background: rgba(8, 9, 12, .65); display: grid; place-items: center; z-index: 400; padding: 16px; }
+#modal { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 400; padding: 16px; }
 .modal-card { background: var(--panel); border: 1px solid var(--line2); border-radius: 16px; padding: 18px; width: min(440px, 100%); }
 .modal-card h3 { margin: 0 0 8px; }
 #modalBody { color: var(--muted); font-size: 14px; }
@@ -232,7 +245,7 @@ mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
 .tray-grid .tool { min-width: 0; height: 68px; font-size: 11.5px; background: var(--raised); border-color: var(--line); text-align: center; line-height: 1.15; }
 .tray-grid .tool svg { width: 24px; height: 24px; }
 .tray-grid .tool.sep { display: none; }
-#banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; background: rgba(28,32,44,.96); border: 1px solid var(--accent); border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: calc(100% - 20px); font-size: 14px; font-weight: 600; white-space: nowrap; }
+#banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; background: var(--float2); border: 1px solid var(--accent); border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: calc(100% - 20px); font-size: 14px; font-weight: 600; white-space: nowrap; }
 #banner span { overflow: hidden; text-overflow: ellipsis; }
 #banner { pointer-events: none; } #banner button { pointer-events: auto; } /* taps pass through the pill to the page */
 
@@ -265,7 +278,7 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; p
 .ib.sm { width: 32px; height: 32px; }
 .ib.sm svg { width: 18px; height: 18px; }
 
-.maker .ver { display: block; font: 11px var(--mono); color: var(--dim); opacity: .8; margin-top: 4px; }
+.maker .ver { display: block; font: 11px var(--mono); color: var(--dim); margin-top: 4px; }
 
 /* start-screen button in the header */
 .brand { background: none; border: 0; color: inherit; padding: 4px 6px 4px 2px; border-radius: 10px; cursor: pointer; }
@@ -419,3 +432,5 @@ body.desc-open #propbar { display: none !important; }
 .recent-off { font-size: 13px; color: var(--dim); margin: 0 0 10px; }
 .ocr-bar { height: 8px; border-radius: 4px; background: var(--raised2); overflow: hidden; margin: 6px 0 12px; }
 .ocr-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.theme-sw { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.theme-seg button { padding: 6px 12px; min-height: 36px; font-size: 13px; }

@@ -3,13 +3,13 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.14.0';
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.14.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=2.14.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.14.0';
-import { icon } from './icons.js?v=2.14.0';
-import { V, scrollToPage } from './viewer.js?v=2.14.0';
-import { updateChrome } from './app.js?v=2.14.0';
+import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.15.0';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.15.0';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=2.15.0';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.15.0';
+import { icon } from './icons.js?v=2.15.0';
+import { V, scrollToPage } from './viewer.js?v=2.15.0';
+import { updateChrome } from './app.js?v=2.15.0';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
@@ -17,7 +17,7 @@ let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCan
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
   return wk ??= Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.14.0', import.meta.url).href,
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.15.0', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -133,7 +133,7 @@ export async function openOcr({ pages: only, auto = false } = {}) {
       body.replaceChildren();
       if (!pics.length && !cur) return;
       body.append(el('p', { class: 'hint', text: pics.length
-        ? `${pics.length === S.pages.length ? (pics.length > 1 ? 'All ' + pics.length + ' pages are' : 'This page is') : pics.length + ' of ' + S.pages.length + ' pages are'} pictures (scans or photos) with no text${pics.length < S.pages.length ? ` – page${pics.length > 1 ? 's' : ''} ${list(pics)}` : ''}.${done.length ? ` ${done.length} already read.` : ''}`
+        ? `${pics.length === S.pages.length ? (pics.length > 1 ? 'All ' + pics.length + ' pages are pictures' : 'This page is a picture') : pics.length + ' of ' + S.pages.length + ' page' + (S.pages.length > 1 ? 's are pictures' : ' is a picture')} (${pics.length > 1 ? 'scans or photos' : 'a scan or photo'}) with no text${pics.length < S.pages.length ? ` – page${pics.length > 1 ? 's' : ''} ${list(pics)}` : ''}.${done.length ? ` ${done.length} already read.` : ''}`
         : 'Every page already has text – nothing needs reading. You can still read this page again.' }));
       body.append(el('p', { class: 'hint', text: 'Reading finds the words in the picture so Search and Copy text find them, and the saved PDF can be searched in any app. The text layer is invisible – the pages look the same. English; runs on this device.' }));
       const opts = [];

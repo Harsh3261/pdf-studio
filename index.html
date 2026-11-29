@@ -12,7 +12,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=2.14.0">
+<script>/* theme before the first paint (no flash): Auto follows the phone's light/dark setting */
+(function () { try { var p = localStorage.getItem('pdfstudio.theme') || 'auto', l = p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches), d = document;
+  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#eceae4' : '#0e1015';
+  d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
+</script>
+<link rel="stylesheet" href="css/app.css?v=2.15.0">
 </head>
 <body>
 <div id="app">
@@ -41,6 +46,7 @@
           <div class="tiles" id="tiles"></div>
           <p class="hint" id="dropHint">You can also drop PDF files or photos anywhere on this window.</p>
         </div>
+        <div id="themeSw" class="theme-sw"></div>
         <footer class="maker">Built by Harsh Patel<span class="ver" id="appVer"></span></footer>
       </section>
     </div>
@@ -75,6 +81,6 @@
 <input type="file" id="fileReport" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=2.14.0"></script>
+<script type="module" src="js/app.js?v=2.15.0"></script>
 </body>
 </html>
