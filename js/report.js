@@ -1,13 +1,13 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.9.0';
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.9.0';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.9.0';
-import { reflowPage } from './objects.js?v=2.9.0';
-import { P, saveProps } from './tools.js?v=2.9.0';
-import { icon } from './icons.js?v=2.9.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.9.0';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.9.0';
-import { openSave, commitInline } from './panels.js?v=2.9.0';
+import { $, el, uid, rectFromAnchor, baseName } from './lib.js?v=2.9.1';
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.9.1';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.9.1';
+import { reflowPage } from './objects.js?v=2.9.1';
+import { P, saveProps } from './tools.js?v=2.9.1';
+import { icon } from './icons.js?v=2.9.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.9.1';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.9.1';
+import { openSave, commitInline, descFollow } from './panels.js?v=2.9.1';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
@@ -123,7 +123,7 @@ export function buildReportBar() {
 const kindOf = (i) => { const e = S.pages[i]; if (!e) return ''; if (e.report === 'title') return 'Title'; if (e.report === 'photo') return 'Photo ' + S.pages.slice(0, i + 1).filter(x => x.report === 'photo').length; return ''; };
 export function buildReportNav() {
   const nav = $('#reportnav'); nav.innerHTML = '';
-  const go = (d) => { commitInline(); const i = Math.max(0, Math.min(S.pages.length - 1, V.current + d)); scrollToPage(i); updateReportNav(); };
+  const go = (d) => { commitInline(); const i = Math.max(0, Math.min(S.pages.length - 1, V.current + d)); scrollToPage(i); updateReportNav(); descFollow(S.pages[i]); };
   nav.append(
     el('button', { type: 'button', class: 'rn', 'data-act': 'prev', 'aria-label': 'Previous page', html: icon('left'), onclick: () => go(-1) }),
     el('button', { type: 'button', class: 'rn-lab', 'data-act': 'pages', 'aria-label': 'All pages', onclick: () => openPageList() }),

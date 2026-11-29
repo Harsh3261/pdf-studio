@@ -35,6 +35,30 @@ async function run(mobile, out) {
   const sp2 = await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).spans);
   const isB = (w) => sp2.some(x => x.b && x.t.includes(w)), isI = (w) => sp2.some(x => x.i && x.t.includes(w)), plain = (w) => sp2.some(x => !x.b && !x.i && x.t.includes(w));
   ok(pressed === 'true' && isB('Typed bold') && plain('then plain') && isI('typed italic') && plain('end.'), `${tag} B / I with no selection = typing toggle: ${JSON.stringify(sp2.slice(-5).map(x => (x.b ? 'B:' : '') + (x.i ? 'I:' : '') + x.t.trim()))}`);
+  // Satureday's case: the text is already there (all bold); Bold off + Italic on; then a TAP at the end of the text to place
+  // the cursor (browsers drop a just-toggled style on a tap) and type → must come out italic, not bold
+  const spansNow = () => p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).spans);
+  const keepText = await spansNow();
+  await p.evaluate(() => { const ed = document.querySelector('.desc-ed'); ed.innerHTML = '<b>BOLDTEST</b>'; ed.dispatchEvent(new Event('input')); ed.focus(); const t = ed.querySelector('b').firstChild, r = document.createRange(); r.setStart(t, t.length); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+  const before = [await p.getAttribute('#sheet button[aria-label="Bold"]', 'aria-pressed'), await p.getAttribute('#sheet button[aria-label="Italic"]', 'aria-pressed')].join('/');
+  await click('#sheet button[aria-label="Bold"]'); await click('#sheet button[aria-label="Italic"]');
+  const endPt = await p.evaluate(() => { const ed = document.querySelector('.desc-ed'), t = ed.querySelector('b').firstChild, r = document.createRange(); r.setStart(t, t.length - 1); r.setEnd(t, t.length); const b = r.getBoundingClientRect(); return [b.right + 3, b.top + b.height / 2]; });
+  if (mobile) await p.touchscreen.tap(...endPt); else await p.mouse.click(...endPt);
+  await p.waitForTimeout(200);
+  const btn = async () => [await p.getAttribute('#sheet button[aria-label="Bold"]', 'aria-pressed'), await p.getAttribute('#sheet button[aria-label="Italic"]', 'aria-pressed')].join('/');
+  const afterTap = await btn();
+  await p.keyboard.type(' ITALICTEST'); await p.waitForTimeout(150);
+  await p.keyboard.type(' MORE'); await p.waitForTimeout(150);
+  const sp3 = await spansNow();
+  const seg = (w) => sp3.find(x => x.t.includes(w)) || {};
+  ok(afterTap === 'false/true' && seg('ITALICTEST').i && !seg('ITALICTEST').b && seg('MORE').i && !seg('MORE').b && seg('BOLDTEST').b, `${tag} existing bold text: Bold off + Italic on, tap at the end, type → italic, not bold (buttons at the end of the bold word ${before}, after the toggles + tap: B ${afterTap.split('/')[0]}, I ${afterTap.split('/')[1]}; ${JSON.stringify(sp3.map(x => (x.b ? 'B:' : '') + (x.i ? 'I:' : '') + x.t.trim()))})`);
+  // moving the cursor somewhere else drops the toggled style: the buttons show that spot's formatting
+  const midPt = await p.evaluate(() => { const t = document.querySelector('.desc-ed b').firstChild, r = document.createRange(); r.setStart(t, 3); r.setEnd(t, 4); const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+  if (mobile) await p.touchscreen.tap(...midPt); else await p.mouse.click(...midPt);
+  await p.waitForTimeout(200);
+  ok(await btn() === 'true/false', `${tag} cursor moved into the bold word: buttons show B on, I off (${await btn()})`);
+  // restore the earlier text for the checks below
+  await p.evaluate((sp) => { const ed = document.querySelector('.desc-ed'); const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;'); ed.innerHTML = sp.map(x => { let h = esc(x.t); if (x.i) h = `<i>${h}</i>`; if (x.b) h = `<b>${h}</b>`; return h; }).join(''); ed.dispatchEvent(new Event('input')); }, keepText);
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   const spans = await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).spans);
   const bold = spans.filter(s => s.b).map(s => s.t.trim()).join('|'), ital = spans.filter(s => s.i).map(s => s.t.trim()).join('|');
