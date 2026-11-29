@@ -16,7 +16,7 @@ const CASES = [
   ['TimesNewRomanPSMT', 12, 'metric', 'serif', 'Times New Roman'],
   ['Georgia,Italic', 10, 'metric', 'gelasio', 'Georgia Italic'],
   ['BCDEEE+Roboto-Regular', 11, 'exact', 'roboto', 'Roboto Regular'],
-  ['SegoeUI', 10.5, 'near', 'inter', 'Segoe UI'],
+  ['SegoeUI', 10.5, 'near', 'selawik', 'Segoe UI'], // 2.16: Microsoft's own open replacement (was Inter)
   ['Consolas', 9, 'near', 'inconsolata', 'Consolas'],
   ['Bookerly', 12, 'guess', 'sans', 'Bookerly'],
   ['CIDFont+F1', 11, 'unknown', null, 'F1'],
@@ -74,7 +74,7 @@ async function run(mobile) {
   // the new families are in the grouped menu and draw with their real faces on screen
   await p.evaluate(() => window.__pdfstudio.setTool('select'));
   const opt = await p.evaluate(() => { const s = document.createElement('select'); window.__pdfstudio.state.fontOptions(s, 'carlito'); return { groups: [...s.querySelectorAll('optgroup')].map(g => g.label + ':' + g.children.length), n: s.options.length, has: ['carlito', 'caladea', 'gelasio', 'inter', 'eb-garamond', 'inconsolata', 'roboto-condensed'].every(k => [...s.options].some(o => o.value === k)) }; });
-  ok(opt.n >= 31 && opt.has && opt.groups.length === 4, `${tag} font menu: ${opt.n} families in ${opt.groups.join(', ')}`);
+  ok(opt.n >= 39 && opt.has && opt.groups.length === 5 && opt.groups[0].startsWith('Your fonts:'), `${tag} font menu: ${opt.n} families in ${opt.groups.join(', ')}`);
   const loaded = await p.evaluate(async () => { const fams = ['Carlito', 'Caladea', 'Gelasio', 'Inter', 'Noto Sans', 'Source Sans 3', 'PT Sans', 'Libre Franklin', 'Jost', 'Poppins', 'Roboto Condensed', 'Comic Neue', 'EB Garamond', 'Crimson Pro', 'Lora', 'Inconsolata'];
     const out = []; for (const f of fams) { await document.fonts.load(`16px "${f}"`, 'Ab'); await document.fonts.load(`700 16px "${f}"`, 'Ab'); out.push(document.fonts.check(`16px "${f}"`, 'Ab') && document.fonts.check(`700 16px "${f}"`, 'Ab')); } return out; });
   ok(loaded.every(Boolean), `${tag} all 16 new families load on screen (regular + bold): ${loaded.filter(Boolean).length}/16`);
@@ -83,7 +83,7 @@ async function run(mobile) {
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
   const out = `/tmp/fontid-${mobile ? 'touch' : 'desk'}.pdf`; await dl.saveAs(out);
   const pf = execFileSync('pdffonts', [out]).toString();
-  ok(/Carlito/.test(pf) && /Gelasio/.test(pf) && /Roboto/.test(pf) && /Inter/.test(pf) && /Inconsolata/.test(pf), `${tag} saved PDF embeds Carlito, Gelasio, Roboto, Inter, Inconsolata`);
+  ok(/Carlito/.test(pf) && /Gelasio/.test(pf) && /Roboto/.test(pf) && /Selawik/.test(pf) && /Inconsolata/.test(pf), `${tag} saved PDF embeds Carlito, Gelasio, Roboto, Selawik, Inconsolata`);
   // each retyped line is drawn in the identified font (read the content per font; the original glyphs stay underneath)
   const per = JSON.parse(execFileSync('python3', ['-c', `
 import json, sys
@@ -93,7 +93,7 @@ def v(text, cm, tm, fd, fs):
     if fd and text.strip(): runs.setdefault(str(fd.get('/BaseFont', '?')).lstrip('/').split('+')[-1], []).append(text.strip())
 PdfReader(sys.argv[1]).pages[0].extract_text(visitor_text=v)
 print(json.dumps({k: ' '.join(x) for k, x in runs.items()}))`, out]).toString());
-  const want = { 1: /^Carlito/, 2: /^Carlito-Bold/, 6: /^Roboto/, 7: /^Inter/, 8: /^Inconsolata/, 5: /^Gelasio-Italic/ };
+  const want = { 1: /^Carlito/, 2: /^Carlito-Bold/, 6: /^Roboto/, 7: /^Selawik/, 8: /^Inconsolata/, 5: /^Gelasio-Italic/ };
   const got = Object.entries(want).map(([n, re]) => [n, Object.entries(per).some(([f, t]) => re.test(f) && t.includes(`Line ${n} set in this font`))]);
   ok(got.every(([, g]) => g), `${tag} each retyped line is written in its identified font (${got.map(([n, g]) => `line ${n}:${g ? 'ok' : 'MISSING'}`).join(', ')}; fonts: ${Object.keys(per).join(', ')})`);
   ok(/No syntax or stream encoding errors/.test(execFileSync('qpdf', ['--check', out]).toString()), `${tag} qpdf --check clean`);
