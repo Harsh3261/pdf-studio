@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.8.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.9.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -145,16 +145,25 @@ export async function addSource(bytes, name, askPassword) {
   try { const d = await PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false }); encrypted = d.isEncrypted; }
   catch (e) { /* pdf-lib can't parse – pdf.js may still render it; saving will report */ encrypted = 'unparsable'; }
   const task = pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() });
+  let usedPw = null; // kept in memory only, to unlock this copy if asked; never stored
   task.onPassword = async (update, reason) => {
     const pw = askPassword ? await askPassword(name, reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD) : null;
-    if (pw == null) task.destroy(); else update(pw);
+    if (pw == null) task.destroy(); else { usedPw = pw; update(pw); }
   };
   const pdf = await task.promise;
-  const src = { id: uid('s'), name, bytes: copy, pdf, count: pdf.numPages, encrypted };
+  const src = { id: uid('s'), name, bytes: copy, pdf, count: pdf.numPages, encrypted, pw: usedPw };
   S.sources.push(src);
   return src;
 }
 export const srcById = (id) => S.sources.find(s => s.id === id);
+// Swap a source's file for an unlocked (decrypted) copy: same id, so its pages, edits and form values stay attached.
+export async function replaceSourceBytes(src, bytes) {
+  const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
+  const old = src.pdf;
+  Object.assign(src, { bytes: bytes.slice(), pdf, count: pdf.numPages, encrypted: false, pw: null, unlocked: true });
+  resetCaches();
+  try { await old.destroy(); } catch { }
+}
 export function newEntry(src, idx) { return { key: uid('p'), src, idx, rot: 0, crop: null, objs: [] }; }
 
 // ---------- page metadata ----------

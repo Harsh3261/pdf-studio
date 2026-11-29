@@ -11,17 +11,17 @@ Built by Harsh Patel
 - **Forms:** fill existing text, multi-line, checkbox, radio and dropdown fields. Create new text, multi-line, checkbox, dropdown and signature fields. Optionally flatten.
 - **Sign:** drawn, typed (three script fonts) or uploaded signature and initials, saved on the device, placed freely or into signature fields. This is a visual signature, not a certificate-based digital signature.
 - **Pages:** merge/insert PDFs, images as pages, blank pages, reorder (drag), rotate, duplicate, delete, crop, extract, split (every N pages or by ranges, as a ZIP).
-- **Protect / export:** true redaction (affected pages are rebuilt as images with the content removed), compression (re-encodes images; text stays vector), pages to PNG/JPEG (ZIP), share sheet on phones, save back to the opened file where the browser allows it.
+- **Protect / export:** password protection (AES-256: a password to open, and/or blocked printing, copying or editing with an owner password), unlocking a copy of a protected PDF (with its password, or removing an author's restrictions), true redaction (affected pages are rebuilt as images with the content removed), compression (re-encodes images; text stays vector), pages to PNG/JPEG (ZIP), share sheet on phones, save back to the opened file where the browser allows it.
 - **Undo/redo** for every edit, including form values and page operations.
 
 ## Honest limits
 - Editing existing text covers the original line and draws new text in a matched standard or bundled font. The original glyphs remain in the file underneath. Use Redact to remove content.
-- Encrypted (password or permission-restricted) PDFs can be viewed but not saved.
+- Protected PDFs: a file opened with its password, or one with only its author's restrictions, can be unlocked on the device (qpdf) and then edited and saved — the unlocked copy saves without protection unless a password is added again. A file whose open password you don't know stays shut: PDF Studio does not crack passwords.
 - Characters outside the bundled fonts (for example CJK and emoji) may render as boxes in the saved file. The app warns when this happens.
 - No OCR, no certificate-based digital signatures, no PDF/A conversion and no JavaScript form actions.
 
 ## Libraries (vendored, no CDN)
-pdf.js 4.10.38 (Apache-2.0), pdf-lib 1.17 (MIT), @pdf-lib/fontkit (MIT). Fonts: Arimo, Tinos, Cousine, Roboto, Montserrat, Merriweather, Source Code Pro (Apache-2.0); Open Sans, Lato, Oswald, Playfair Display, Patrick Hand, Caveat, Dancing Script, Great Vibes, Pacifico, Space Grotesk, IBM Plex Mono, Carlito, Caladea, Gelasio, Inter, Noto Sans, Source Sans 3, PT Sans, Libre Franklin, Jost, Poppins, Roboto Condensed, Comic Neue, EB Garamond, Crimson Pro, Lora, Inconsolata, Liberation (SIL OFL 1.1); DejaVu Sans (Bitstream Vera licence).
+pdf.js 4.10.38 (Apache-2.0), pdf-lib 1.17 (MIT), @pdf-lib/fontkit (MIT), qpdf 12.2 compiled to WebAssembly (qpdf: Apache-2.0; build: @neslinesli93/qpdf-wasm, ISC) — runs in a worker on the device, loaded only for protect/unlock. Fonts: Arimo, Tinos, Cousine, Roboto, Montserrat, Merriweather, Source Code Pro (Apache-2.0); Open Sans, Lato, Oswald, Playfair Display, Patrick Hand, Caveat, Dancing Script, Great Vibes, Pacifico, Space Grotesk, IBM Plex Mono, Carlito, Caladea, Gelasio, Inter, Noto Sans, Source Sans 3, PT Sans, Libre Franklin, Jost, Poppins, Roboto Condensed, Comic Neue, EB Garamond, Crimson Pro, Lora, Inconsolata, Liberation (SIL OFL 1.1); DejaVu Sans (Bitstream Vera licence).
 
 ## Deploying
 Serve the folder as-is (GitHub Pages root). When files change, bump `VERSION` in `sw.js` so installed copies update.

@@ -1,11 +1,11 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.8.0';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.8.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp } from './lib.js?v=2.9.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=2.9.0';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.8.0';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.8.0';
-import * as SH from './shapes.js?v=2.8.0';
+import { V, viewFor, redraw } from './viewer.js?v=2.9.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.9.0';
+import * as SH from './shapes.js?v=2.9.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -14,7 +14,10 @@ export const DEFAULTS = {
   note: { color: '#ffd84d' }, marker: { color: '#e5383b', size: 22 }, report: { color: '#ffd400' }, stamp: { label: 'APPROVED', color: '#1a9b5b', date: true, opacity: 1 }, mark: { color: '#111111', width: 1.6 },
 };
 export const P = (() => { try { return { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem('pdfstudio.props') || '{}') }; } catch { return structuredClone(DEFAULTS); } })();
-export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify(P)); } catch { } };
+// Shapes are outlines: new circles/rectangles never start filled. A fill picked for the tool lasts this session only and
+// is never saved (an older version saved it, so a stored one is cleared here).
+P.shape = { ...P.shape, fill: null };
+export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify({ ...P, shape: { ...P.shape, fill: null } })); } catch { } };
 export const propKey = (tool) => ({ rect: 'shape', ellipse: 'shape', arrow: 'line', date: 'text', check: 'mark', cross: 'mark', dot: 'mark' })[tool] || tool;
 
 export const DRAW_TOOLS = new Set(['marker', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
@@ -305,7 +308,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.8.0');
+  const { pageAnnots } = await import('./state.js?v=2.9.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }
