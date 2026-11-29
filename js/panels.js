@@ -1,13 +1,14 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.7.0';
-import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.7.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.7.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.7.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.7.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.7.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.7.0';
-import { icon } from './icons.js?v=2.7.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.7.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.8.0';
+import { S, checkpoint, emit, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.8.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.8.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.8.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.8.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.8.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.8.0';
+import { icon } from './icons.js?v=2.8.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.8.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.8.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -107,18 +108,16 @@ function htmlToSpans(root) {
   if (out.length && out[out.length - 1].t.endsWith('\n') && root.lastChild?.tagName === 'BR') out[out.length - 1].t = out[out.length - 1].t.slice(0, -1);
   return out.filter(sp => sp.t);
 }
-// Bold / italic on the selected words (or the whole description when nothing is selected).
+// Bold / italic in the description editor: selected words get it; with just a cursor it switches bold/italic on or off
+// for what is typed next (tap B, then type) — the button shows the state.
 export function formatSelection(kind) {
   if (!descEd) return false;
-  const ed = descEd.ed;
-  const sel = window.getSelection();
+  const ed = descEd.ed, sel = window.getSelection();
   const inside = sel.rangeCount && ed.contains(sel.getRangeAt(0).commonAncestorContainer);
-  const whole = !inside || sel.isCollapsed;
   ed.focus({ preventScroll: true });
-  if (whole) { const r = document.createRange(); r.selectNodeContents(ed); sel.removeAllRanges(); sel.addRange(r); }
+  if (!inside) { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
   try { document.execCommand('styleWithCSS', false, false); } catch { }
   document.execCommand(kind === 'b' ? 'bold' : 'italic');
-  if (whole) sel.collapseToEnd();
   ed.dispatchEvent(new Event('input'));
   return true;
 }
@@ -153,8 +152,7 @@ export function openDescEditor(o, pv) {
     const bB = keep(el('button', { type: 'button', class: 'tg big', text: 'B', 'aria-label': 'Bold', disabled: !hasB, title: hasB ? 'Bold (selected words, or all)' : `No bold face in ${F.css}`, onclick: () => formatSelection('b') }));
     const bI = keep(el('button', { type: 'button', class: 'tg big', html: '<i>I</i>', 'aria-label': 'Italic', disabled: !hasI, title: hasI ? 'Italic (selected words, or all)' : `No italic face in ${F.css}`, onclick: () => formatSelection('i') }));
     const fam = el('select', { class: 'sel', 'aria-label': 'Font' });
-    for (const [k, f] of Object.entries(FAMILIES)) fam.append(el('option', { value: k, text: f.label }));
-    fam.value = FAMILIES[t.family] ? t.family : 'sans';
+    fontOptions(fam, t.family);
     fam.onchange = () => { touch(); const x = cur(); x.family = fam.value; styleEd(); sync(); buildTools(); ed.focus({ preventScroll: true }); };
     const sizes = el('div', { class: 'grp' }, ...DESC_SIZES.map(v => keep(el('button', { type: 'button', class: 'tg', text: String(v), 'aria-label': v + ' point', 'aria-pressed': String(Math.abs(t.size - v) < 0.01), onclick: () => { touch(); cur().size = v; sync(); buildTools(); } }))));
     tools.innerHTML = '';
@@ -186,6 +184,7 @@ export function openDescEditor(o, pv) {
     document.removeEventListener('selectionchange', markBI);
     descEd = null; document.body.classList.remove('desc-open');
     const t = cur(); if (t && !t.text.trim()) { t.text = ''; t.spans = []; }
+    if (V.selected === o.id) select(null, null); // Done: nothing left selected, no leftover toolbar
     emit('objs', key); renderProps();
   } });
   descEd = { ed, o, key };
@@ -230,23 +229,30 @@ export function openText(o, pv, isNew) {
   ta.setSelectionRange(ta.value.length, ta.value.length);
   setTimeout(keepEditedVisible, 350);
 }
+let editTipTimer = 0;
 // Edit an existing line: cover it and retype with a matched standard font.
 export function editLine(pv, L) {
   const e = pv.entry;
   let fi = null; try { const co = pv.meta?.page?.commonObjs; if (co?.has(L.fontName)) fi = co.get(L.fontName); } catch { }
-  const name = (fi?.name || '') + ' ' + (L.styleFamily || '');
-  const family = fi?.isMonospace || /courier|mono|consol|menlo/i.test(name) ? 'mono' : (fi?.isSerifFont || /times|serif|georgia|garamond|cambria|book|minion|palatino/i.test(name)) && !/sans/i.test(name) ? 'serif' : 'sans';
-  const bold = !!(fi?.bold || fi?.black) || /bold|black|heavy|semibold|demi/i.test(name);
-  const italic = !!fi?.italic || /italic|oblique/i.test(name);
+  // what font is this? (bundled → exact; Office font → its same-width twin; else nearest; unnamed → the user picks)
+  const id = identifyFont(fi?.name || '', fi || {}, L.styleFamily || '');
+  const { family, bold, italic } = id;
   const { cover, ink } = sampleColors(pv, L.rect);
   const rot = ((L.angle % 360) + 360) % 360;
   const s = Math.sin(rot * Math.PI / 180), c = Math.cos(rot * Math.PI / 180);
   const ax = L.x - ASC * L.size * s, ay = L.y + ASC * L.size * c; // anchor so our first baseline equals the original baseline
-  const o = { type: 'textedit', lineId: L.id, orig: L.str, text: L.str, family, bold, italic, size: +L.size.toFixed(2), color: ink, coverColor: cover, rot, cover: padRect(L.rect, Math.max(0.6, L.size * 0.06)), rect: [ax, ay, ax + 1, ay + 1] };
+  const o = { type: 'textedit', lineId: L.id, orig: L.str, text: L.str, family, bold, italic, size: +L.size.toFixed(2), color: ink, coverColor: cover, rot, cover: padRect(L.rect, Math.max(0.6, L.size * 0.06)), rect: [ax, ay, ax + 1, ay + 1],
+    srcFont: { kind: id.kind, pdfName: id.pdfName, short: shortFont(id, L.size), note: describeFont(id, L.size) } };
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
   addObj(e, o);
   openText(o, pv, true);
-  if (!localStorage.getItem('pdfstudio.tip.edittext')) { toast('The old line is covered and your text drawn on top. Use Redact to truly remove text.'); try { localStorage.setItem('pdfstudio.tip.edittext', '1'); } catch { } }
+  toast(o.srcFont.note, id.kind === 'unknown'); // tapping existing text names its font and size
+  // one-time tip, shown once the font message has been read (and never on top of a newer font message)
+  clearTimeout(editTipTimer);
+  if (!localStorage.getItem('pdfstudio.tip.edittext')) editTipTimer = setTimeout(() => {
+    toast('The old line is covered and your text drawn on top. Use Redact to truly remove text.');
+    try { localStorage.setItem('pdfstudio.tip.edittext', '1'); } catch { }
+  }, id.kind === 'unknown' ? 5400 : 3000);
 }
 function sampleColors(pv, rect) {
   try {

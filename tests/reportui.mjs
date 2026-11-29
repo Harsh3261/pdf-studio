@@ -54,6 +54,13 @@ async function run(mobile) {
   ok(/Fits on the page/.test(await p.textContent('#sheet .desc-fit')), `${tag} fit check: "${(await p.textContent('#sheet .desc-fit')).trim()}"`);
   await click('#sheet [data-act="desc-done"]');
   ok(await p.isHidden('#sheet') && await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).text) === 'Crack along the weld seam, see marker 1.', `${tag} Done closes it; the description stays`);
+  ok(await p.evaluate(() => !window.__pdfstudio.V.selected) && await p.isHidden('#propbar button[aria-label="Bold"]'), `${tag} after Done nothing stays selected (no leftover toolbar)`);
+  // a selection left on a page is dropped when you move to another page
+  await tapAt(...await descPt(1)); // one tap on a written description selects it
+  const selBefore = await p.evaluate(() => window.__pdfstudio.V.selected);
+  if (await p.isVisible('#sheet')) await click('#sheet [data-act="desc-done"]');
+  await click('#reportnav [data-act="next"]'); await p.waitForTimeout(300);
+  ok(selBefore && await p.evaluate(() => !window.__pdfstudio.V.selected) && await p.isHidden('#propbar button[aria-label="Bold"]'), `${tag} changing page clears the selection and its toolbar`);
   await click('#btnUndo');
   ok(await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).text) === '', `${tag} one undo removes the whole edit`);
   await click('#btnRedo');

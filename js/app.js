@@ -1,16 +1,16 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.7.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, srcById, resetCaches, textBoxSize } from './state.js?v=2.7.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.7.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.7.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.7.0';
-import { icon } from './icons.js?v=2.7.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.7.0';
-import * as Panels from './panels.js?v=2.7.0';
-import * as Report from './report.js?v=2.7.0';
-import * as ViewerMod from './viewer.js?v=2.7.0';
-import * as StateMod from './state.js?v=2.7.0';
-import * as SaveMod from './save.js?v=2.7.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.8.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.8.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.8.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.8.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.8.0';
+import { icon } from './icons.js?v=2.8.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.8.0';
+import * as Panels from './panels.js?v=2.8.0';
+import * as Report from './report.js?v=2.8.0';
+import * as ViewerMod from './viewer.js?v=2.8.0';
+import * as StateMod from './state.js?v=2.8.0';
+import * as SaveMod from './save.js?v=2.8.0';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
@@ -20,7 +20,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.7.0';
+export const APP_VERSION = '2.8.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -99,7 +99,11 @@ function init() {
   $('#zIn').onclick = () => setZoom(z => z * 1.25); $('#zOut').onclick = () => setZoom(z => z / 1.25);
   $('#zVal').onclick = () => setZoom(null, V.fit === 'width' ? 'page' : 'width');
   $('#pageInd').onclick = async () => { const v = await promptText('Go to page', `Page number (1–${S.pages.length})`, String(V.current + 1), 'number'); const n = parseInt(v, 10); if (n >= 1 && n <= S.pages.length) scrollToPage(n - 1); };
-  V.hooks.pageChanged = () => updateIndicator();
+  V.hooks.pageChanged = () => {
+    updateIndicator();
+    // Photo Report: moving to another page drops a selection left on the previous one (and its toolbar)
+    if (S.report && V.selected && V.selPage !== S.pages[V.current]?.key && !Panels.richEditing()) select(null, null);
+  };
   V.hooks.fieldFocus = (inp) => { editingField = null; keepVisible(inp); };
   V.hooks.fieldInput = (key, v) => { if (editingField !== key) { checkpoint(); editingField = key; } S.formValues[key] = v; markDirty(); };
   V.hooks.fieldBlur = (pv) => { editingField = null; rerenderSrc(pv.entry.src); };
@@ -319,7 +323,10 @@ export function renderProps() {
       add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true)));
     }
     if (o.description) descControls(add, o);
-    else if (o.type === 'text' || o.type === 'textedit') { textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k)); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage)))); }
+    else if (o.type === 'text' || o.type === 'textedit') {
+      if (o.type === 'textedit' && o.srcFont) add(el('button', { type: 'button', class: 'info fontid' + (o.srcFont.kind === 'unknown' ? ' warn' : ''), 'data-kind': o.srcFont.kind, text: o.srcFont.short, title: o.srcFont.note, onclick: () => toast(o.srcFont.note, o.srcFont.kind === 'unknown') }));
+      textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k)); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage))));
+    }
     if (o.type === 'note') { add(colorCtl(HILITE, o.color, (c) => mutateSel(x => x.color = c, 'c'), false)); add(btn('edit', 'Open note', () => Panels.openNote(o, viewFor(V.selPage)))); }
     if (o.type === 'stamp') add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'));
     if (o.type === 'image') add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'), btn('rotr', 'Rotate', () => mutateSel(x => {
@@ -337,7 +344,7 @@ export function renderProps() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.7.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.8.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -394,16 +401,14 @@ function descControls(add, o) {
   if (spans().some(z => z.b)) b.setAttribute('aria-pressed', 'true');
   if (spans().some(z => z.i)) i.setAttribute('aria-pressed', 'true');
   const famSel = el('select', { class: 'sel', 'aria-label': 'Font' });
-  for (const [k, f] of Object.entries(FAMILIES)) famSel.append(el('option', { value: k, text: f.label }));
-  famSel.value = fam; famSel.onchange = () => { mutateSel(x => x.family = famSel.value, 'fam'); renderProps(); };
+  fontOptions(famSel, fam); famSel.onchange = () => { mutateSel(x => x.family = famSel.value, 'fam'); renderProps(); };
   const sizes = el('div', { class: 'grp' }, ...[9, 10, 11, 12, 14, 16].map(v => el('button', { type: 'button', class: 'tg', text: String(v), 'aria-pressed': String(Math.abs(o.size - v) < 0.01), 'aria-label': v + ' point', onclick: () => { mutateSel(x => x.size = v, 'sz' + Date.now()); renderProps(); } })));
   add(b, i, famSel, sizes);
   if (!hasB || !hasI) add(info(`${F.css} has no ${!hasB && !hasI ? 'bold or italic' : !hasB ? 'bold' : 'italic'} face – shown and saved without it.`, true));
 }
 function textControls(add, o, set) {
   const fam = el('select', { class: 'sel', 'aria-label': 'Font' });
-  for (const [k, f] of Object.entries(FAMILIES)) fam.append(el('option', { value: k, text: f.label }));
-  fam.value = o.family || 'sans'; fam.onchange = () => set('family', fam.value);
+  fontOptions(fam, o.family || 'sans'); fam.onchange = () => set('family', fam.value);
   const size = el('input', { class: 'num', type: 'number', min: 4, max: 200, step: 0.5, value: +(+o.size).toFixed(1), 'aria-label': 'Font size' });
   size.onchange = () => { const v = Math.max(4, Math.min(200, +size.value || 12)); set('size', v); };
   const b = el('button', { type: 'button', class: 'tg', text: 'B', 'aria-pressed': String(!!o.bold), 'aria-label': 'Bold', onclick: () => { set('bold', !o.bold); renderProps(); } });
@@ -573,7 +578,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.7.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.8.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }
