@@ -2,13 +2,13 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.11.0';
-import { S, emit } from './state.js?v=2.11.0';
-import { toast } from './ui.js?v=2.11.0';
-import { icon } from './icons.js?v=2.11.0';
-import { showEmpty, updateChrome } from './app.js?v=2.11.0';
-import { scrollToPage } from './viewer.js?v=2.11.0';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES } from './scan.js?v=2.11.0';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.12.0';
+import { S, emit } from './state.js?v=2.12.0';
+import { toast } from './ui.js?v=2.12.0';
+import { icon } from './icons.js?v=2.12.0';
+import { showEmpty, updateChrome } from './app.js?v=2.12.0';
+import { scrollToPage } from './viewer.js?v=2.12.0';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES } from './scan.js?v=2.12.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -92,7 +92,7 @@ export async function openLive() {
 
 async function startStream() {
   const c = cam; if (!c) return;
-  c.error = null; c.errBox.hidden = true; c.hint('Starting the camera…');
+  c.error = null; c.errBox.hidden = true; delete c.root.dataset.mode; c.hint('Starting the camera…');
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (cam !== c) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -123,7 +123,8 @@ function showError(e) {
       el('button', { type: 'button', class: 'btn primary', 'data-act': 'cam-retry', text: 'Try again', onclick: () => startStream() }),
       el('button', { type: 'button', class: 'btn', 'data-act': 'cam-native2', text: 'Phone camera', onclick: () => { closeLive(); $('#fileScan').click(); } }),
       el('button', { type: 'button', class: 'btn', 'data-act': 'cam-photos2', text: 'Photos', onclick: () => { closeLive(); $('#fileScanPick').click(); } })));
-  c.errBox.hidden = false;
+  c.errBox.hidden = false; c.root.dataset.mode = 'error'; // only the message and its choices: no shutter or duplicate buttons without a camera
+  c.errBox.querySelector('[data-act="cam-retry"]').focus({ preventScroll: true });
 }
 export function closeLive() {
   const c = cam; if (!c) return;

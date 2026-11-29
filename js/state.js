@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.11.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.12.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -132,8 +132,17 @@ export function checkpoint() {
   redoStack.length = 0;
 }
 function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; emit('all'); }
-export function undo() { if (!undoStack.length) return false; redoStack.push(snap()); restore(undoStack.pop()); return true; }
-export function redo() { if (!redoStack.length) return false; undoStack.push(snap()); restore(redoStack.pop()); return true; }
+// Every Undo / Redo must visibly do something: steps recorded by an action that then changed nothing (a tap that drew
+// nothing, a value set to what it was) are skipped.
+const sameAs = (a, b) => { const k = (x) => JSON.stringify(x, (_, v) => v instanceof Map ? ['M', [...v]] : v instanceof Set ? ['S', [...v]] : ArrayBuffer.isView(v) ? ['U', v.length] : v); return k(a) === k(b); };
+function step(from, to) {
+  const now = snap();
+  while (from.length && sameAs(from.at(-1), now)) from.pop();
+  if (!from.length) return false;
+  to.push(now); restore(from.pop()); return true;
+}
+export function undo() { return step(undoStack, redoStack); }
+export function redo() { return step(redoStack, undoStack); }
 export const canUndo = () => undoStack.length > 0;
 export const canRedo = () => redoStack.length > 0;
 export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }

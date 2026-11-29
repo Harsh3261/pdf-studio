@@ -80,3 +80,13 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   Letter shape recovered; the same page (also dimmer) never captured twice; next page after a hand swap and after a swap
   in place; page cut off → "move back"; Auto off + shutter; Retake; Black & white; camera released in the background
   and restarted; Done; saved PDF; denied / no camera / no camera API; Scan page into an open PDF; phone touch layout.
+- `polish.mjs` – zoom menu (Fit width / Fit page / 50–400% / typed %, bad value refused, Escape / tap outside, fits a
+  phone); markup on photo pages gets a contrasting edge by itself (none on ordinary pages), Edge on/off, edge colour
+  follows the shape colour, edge printed in the saved PDF; drawing previews look like the finished mark (Photo Report
+  yellow + edge); Photo Report "Box"; no "Step x of y" label on any start screen. Desktop + phone touch.
+- `picker-real.mjs` – the custom colour picker with REAL mouse input: visible Chrome on Xvfb, OS-level mouse via
+  xdotool into Chrome's own colour-picker popup (page-level automation cannot reach that popup: its clicks land on the
+  page underneath, which rightly closes the picker). Click, 12-move drag, hue-slider drag and press-and-hold each set
+  the shape to exactly the picked colour while the picker stays open (main editor + Photo Report); click outside
+  closes it; Ctrl+Z goes back. Both "Photos" buttons of the no-camera screen open the system file dialog.
+  Needs Xvfb + xdotool (apt-get install xdotool).

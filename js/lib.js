@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.11.0';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.11.0';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.12.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.12.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.11.0', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.12.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -17,7 +17,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.11.0', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.12.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -91,6 +91,11 @@ export function rectFromAnchor(ax, ay, W, H, rot) {
 }
 
 // ---------- colours ----------
+// A thin edge that keeps a coloured line visible on any background (red on a red photo): dark for light and mid colours,
+// white for dark ones.
+export function edgeFor(hex) { const [r, g, b] = hexToRgb(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.25 ? '#ffffff' : '#1a1a1a'; }
+// pages that are a photo or scan (their picture is the page): markup drawn there gets an edge by default
+export const isPhotoPage = (entry) => !!entry && (entry.scan || (entry.objs || []).some(o => o.base && o.type === 'image'));
 export function hexToRgb(hex) {
   const h = (hex || '#000000').replace('#', '');
   const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);

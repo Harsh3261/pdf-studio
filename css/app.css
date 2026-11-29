@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.11.0');
+@import url('fonts.css?v=2.12.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -388,3 +388,12 @@ body.desc-open #propbar { display: none !important; }
 .cam.flash::after { content: ''; position: absolute; inset: 0; z-index: 3; background: #fff; pointer-events: none; animation: camflash .22s ease-out forwards; }
 @keyframes camflash { from { opacity: .65; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cam.flash::after { animation: none; opacity: 0; } }
+
+/* zoom menu */
+.zmenu { position: absolute; right: 10px; bottom: 62px; z-index: 14; display: flex; flex-direction: column; gap: 8px; padding: 10px; max-width: calc(100% - 20px); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.zrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.zrow .btn[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.zin { display: inline-flex; align-items: center; gap: 4px; }
+.zin input { width: 84px; min-height: 36px; font: inherit; font-size: 16px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.cam[data-mode="error"] .cam-bottom, .cam[data-mode="error"] [data-act="cam-auto"], .cam[data-mode="error"] .cam-stage { display: none; }
+.cam-err { max-height: calc(100% - 90px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
