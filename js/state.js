@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.17.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.18.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -145,11 +145,12 @@ export const S = {
   fileName: '',
   fileHandle: null,
   dirty: false,
+  marks: {},         // header & footer, watermark (marks.js)
 };
 
 // ---------- history ----------
 const undoStack = [], redoStack = [];
-const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots });
+const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks });
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 export function emit(kind = 'objs', detail) { S.dirty = true; for (const f of listeners) f(kind, detail); }
@@ -157,7 +158,7 @@ export function checkpoint() {
   undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift();
   redoStack.length = 0;
 }
-function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; emit('all'); }
+function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; S.marks = s.marks || {}; emit('all'); }
 // Every Undo / Redo must visibly do something: steps recorded by an action that then changed nothing (a tap that drew
 // nothing, a value set to what it was) are skipped.
 const sameAs = (a, b) => { const k = (x) => JSON.stringify(x, (_, v) => v instanceof Map ? ['M', [...v]] : v instanceof Set ? ['S', [...v]] : ArrayBuffer.isView(v) ? ['U', v.length] : v); return k(a) === k(b); };
