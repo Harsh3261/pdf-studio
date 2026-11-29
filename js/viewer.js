@@ -1,7 +1,7 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame } from './lib.js?v=2.10.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.10.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.10.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.10.1';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.10.1';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.10.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -10,7 +10,7 @@ export const V = {
   showCropFull: false, textEditMode: false, hooks: {},
 };
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
-const MAX_PIX = 14e6;
+const MAX_PIX = isIOS || isTouch ? 8e6 : 14e6; // per page on screen; phones share a small canvas memory budget
 let io;
 
 class PageView {
@@ -66,20 +66,22 @@ class PageView {
     if (this.entry.src) {
       await syncStorage(this.entry);
       this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE });
-      try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') return; console.warn(e); }
+      try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') { freeCanvas(c); return; } console.warn(e); }
       this.task = null;
     }
     c.className = 'pcanvas';
-    if (V.dragging === this.key) { this._pending = c; this.renderedScale = scale; this.renderedKey = key; return; } // never swap the canvas under a finger
-    this.canvas.replaceWith(c); this.canvas = c;
+    if (V.dragging === this.key) { if (this._pending !== c) freeCanvas(this._pending); this._pending = c; this.renderedScale = scale; this.renderedKey = key; return; } // never swap the canvas under a finger
+    const old = this.canvas; old.replaceWith(c); this.canvas = c; freeCanvas(old);
     this.renderedScale = scale; this.renderedKey = key;
     V.hooks.rendered?.(this);
   }
-  flushCanvas() { if (this._pending) { this.canvas.replaceWith(this._pending); this.canvas = this._pending; this._pending = null; } }
+  flushCanvas() { if (this._pending) { const old = this.canvas; old.replaceWith(this._pending); this.canvas = this._pending; this._pending = null; freeCanvas(old); } }
   renderKey() { return `${this.entry.src}:${this.entry.idx}:${this.entry.rot}:${(V.tool === 'crop' ? null : this.entry.crop)?.join(',')}`; }
   release() {
     if (this.task) { try { this.task.cancel(); } catch { } this.task = null; }
-    const c = el('canvas', { class: 'pcanvas' }); this.canvas.replaceWith(c); this.canvas = c;
+    const c = el('canvas', { class: 'pcanvas' }), old = this.canvas; old.replaceWith(c); this.canvas = c; freeCanvas(old);
+    freeCanvas(this._pending); this._pending = null;
+    try { this.meta?.page?.cleanup?.(); } catch { } // let pdf.js drop the page's decoded images too
     this.renderedScale = 0; this.forms.innerHTML = ''; this.textBoxes.innerHTML = '';
   }
   drawOverlay() {

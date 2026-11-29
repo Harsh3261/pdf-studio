@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.10.0';
-import { icon } from './icons.js?v=2.10.0';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.10.1';
+import { icon } from './icons.js?v=2.10.1';
 
 let sheetClose = null;
 export function openSheet(title, build, opts = {}) {
@@ -67,6 +67,27 @@ export function check(label, checked, onchange, small) {
   i.addEventListener('change', () => onchange(i.checked));
   return el('label', { class: 'chk' }, i, el('span', {}, label, small ? el('small', { text: small }) : null));
 }
+// The system colour picker (iPhone: Grid / Spectrum / Sliders) stays attached to its <input>. If that input is removed
+// while the picker is open, Safari's picker keeps sending colours to an element that no longer exists – that is a crash
+// on iPhone. So: while a picker is open nothing may rebuild the bar it sits in (pickerOpen / afterPicker), and the
+// flood of colours a Spectrum drag sends is applied once per frame.
+let openPicker = null;
+const afterClose = new Set();
+export const pickerOpen = () => !!(openPicker && openPicker.isConnected);
+export function afterPicker(fn) { afterClose.add(fn); }
+function pickerClosed(ci) {
+  if (ci && openPicker !== ci) return;
+  openPicker = null;
+  const fns = [...afterClose]; afterClose.clear();
+  for (const f of fns) { try { f(); } catch (e) { console.error(e); } }
+}
+document.addEventListener('pointerdown', (e) => { if (openPicker && e.target !== openPicker) pickerClosed(openPicker); }, true);
+// Calls fn at most once per frame with the latest value; flush() applies a waiting value straight away.
+function perFrame(fn) {
+  let v, waiting = false, raf = 0;
+  const run = () => { raf = 0; if (!waiting) return; waiting = false; fn(v); };
+  return { push(x) { v = x; waiting = true; if (!raf) raf = requestAnimationFrame(run); }, flush() { if (raf) { cancelAnimationFrame(raf); raf = 0; } run(); } };
+}
 export function swatches(colors, current, onpick, allowNone, custom = true) {
   const g = el('div', { class: 'grp' });
   const set = (v) => { for (const b of g.querySelectorAll('.sw')) b.setAttribute('aria-pressed', String(b.dataset.c === String(v))); };
@@ -74,7 +95,12 @@ export function swatches(colors, current, onpick, allowNone, custom = true) {
   for (const c of colors) g.append(el('button', { type: 'button', class: 'sw', 'data-c': c, style: `background:${c}`, title: c, 'aria-label': 'Colour ' + c, onclick: () => { set(c); onpick(c); } }));
   if (custom) {
     const ci = el('input', { type: 'color', class: 'sw', value: current && current.startsWith('#') ? current : '#000000', title: 'Custom colour', 'aria-label': 'Custom colour' });
-    ci.addEventListener('input', () => { set(''); onpick(ci.value); });
+    const live = perFrame((v) => onpick(v));
+    const opened = () => { openPicker = ci; };
+    ci.addEventListener('click', opened); ci.addEventListener('focus', opened);
+    ci.addEventListener('input', () => { opened(); set(''); live.push(ci.value); });
+    ci.addEventListener('change', () => { live.push(ci.value); live.flush(); setTimeout(() => pickerClosed(ci), 0); });
+    ci.addEventListener('blur', () => { live.flush(); pickerClosed(ci); });
     g.append(ci);
   }
   set(current);
@@ -83,8 +109,9 @@ export function swatches(colors, current, onpick, allowNone, custom = true) {
 export function range(label, min, max, step, value, oninput, fmt = (v) => v) {
   const out = el('span', { class: 'info', text: fmt(value) });
   const r = el('input', { type: 'range', min, max, step, value, 'aria-label': label });
-  r.addEventListener('input', () => { out.textContent = fmt(+r.value); oninput(+r.value, false); });
-  r.addEventListener('change', () => oninput(+r.value, true));
+  const live = perFrame((v) => oninput(v, false));
+  r.addEventListener('input', () => { out.textContent = fmt(+r.value); live.push(+r.value); });
+  r.addEventListener('change', () => { live.flush(); oninput(+r.value, true); });
   return el('div', { class: 'grp' }, el('label', { text: label }), r, out);
 }
 

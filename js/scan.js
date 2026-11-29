@@ -1,11 +1,11 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp } from './lib.js?v=2.10.0';
-import { S, emit, checkpoint } from './state.js?v=2.10.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.10.0';
-import { icon } from './icons.js?v=2.10.0';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.10.0';
-import { scrollToPage } from './viewer.js?v=2.10.0';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.10.1';
+import { S, emit, checkpoint } from './state.js?v=2.10.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.10.1';
+import { icon } from './icons.js?v=2.10.1';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.10.1';
+import { scrollToPage } from './viewer.js?v=2.10.1';
 
 // ---------------- image maths (pure; also used by the tests) ----------------
 function gray(img) { const { data, width: w, height: h } = img, g = new Float32Array(w * h); for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; return g; }
@@ -202,7 +202,8 @@ async function loadPhoto(file) {
     const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
     const full = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-    const shrink = (max) => { const k = Math.min(1, max / Math.max(c.width, c.height)), s = document.createElement('canvas'); s.width = Math.round(c.width * k); s.height = Math.round(c.height * k); s.getContext('2d').drawImage(c, 0, 0, s.width, s.height); return [s.getContext('2d').getImageData(0, 0, s.width, s.height), k]; };
+    im.src = ''; // the decoded full-size photo is no longer needed
+    const shrink = (max) => { const k = Math.min(1, max / Math.max(c.width, c.height)), s = document.createElement('canvas'); s.width = Math.round(c.width * k); s.height = Math.round(c.height * k); s.getContext('2d').drawImage(c, 0, 0, s.width, s.height); const d = s.getContext('2d').getImageData(0, 0, s.width, s.height); freeCanvas(s); return [d, k]; };
     const [small, ks] = shrink(420), [mid, km] = shrink(1400);
     return { full, small, ks, mid, km, canvas: c };
   } finally { URL.revokeObjectURL(url); }
@@ -217,7 +218,7 @@ function autoQuad() {
 export async function scanFiles(files) {
   const f = [...files].find(x => x.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(x.name)); if (!f) return;
   busy('Finding the page…');
-  try { const p = await loadPhoto(f); st = { ...p, ...prefs }; st.quad = autoQuad(); }
+  try { releaseScan(); const p = await loadPhoto(f); st = { ...p, ...prefs }; st.quad = autoQuad(); }
   catch (e) { toast(`That photo could not be read${/heic|heif/i.test(f.name) ? ' – pick it from Photos so the phone converts it' : ''}.`, true); return; }
   finally { busy(null); }
   cropStage();
@@ -246,6 +247,8 @@ function cropStage() {
   }, { kind: 'scan' });
 }
 let flat = null; // straightened full-size ImageData
+// A scan holds ~100 MB of pixels (photo, copies for finding edges, straightened page): hand it all back when done.
+function releaseScan() { if (st) freeCanvas(st.canvas); st = null; flat = null; }
 function lookStage() {
   busy('Straightening…');
   setTimeout(() => {
@@ -253,7 +256,7 @@ function lookStage() {
     openSheet('Scan · look', (b) => {
       const prev = el('canvas', { class: 'scan-prev' });
       const pk = Math.min(1, 900 / Math.max(flat.width, flat.height)), pw = Math.round(flat.width * pk), ph = Math.round(flat.height * pk);
-      const small = (() => { const c = document.createElement('canvas'); c.width = flat.width; c.height = flat.height; c.getContext('2d').putImageData(flat, 0, 0); const s = document.createElement('canvas'); s.width = pw; s.height = ph; s.getContext('2d').drawImage(c, 0, 0, pw, ph); return s.getContext('2d').getImageData(0, 0, pw, ph); })();
+      const small = (() => { const c = document.createElement('canvas'); c.width = flat.width; c.height = flat.height; c.getContext('2d').putImageData(flat, 0, 0); const s = document.createElement('canvas'); s.width = pw; s.height = ph; s.getContext('2d').drawImage(c, 0, 0, pw, ph); const d = s.getContext('2d').getImageData(0, 0, pw, ph); freeCanvas(c); freeCanvas(s); return d; })();
       prev.width = pw; prev.height = ph;
       let t; const show = () => { clearTimeout(t); t = setTimeout(() => prev.getContext('2d').putImageData(enhance(small, st.mode, st.contrast, st.sharpen), 0, 0), 30); };
       const chips = el('div', { class: 'seg scan-modes', role: 'group' }, ...MODES.map(([k, l]) => el('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(st.mode === k), text: l, onclick: (e) => { st.mode = prefs.mode = k; chips.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === k))); sliders.hidden = k === 'original'; show(); } })));
@@ -272,15 +275,18 @@ async function addPage() {
   try {
     await new Promise(r => setTimeout(r, 20));
     const res = enhance(flat, st.mode, st.contrast, st.sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
-    const mime = 'image/jpeg', bytes = new Uint8Array(await (await new Promise(r => c.toBlob(r, mime, st.mode === 'bw' ? 0.8 : 0.85))).arrayBuffer());
-    const id = uid('a'); S.assets.set(id, { id, bytes, mime, w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: mime })) });
-    const [pw, ph] = pageFor(c.width, c.height);
+    const mime = 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, st.mode === 'bw' ? 0.8 : 0.85));
+    const cw = c.width, ch = c.height; freeCanvas(c);
+    if (!blob) throw new Error('this device ran out of memory for the picture');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const id = uid('a'); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url: URL.createObjectURL(new Blob([bytes], { type: mime })) });
+    const [pw, ph] = pageFor(cw, ch);
     const fresh = !S.pages.length;
     if (fresh) startDoc('Scan.pdf'); else checkpoint();
     S.pages.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
     showEmpty(false); emit('pages'); S.dirty = true; updateChrome();
     const n = S.pages.length; setTimeout(() => scrollToPage(n - 1), 80);
-    flat = null;
+    releaseScan();
     openSheet('Page added', (b) => {
       b.append(el('p', { class: 'hint', text: `Page ${n} added to ${S.fileName || 'the PDF'}.` }),
         el('div', { class: 'save-actions' },
