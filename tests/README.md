@@ -67,3 +67,10 @@ Run these before every push. Both need Node, Playwright and Chrome.
   page asks for the corners by hand; harder photos (light table, page filling the frame, rotated 30°, busy background).
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.
+- `crash.mjs` – the iPhone "page crashed" class. A Spectrum-style flood of 90 colours on a selected rectangle (main
+  editor) and circle (Photo Report): the colour input never leaves the page while its picker is open (iPhone Safari
+  crashes if it does), a bar rebuild asked for meanwhile waits, the colour follows, one Undo takes the drag back.
+  Width slider dragged with mouse / finger is never rebuilt mid-drag. After zooming, every page canvas that left the
+  page was shrunk to 0×0 (iPhone frees canvas memory only then) and page canvases stay within budget. An A1 drawing:
+  export at 600 dpi and redaction stay within iPhone's 16.7 MP canvas limit and are not blank. A closed report's
+  photos are released, the new one shows. An uncaught error shows a message. Desktop + phone touch (iPhone browser id).

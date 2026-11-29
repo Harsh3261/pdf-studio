@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.10.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.10.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.10.0';
-import * as SH from './shapes.js?v=2.10.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.10.1';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.10.1';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.10.1';
+import * as SH from './shapes.js?v=2.10.1';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -535,7 +535,8 @@ async function applyRedactions(bytes, reds, progress, warn) {
   for (const [i, rects] of byPage) {
     progress(`Redacting page ${i + 1}…`);
     const page = await pdf.getPage(i + 1);
-    const vp = page.getViewport({ scale });
+    const u = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: capScale(u.width, u.height, scale) }); // a big drawing must not exceed the canvas limit (it would come out blank)
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
@@ -607,6 +608,7 @@ async function recompressImages(doc, presetKey, warn) {
     const fname = filters[k2] || 'raw';
     const W = d.lookup(N('Width'))?.asNumber?.(), H = d.lookup(N('Height'))?.asNumber?.();
     if (!W || !H || W * H < 40000) continue;
+    if (W * H > (isIOS ? 20e6 : 60e6)) continue; // decoding it would need too much memory on this device: keep as is
     const bpc = d.lookup(N('BitsPerComponent'))?.asNumber?.();
     let cs = d.lookup(N('ColorSpace'));
     let comps = 0;
@@ -665,7 +667,7 @@ export async function renderImages(bytes, indices, dpi, type, onPage) {
       const page = await pdf.getPage(i + 1);
       let scale = dpi / 72;
       const v1 = page.getViewport({ scale: 1 });
-      const maxPix = 40e6; if (v1.width * v1.height * scale * scale > maxPix) scale = Math.sqrt(maxPix / (v1.width * v1.height));
+      scale = capScale(v1.width, v1.height, scale);
       const vp = page.getViewport({ scale });
       const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
       const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);

@@ -1,17 +1,30 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.10.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.10.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.10.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.10.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.10.0';
-import { icon } from './icons.js?v=2.10.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.10.0';
-import * as Panels from './panels.js?v=2.10.0';
-import * as Report from './report.js?v=2.10.0';
-import * as Scan from './scan.js?v=2.10.0';
-import * as ViewerMod from './viewer.js?v=2.10.0';
-import * as StateMod from './state.js?v=2.10.0';
-import * as SaveMod from './save.js?v=2.10.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.10.1';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.10.1';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.10.1';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.10.1';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.10.1';
+import { icon } from './icons.js?v=2.10.1';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.10.1';
+import * as Panels from './panels.js?v=2.10.1';
+import * as Report from './report.js?v=2.10.1';
+import * as Scan from './scan.js?v=2.10.1';
+import * as ViewerMod from './viewer.js?v=2.10.1';
+import * as StateMod from './state.js?v=2.10.1';
+import * as SaveMod from './save.js?v=2.10.1';
+
+// Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
+let lastOops = 0;
+export function reportUncaught(err) {
+  const m = String(err?.message ?? err ?? '').trim();
+  // ignored: cancelled renders, and pdf.js noting that a document closed while it was still drawing (switching files)
+  if (!m || m === 'Script error.' || err?.name === 'AbortError' || /RenderingCancelled|ResizeObserver loop|cancell?ed|aborted|destroyed/i.test(m)) return;
+  console.error(err); (window.__oops ||= []).push(m);
+  const now = Date.now(); if (now - lastOops < 4000) return; lastOops = now;
+  try { toast(`Something went wrong (${m.slice(0, 90)}). Your work is still here – please try that again.`, true); } catch { }
+}
+window.addEventListener('error', (e) => reportUncaught(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => reportUncaught(e.reason));
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
@@ -21,7 +34,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.10.0';
+export const APP_VERSION = '2.10.1';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -191,7 +204,7 @@ async function onModelChange(kind, key) {
     if (V.current >= S.pages.length) V.current = Math.max(0, S.pages.length - 1);
   } else if (kind === 'crop') { const pv = viewFor(key); if (pv) { await pv.layout(); } }
   else if (kind === 'annots' || kind === 'form') rerender(key);
-  updateChrome(); renderProps();
+  updateChrome(); if (!barQuiet) renderProps();
 }
 function updateChrome() {
   $('#btnUndo').disabled = !canUndo(); $('#btnRedo').disabled = !canRedo();
@@ -215,6 +228,7 @@ function showEmpty(on) {
 
 // ---------- tabs and tools ----------
 export function setTab(id, silent) {
+  if (!TABS.some(t => t.id === id)) id = 'view'; // never remember a tab that does not exist (every later redraw would fail)
   const again = curTab === id && !$('#tray').hidden;
   curTab = id;
   for (const b of $$('.tab')) b.setAttribute('aria-selected', String(b.dataset.tab === id));
@@ -299,16 +313,21 @@ function updateBanner() {
 
 // ---------- property bar ----------
 let coalesce = { k: null, t: 0 };
-function mutateSel(fn, k) {
+// quiet: the change comes from a live control in the bar (colour picker, slider) – the bar already shows it and must
+// not be rebuilt under the finger (an open iPhone colour picker would lose its input: crash).
+let barQuiet = false;
+function mutateSel(fn, k, quiet = false) {
   const o = V.selected && findObj(V.selPage, V.selected); if (!o) return;
   const now = Date.now();
   if (coalesce.k !== k || now - coalesce.t > 900) checkpoint();
   coalesce = { k, t: now };
   fn(o); if (o.type === 'text' || o.type === 'textedit') fitText(o);
-  emit('objs', V.selPage);
+  barQuiet = quiet;
+  try { emit('objs', V.selPage); } finally { barQuiet = false; }
 }
 function setProp(tool, key, v, persist = true) { const pk = propKey(tool); P[pk] = { ...P[pk], [key]: v }; if (persist) saveProps(); }
 export function renderProps() {
+  if (pickerOpen()) { afterPicker(renderProps); return; } // never pull the bar out from under an open colour picker
   const pb = $('#propbar'); pb.innerHTML = '';
   if (!S.pages.length) { pb.hidden = true; return; }
   const o = V.selected && findObj(V.selPage, V.selected);
@@ -318,38 +337,38 @@ export function renderProps() {
   const colorCtl = (list, cur, apply, none) => swatches(S.report && list !== HILITE ? Report.MARKUP_COLOURS : list, cur, apply, none);
   if (o) {
     add(info(TYPE_LABEL[o.type] + (o.sig ? ` (visual ${o.sig})` : '')));
-    if (o.type === 'markup') { add(colorCtl(o.sub === 'highlight' ? HILITE : STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c'))); if (o.sub === 'highlight') add(range('Opacity', 0.15, 1, 0.05, o.opacity, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%')); add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true))); }
+    if (o.type === 'markup') { add(colorCtl(o.sub === 'highlight' ? HILITE : STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true))); if (o.sub === 'highlight') add(range('Opacity', 0.15, 1, 0.05, o.opacity, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%')); add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true))); }
     if (o.type === 'ink' || o.type === 'line' || o.type === 'shape') {
-      add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c')));
-      add(range('Width', 0.5, 12, 0.5, o.width, (v) => mutateSel(x => x.width = v, 'w'), v => v + 'pt'));
-      if (o.type === 'shape') add(el('label', { text: 'Fill' }), colorCtl(['#ffffff', ...STROKE.slice(0, 5)], o.fill, (c) => mutateSel(x => x.fill = c, 'f'), true));
-      add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'));
+      add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)));
+      add(range('Width', 0.5, 12, 0.5, o.width, (v) => mutateSel(x => x.width = v, 'w', true), v => v + 'pt'));
+      if (o.type === 'shape') add(el('label', { text: 'Fill' }), colorCtl(['#ffffff', ...STROKE.slice(0, 5)], o.fill, (c) => mutateSel(x => x.fill = c, 'f', true), true));
+      add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'));
       if (o.type === 'line') add(btn('arrow', o.arrow ? 'Arrow: on' : 'Arrow: off', () => mutateSel(x => x.arrow = !x.arrow, 'a')));
       add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true)));
     }
     if (o.description) descControls(add, o);
     else if (o.type === 'text' || o.type === 'textedit') {
       if (o.type === 'textedit' && o.srcFont) add(el('button', { type: 'button', class: 'info fontid' + (o.srcFont.kind === 'unknown' ? ' warn' : ''), 'data-kind': o.srcFont.kind, text: o.srcFont.short, title: o.srcFont.note, onclick: () => toast(o.srcFont.note, o.srcFont.kind === 'unknown') }));
-      textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k)); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage))));
+      textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k, k === 'color')); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage))));
     }
-    if (o.type === 'note') { add(colorCtl(HILITE, o.color, (c) => mutateSel(x => x.color = c, 'c'), false)); add(btn('edit', 'Open note', () => Panels.openNote(o, viewFor(V.selPage)))); }
-    if (o.type === 'stamp') add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'));
-    if (o.type === 'image') add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op'), v => Math.round(v * 100) + '%'), btn('rotr', 'Rotate', () => mutateSel(x => {
+    if (o.type === 'note') { add(colorCtl(HILITE, o.color, (c) => mutateSel(x => x.color = c, 'c', true), false)); add(btn('edit', 'Open note', () => Panels.openNote(o, viewFor(V.selPage)))); }
+    if (o.type === 'stamp') add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'));
+    if (o.type === 'image') add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'), btn('rotr', 'Rotate', () => mutateSel(x => {
       const f = frame(x.rect, x.rot || 0), cx = (x.rect[0] + x.rect[2]) / 2, cy = (x.rect[1] + x.rect[3]) / 2;
       x.rot = ((x.rot || 0) + 270) % 360; // a quarter turn clockwise
       const r = rectFromAnchor(0, 0, f.W, f.H, x.rot), hw = (r[2] - r[0]) / 2, hh = (r[3] - r[1]) / 2;
       x.rect = [cx - hw, cy - hh, cx + hw, cy + hh];
     }, 'rot' + Date.now())));
-    if (o.type === 'mark') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c')));
-    if (o.type === 'marker') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c')),
+    if (o.type === 'mark') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)));
+    if (o.type === 'marker') add(colorCtl(STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true)),
       el('button', { type: 'button', class: 'tg', text: '−', 'aria-label': 'Lower number', onclick: () => { mutateSel(x => x.n = Math.max(1, x.n - 1), 'n' + Date.now()); renderProps(); } }),
       el('span', { class: 'info', text: 'No. ' + o.n }),
       el('button', { type: 'button', class: 'tg', text: '+', 'aria-label': 'Raise number', onclick: () => { mutateSel(x => x.n = Math.min(999, x.n + 1), 'n' + Date.now()); renderProps(); } }));
-    if (o.type === 'whiteout') add(info(HELP.whiteout, true), colorCtl(['#ffffff', '#f5f5f0', '#000000'], o.color, (c) => mutateSel(x => x.color = c, 'c')));
+    if (o.type === 'whiteout') add(info(HELP.whiteout, true), colorCtl(['#ffffff', '#f5f5f0', '#000000'], o.color, (c) => mutateSel(x => x.color = c, 'c', true)));
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.10.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.10.1').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -437,6 +456,11 @@ async function askPassword(name, wrong) {
 }
 function startDoc(name) {
   for (const s of S.sources) s.pdf.destroy?.();
+  // Photos used by the document being closed: give their memory back (a long session of reports otherwise keeps every
+  // photo ever added). Photos picked for the NEW document are not on the old pages, so they stay. Saved signatures are
+  // rebuilt from their saved copy when next used.
+  const oldAssets = new Set(); for (const e of S.pages) for (const o of e.objs || []) if (o.asset) oldAssets.add(o.asset);
+  for (const id of oldAssets) { const a = S.assets.get(id); if (a?.url?.startsWith('blob:')) URL.revokeObjectURL(a.url); S.assets.delete(id); }
   S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.fileName = name; S.fileHandle = null; S.dirty = false; S.report = false;
   Report.leaveReportMode();
   resetCaches(); clearHistory(); select(null, null);
@@ -503,10 +527,12 @@ export async function fileToAsset(file, maxDim = 3000) {
       const g = c.getContext('2d');
       const png = file.type === 'image/png' || file.type === 'image/svg+xml' || file.type === 'image/gif' || file.type === 'image/webp';
       if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
-      g.drawImage(img, 0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height); img.src = ''; // let the full-size decode go before the next photo (iPhone)
       mime = png ? 'image/png' : 'image/jpeg';
-      bytes = new Uint8Array(await (await new Promise(r => c.toBlob(r, mime, 0.92))).arrayBuffer());
-      w = c.width; h = c.height;
+      const blob = await new Promise(r => c.toBlob(r, mime, 0.92));
+      w = c.width; h = c.height; c.width = c.height = 0; // give the canvas memory back straight away (iPhone)
+      if (!blob) throw new Error('This photo is too large for this device to read.');
+      bytes = new Uint8Array(await blob.arrayBuffer());
     }
     const id = uid('a');
     const a = { id, bytes, mime, w, h, url: URL.createObjectURL(new Blob([bytes], { type: mime })) };
@@ -583,7 +609,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.10.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.10.1').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

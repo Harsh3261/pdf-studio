@@ -1,16 +1,16 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.10.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.10.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.10.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.10.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.10.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.10.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.10.0';
-import { icon } from './icons.js?v=2.10.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.10.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.10.0';
-import { startScan } from './scan.js?v=2.10.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.10.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.10.1';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.10.1';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.10.1';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.10.1';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.10.1';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.10.1';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.10.1';
+import { icon } from './icons.js?v=2.10.1';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.10.1';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.10.1';
+import { startScan } from './scan.js?v=2.10.1';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.10.1';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -1061,8 +1061,10 @@ async function shrink(a, max, q) {
   const k = Math.min(1, max / Math.max(a.w, a.h));
   const c = document.createElement('canvas'); c.width = Math.round(a.w * k); c.height = Math.round(a.h * k);
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-  const bytes = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', q))).arrayBuffer());
-  const id = uid('a'); const n = { id, bytes, mime: 'image/jpeg', w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) };
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); const cw = c.width, ch = c.height; c.width = c.height = 0;
+  if (!blob) throw new Error('A photo could not be prepared on this device.');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const id = uid('a'); const n = { id, bytes, mime: 'image/jpeg', w: cw, h: ch, url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) };
   S.assets.set(id, n); return n;
 }
 async function createFromPhotos() {
