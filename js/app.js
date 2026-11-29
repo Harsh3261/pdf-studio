@@ -1,16 +1,16 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.9.1';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.9.1';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.9.1';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.9.1';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.1';
-import { icon } from './icons.js?v=2.9.1';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.9.1';
-import * as Panels from './panels.js?v=2.9.1';
-import * as Report from './report.js?v=2.9.1';
-import * as ViewerMod from './viewer.js?v=2.9.1';
-import * as StateMod from './state.js?v=2.9.1';
-import * as SaveMod from './save.js?v=2.9.1';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.9.2';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.9.2';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.9.2';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.9.2';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.2';
+import { icon } from './icons.js?v=2.9.2';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText } from './ui.js?v=2.9.2';
+import * as Panels from './panels.js?v=2.9.2';
+import * as Report from './report.js?v=2.9.2';
+import * as ViewerMod from './viewer.js?v=2.9.2';
+import * as StateMod from './state.js?v=2.9.2';
+import * as SaveMod from './save.js?v=2.9.2';
 
 const TABS = [
   { id: 'view', label: 'View', icon: 'view', def: 'hand', tools: [['hand', 'Pan', 'hand'], ['@search', 'Search', 'search'], ['@organize', 'Pages', 'grid'], ['@comments', 'Comments', 'list'], ['@fitw', 'Fit width', 'rect'], ['@fitp', 'Fit page', 'pages']] },
@@ -20,7 +20,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.9.1';
+export const APP_VERSION = '2.9.2';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -52,7 +52,7 @@ const HELP = {
   edittext: 'Tap any outlined line to edit it. The original text is covered and retyped; it stays in the file underneath (use Redact to remove it).',
   whiteout: 'Whiteout hides content visually only – the text underneath stays in the file. Use Redact to remove it.',
   redact: 'Drag over content to mark it. On save, marked pages are flattened to images with the areas blacked out – the content is permanently removed.',
-  crop: 'Drag the area to keep. The crop is saved as the page’s crop box (content outside is hidden, not deleted).',
+  crop: 'Drag the area to keep, then Done. Saved as the page’s size (every viewer shows the crop); content outside is hidden, not deleted – use Redact to remove it.',
   highlight: 'Drag across text to highlight it.', underline: 'Drag across text to underline it.', strike: 'Drag across text to strike it out.',
   sign: 'Choose a signature, then tap where it goes. This is a visual (image) signature, not a certificate-based digital signature.',
   initials: 'Choose initials, then tap where they go. Visual (image) only.',
@@ -126,6 +126,7 @@ function init() {
   H.afterPlace = () => { };
   H.toolDone = () => { const d = S.report ? 'select' : TABS.find(t => t.id === curTab).def; if (V.tool !== d) setTool(d); };
   V.hooks.zoomed = () => { updateIndicator(); Panels.refreshLive?.(); };
+  V.hooks.laidOut = () => updateIndicator();
   window.addEventListener('resize', debounce(async () => { if (V.fit && S.pages.length) { await layoutAll(); redrawAll(); Panels.refreshLive?.(); } if (!narrow()) closeTray(); setTab(curTab, true); }, 200));
   initDoubleTap();
   onChange(onModelChange);
@@ -280,7 +281,7 @@ export async function setTool(t) {
   if (DRAW_TOOLS.has(t) && V.selected) select(null, null);
   for (const pv of V.views.values()) pv.el.classList.toggle('drawing', DRAW_TOOLS.has(t));
   markTools(); renderProps(); updateBanner();
-  if ((prev === 'crop') !== (t === 'crop')) { await layoutAll(); redrawAll(); }
+  if ((prev === 'crop') !== (t === 'crop')) { await layoutAll(); redrawAll(); if (prev === 'crop') scrollToPage(V.current); } // leaving crop: show the cropped page
   rebuildLayers();
   if (t === 'image') { $('#fileImage').click(); }
   if ((t === 'sign' || t === 'initials') && !Panels.hasChosen(t)) Panels.openSign(t);
@@ -344,7 +345,7 @@ export function renderProps() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.9.1').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.9.2').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -578,7 +579,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.9.1').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.9.2').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

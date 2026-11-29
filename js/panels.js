@@ -1,15 +1,15 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.9.1';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.9.1';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.9.1';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.9.1';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.1';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.9.1';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.9.1';
-import { icon } from './icons.js?v=2.9.1';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.9.1';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.9.1';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.9.1';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.9.2';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.9.2';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.9.2';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.9.2';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.9.2';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.9.2';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.9.2';
+import { icon } from './icons.js?v=2.9.2';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.9.2';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.9.2';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.9.2';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -712,7 +712,7 @@ function renderGrid() {
       el('div', { class: 'tc' }), el('span', { class: 'tn', text: String(i + 1) + (e.rot ? ` · ${e.rot}°` : '') }), cb, handle);
     t.addEventListener('click', (ev) => { if (ev.target === cb || ev.target.closest('.drag')) return; scrollToPage(i); if (window.innerWidth < 900) closeSheet(); else renderGrid(); });
     handle.addEventListener('pointerdown', (ev) => startReorder(ev, e.key, t));
-    handle.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); movePage(e.key, i + (ev.key === 'ArrowLeft' ? -1 : 2)); } });
+    handle.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); movePage(e.key, i + (ev.key === 'ArrowLeft' ? -1 : 2)); setTimeout(() => document.querySelector(`#orgGrid .thumb[data-key="${e.key}"] .drag`)?.focus(), 0); } }); // keep focus on the moved page: press again to keep moving it
     grid.append(t); io.observe(t);
   });
 }

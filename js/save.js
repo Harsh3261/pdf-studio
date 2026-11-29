@@ -1,8 +1,8 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.9.1';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.9.1';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.9.1';
-import * as SH from './shapes.js?v=2.9.1';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints } from './lib.js?v=2.9.2';
+import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.9.2';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.9.2';
+import * as SH from './shapes.js?v=2.9.2';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -458,7 +458,9 @@ export async function buildPdf(opts = {}) {
   for (let i = 0; i < final.length; i++) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
-    if (e.crop) { const c = e.crop; page.setCropBox(c[0], c[1], c[2] - c[0], c[3] - c[1]); }
+    // crop: the page's boxes all become the crop (MediaBox too), so every viewer and printer shows exactly the crop —
+    // some apps ignore a CropBox alone. Content outside stays in the file, hidden (Redact removes content).
+    if (e.crop) { const c = e.crop, a = [c[0], c[1], c[2] - c[0], c[3] - c[1]]; page.setMediaBox(...a); page.setCropBox(...a); page.setTrimBox(...a); page.setBleedBox(...a); page.setArtBox(...a); }
     const objs = printObjs(e);
     if (!objs.length) continue;
     const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
@@ -473,6 +475,8 @@ export async function buildPdf(opts = {}) {
       await drawContent(base, page, o, fonts, imgCache);
     }
   }
+  // "Flatten comments" also covers comments that were already in the opened file (not only the ones added here)
+  if (flattenAnnots) for (const { page } of final) { try { flattenExistingAnnots(base, page); } catch (err) { warn('Some existing comments could not be flattened: ' + err.message); } }
   if (flattenForms && base.catalog.get(N('AcroForm'))) {
     try { base.getForm().flatten({ updateFieldAppearances: false }); }
     catch (err) { warn('Form could not be flattened: ' + err.message); }
@@ -484,6 +488,41 @@ export async function buildPdf(opts = {}) {
   let bytes = await base.save({ useObjectStreams: true, updateFieldAppearances: false });
   if (redactions.length) bytes = await applyRedactions(bytes, redactions, progress, warn);
   return { bytes, warnings };
+}
+
+// Burn a page's existing comment annotations into its content: each one's own appearance (AP /N) is drawn where the
+// annotation sits (BBox·Matrix mapped onto Rect, as the PDF spec places appearances) and the annotation is removed.
+// Links and form widgets stay (forms have their own flatten). An annotation without an appearance is left as it is.
+function flattenExistingAnnots(doc, page) {
+  const ctx = doc.context, annots = page.node.Annots(); if (!annots) return;
+  const keep = [], ops = [];
+  const num = (o) => (o && typeof o.asNumber === 'function') ? o.asNumber() : 0;
+  for (let i = 0; i < annots.size(); i++) {
+    const ref = annots.get(i), a = ctx.lookup(ref);
+    if (!(a instanceof PDFDict)) continue;
+    const sub = a.get(N('Subtype'))?.toString();
+    if (sub === '/Link' || sub === '/Widget') { keep.push(ref); continue; }
+    if (sub === '/Popup') continue; // the pop-up window of a note: dropped with it
+    if (num(a.get(N('F'))) & 2) continue; // hidden: nothing to draw
+    let ap = a.lookup(N('AP')); let nAp = ap instanceof PDFDict ? ap.get(N('N')) : null;
+    let stream = nAp ? ctx.lookup(nAp) : null;
+    if (stream instanceof PDFDict && !(stream instanceof PDFRawStream) && !stream.contents) { const as = a.get(N('AS')); stream = as ? ctx.lookup(stream.get(as)) : null; nAp = as ? (ap.get(N('N'))).get?.(as) : nAp; }
+    const rect = a.lookup(N('Rect')); if (!stream || !stream.dict || !rect) { keep.push(ref); continue; }
+    const sd = stream.dict, bb = sd.lookup(N('BBox')); if (!bb) { keep.push(ref); continue; }
+    const B = [0, 1, 2, 3].map(k => num(bb.lookup(k))), R = [0, 1, 2, 3].map(k => num(rect.lookup(k)));
+    const mtx = sd.lookup(N('Matrix')), M = mtx ? [0, 1, 2, 3, 4, 5].map(k => num(mtx.lookup(k))) : [1, 0, 0, 1, 0, 0];
+    const tp = (x, y) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]];
+    const pts = [tp(B[0], B[1]), tp(B[2], B[1]), tp(B[0], B[3]), tp(B[2], B[3])];
+    const tx0 = Math.min(...pts.map(p => p[0])), tx1 = Math.max(...pts.map(p => p[0])), ty0 = Math.min(...pts.map(p => p[1])), ty1 = Math.max(...pts.map(p => p[1]));
+    const rx0 = Math.min(R[0], R[2]), ry0 = Math.min(R[1], R[3]), sx = (Math.abs(R[2] - R[0]) || 1) / ((tx1 - tx0) || 1), sy = (Math.abs(R[3] - R[1]) || 1) / ((ty1 - ty0) || 1);
+    sd.set(N('Type'), N('XObject')); sd.set(N('Subtype'), N('Form'));
+    const sref = nAp instanceof PDFRef ? nAp : ctx.register(stream);
+    const name = page.node.newXObject('FlatA', sref);
+    ops.push(PL.pushGraphicsState(), PL.concatTransformationMatrix(sx, 0, 0, sy, rx0 - tx0 * sx, ry0 - ty0 * sy), PL.drawObject(name), PL.popGraphicsState());
+  }
+  if (!ops.length && keep.length === annots.size()) return;
+  if (ops.length) { wrapExisting(doc, page); page.pushOperators(...ops); }
+  if (keep.length) page.node.set(N('Annots'), ctx.obj(keep)); else page.node.delete(N('Annots'));
 }
 
 // Redaction: render each affected page with marks painted black, replace the page by that image.
