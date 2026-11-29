@@ -1,9 +1,10 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.17.0';
-import { S, srcById, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.17.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.17.0';
-import * as SH from './shapes.js?v=2.17.0';
-import * as UserFonts from './userfonts.js?v=2.17.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.18.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.18.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.18.0';
+import * as SH from './shapes.js?v=2.18.0';
+import * as UserFonts from './userfonts.js?v=2.18.0';
+import * as Marks from './marks.js?v=2.18.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -220,6 +221,29 @@ async function addAnnotation(doc, page, o, fonts, author) {
 }
 
 // ---------- page content ----------
+// Watermark: text at an angle, centred as the page is shown. Behind the page = its own content stream placed first,
+// so the page's text and pictures are drawn over it.
+async function drawWatermark(doc, page, w, fonts, behind) {
+  page.node.normalize();
+  const keep = [page.contentStream, page.contentStreamRef];
+  if (behind) { page.contentStream = undefined; page.contentStreamRef = undefined; }
+  const runs = await fontRuns(doc, fonts, { family: w.family, bold: w.bold, italic: false }, w.text);
+  const width = runs.reduce((s, r) => s + r.font.widthOfTextAtSize(r.text, w.size), 0);
+  const a = w.angle * Math.PI / 180, P = (x, y) => w.vp.convertToPdfPoint(x, y);
+  const c = P(w.cx, w.cy), t1 = P(w.cx + Math.cos(a), w.cy - Math.sin(a)), n1 = P(w.cx - Math.sin(a), w.cy - Math.cos(a));
+  const tx = [t1[0] - c[0], t1[1] - c[1]], nx = [n1[0] - c[0], n1[1] - c[1]], deg = Math.atan2(tx[1], tx[0]) * 180 / Math.PI;
+  let x = c[0] - tx[0] * width / 2 - nx[0] * 0.36 * w.size, y = c[1] - tx[1] * width / 2 - nx[1] * 0.36 * w.size;
+  const color = rgb(...hexToRgb(w.color));
+  for (const r of runs) {
+    page.drawText(r.text, { x, y, size: w.size, font: r.font, color, opacity: w.opacity, rotate: degrees(deg) });
+    const adv = r.font.widthOfTextAtSize(r.text, w.size); x += tx[0] * adv; y += tx[1] * adv;
+  }
+  if (behind) {
+    const ref = page.contentStreamRef, arr = page.node.Contents();
+    if (ref && arr instanceof PDFArray) { const k = arr.indexOf(ref); if (k > 0) { arr.remove(k); arr.insert(0, ref); } }
+    page.contentStream = keep[0]; page.contentStreamRef = keep[1];
+  }
+}
 function wrapExisting(doc, page) {
   const ctx = doc.context;
   page.node.normalize();
@@ -486,8 +510,13 @@ export async function buildPdf(opts = {}) {
     // crop: the page's boxes all become the crop (MediaBox too), so every viewer and printer shows exactly the crop —
     // some apps ignore a CropBox alone. Content outside stays in the file, hidden (Redact removes content).
     if (e.crop) { const c = e.crop, a = [c[0], c[1], c[2] - c[0], c[3] - c[1]]; page.setMediaBox(...a); page.setCropBox(...a); page.setTrimBox(...a); page.setBleedBox(...a); page.setArtBox(...a); }
+    // header & footer and watermark (document settings, numbered by the page's place in the saved file)
+    const pm = S.marks?.hf || S.marks?.wm ? await pageMeta(e) : null;
+    const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
+    if (wm?.behind) await drawWatermark(base, page, wm, fonts, true);
     if (e.ocr?.words?.length) { wrapExisting(base, page); await drawOcrText(base, page, e.ocr, fonts); }
-    const objs = printObjs(e);
+    const objs = hf.length ? [...printObjs(e), ...hf] : printObjs(e);
+    if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
     if (!objs.length) continue;
     const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);

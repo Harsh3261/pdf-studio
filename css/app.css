@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.17.0');
+@import url('fonts.css?v=2.18.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -494,3 +494,21 @@ body.desc-open #propbar { display: none !important; }
   .cmp-side { grid-column: 2; grid-row: 3 / 5; max-height: none; border-top: 0; border-left: 1px solid var(--line2); }
   .cmp-actions { grid-column: 2; grid-row: 5; border-left: 1px solid var(--line2); flex-direction: column; }
 }
+
+/* Header & footer, Watermark */
+.pm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pm-grid .field { min-width: 0; font-size: 14px; padding: 8px; }
+.pm-grid .pm-foot { grid-column: 1 / -1; margin: 6px 0 0; }
+.pm-tokens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.pm-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 14px; }
+.pm-row select.field { flex: 1 1 12em; min-width: 0; }
+.pm-row .chk { padding: 0; align-items: center; }
+.field.num { width: 5.5em; flex: none; }
+.pm-bates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin: 6px 0; }
+.pm-bates[hidden] { display: none; }
+.pm-f { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.pm-f .field { min-width: 0; }
+.pm-presets { margin: 4px 0 8px; max-width: 100%; }
+.pm-presets button { padding: 8px 10px; }
+.pm-acts { display: flex; gap: 8px; margin-top: 14px; }
+.pm-acts .btn.primary { flex: 1 1 auto; }

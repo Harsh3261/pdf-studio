@@ -1,7 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.17.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.17.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.17.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.18.0';
+import { drawMarks } from './marks.js?v=2.18.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.18.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.18.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -105,6 +106,7 @@ class PageView {
     setHitPad((COARSE ? 14 : 6) / V.zoom);
     svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
     for (const o of this.entry.objs) drawObj(o, this.g);
+    drawMarks(this.g, this.entry, idx, this.meta, drawObj); // header & footer, watermark (not selectable)
     // search hits
     for (let i = 0; i < V.hits.length; i++) {
       const h = V.hits[i]; if (h.key !== this.key) continue;

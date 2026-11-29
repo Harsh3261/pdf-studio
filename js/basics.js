@@ -1,11 +1,11 @@
 // Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
-import { PL, pdfjsLib, PDFJS_OPTS, el, baseName } from './lib.js?v=2.17.0';
-import { S, emit, checkpoint, addSource, srcById, pageMeta } from './state.js?v=2.17.0';
-import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.17.0';
-import { icon } from './icons.js?v=2.17.0';
-import { V } from './viewer.js?v=2.17.0';
-import { transformObj } from './objects.js?v=2.17.0';
-import { updateChrome } from './app.js?v=2.17.0';
+import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=2.18.0';
+import { S, emit, checkpoint, addSource, srcById, pageMeta } from './state.js?v=2.18.0';
+import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.18.0';
+import { icon } from './icons.js?v=2.18.0';
+import { V } from './viewer.js?v=2.18.0';
+import { transformObj } from './objects.js?v=2.18.0';
+import { updateChrome } from './app.js?v=2.18.0';
 
 // ---------------- page size ----------------
 export const SIZES = [['letter', 'Letter', 612, 792], ['a4', 'A4', 595.28, 841.89], ['legal', 'Legal', 612, 1008], ['a3', 'A3', 841.89, 1190.55], ['a5', 'A5', 419.53, 595.28], ['tabloid', 'Tabloid', 792, 1224]];
@@ -140,4 +140,32 @@ export async function openCopyText(build) {
       } })));
     show();
   }, { kind: 'copytext' });
+}
+
+// ---------- Print ----------
+// The document as it will be saved (your edits, header & footer, watermark included). A computer prints it through the
+// browser's own print dialog; an iPhone prints PDFs from the share sheet ("Print"), so it opens that.
+export async function printDoc(build) {
+  if (!S.pages.length) { toast('Open a PDF first.', true); return; }
+  busy('Preparing to print…');
+  let r = null;
+  try { r = await build({ skipRedactConfirm: false, compress: null }); } finally { busy(null); }
+  if (!r) return;
+  const name = S.fileName || 'document.pdf';
+  if (isIOS || (isTouch && canShareFiles())) {
+    const v = await modal('Print', 'The PDF is ready. Tap Print…, then choose “Print” in the list that opens.', [{ label: 'Close', value: null }, { label: 'Print…', primary: true, value: () => shareFile(r.bytes, name).then(() => 'shared').catch((e) => (e?.name === 'AbortError' ? 'cancel' : 'fail')) }]);
+    const res = await v;
+    if (res === 'fail') toast('Printing could not be opened here – use Save, then print from the Files app.', true);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([r.bytes], { type: 'application/pdf' }));
+  const f = el('iframe', { src: url, title: 'Print', 'aria-hidden': 'true', 'data-print': '1', style: 'position:fixed;right:0;bottom:0;width:2px;height:2px;border:0;opacity:0' });
+  const done = () => setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 120000);
+  f.addEventListener('load', () => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); toast('Opening the print dialog…'); }
+    catch { window.open(url, '_blank'); toast('The PDF opened in a new tab – print it from there.'); }
+    done();
+  }, { once: true });
+  document.body.append(f);
+  return f;
 }
