@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 // Description formatting in Photo Report: bold / italic on selected words, font + size, real faces in the PDF.
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || 'http://localhost:8080/';
@@ -81,6 +82,18 @@ async function run(mobile, out) {
   await click('#reportbar .rb[data-t="@pdf"]'); await p.waitForSelector('.save-status.ok', { timeout: 30000 });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
   await dl.saveAs(out); console.log(`${tag} saved ${out}`);
+  // the exported PDF keeps the styling: read which font each word on the photo page is drawn in
+  const used = JSON.parse(execFileSync('python3', ['-c', `
+import json, sys
+from pypdf import PdfReader
+u = {}
+def v(text, cm, tm, fd, fs):
+    if fd and text.strip(): u.setdefault(str(fd.get('/BaseFont', '?')).lstrip('/').split('+')[-1], []).append(text.strip())
+PdfReader(sys.argv[1]).pages[1].extract_text(visitor_text=v)
+print(json.dumps({k: ' '.join(x) for k, x in u.items()}))`, out]).toString());
+  const inFont = (re, word) => Object.entries(used).some(([f, t]) => re.test(f) && t.includes(word));
+  ok(inFont(/Bold(?!Italic)/, 'Bold') && inFont(/Bold(?!Italic)/, 'Typed bold') && inFont(/(?<!Bold)Italic|Oblique/, 'italic') && inFont(/(?<!Bold)Italic|Oblique/, 'typed italic') && !inFont(/Bold|Italic|Oblique/, 'serif font'),
+    `${tag} exported PDF keeps it: bold words in a bold font, italic words in an italic font, the rest regular (${Object.keys(used).join(', ')})`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }
