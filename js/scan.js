@@ -1,11 +1,13 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.10.1';
-import { S, emit, checkpoint } from './state.js?v=2.10.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.10.1';
-import { icon } from './icons.js?v=2.10.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.10.1';
-import { scrollToPage } from './viewer.js?v=2.10.1';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.11.0';
+import { S, emit, checkpoint } from './state.js?v=2.11.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.11.0';
+import { icon } from './icons.js?v=2.11.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.11.0';
+import { scrollToPage } from './viewer.js?v=2.11.0';
+import * as Live from './livescan.js?v=2.11.0';
+export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
 function gray(img) { const { data, width: w, height: h } = img, g = new Float32Array(w * h); for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]; return g; }
@@ -81,20 +83,36 @@ function quadAt(g, w, h, t) {
   }
   return checked >= 2 ? o : null;
 }
-// Sharpen the corners on a larger copy: for each side, find the strongest edge across it at many points, fit a straight
-// line through them (dropping outliers), and take the corners where neighbouring side lines meet.
-export function refineQuad(img, q) {
+// Sharpen the corners on a larger copy: for each side, find the paper's own edge across it at many points, fit a
+// straight line through them (dropping outliers), and take the corners where neighbouring side lines meet.
+// The paper's edge is the OUTERMOST strong step from lighter (inside) to darker (outside): a dark band, box or table
+// printed near the edge gives a stronger step, but it lies inside the paper's border and steps the other way at its top.
+// (A page darker than what it lies on falls back to the strongest step either way.)
+export function refineQuad(img, q, why) {
   const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 1), R = Math.hypot(w, h) * 0.02;
   const at = (x, y) => { const xi = clamp(Math.round(x), 0, w - 1), yi = clamp(Math.round(y), 0, h - 1); return g[yi * w + xi]; };
+  const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
   const lines = [];
   for (let i = 0; i < 4; i++) {
-    const a = q[i], b = q[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L, nx = -dy, ny = dx;
-    let pts = [];
-    for (let t = 0.08; t <= 0.92; t += 0.02) {
-      const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t; let bs = 0, bv = 0;
-      for (let s = -R; s <= R; s += 0.5) { const v = Math.abs(at(px + nx * (s + 1.5), py + ny * (s + 1.5)) - at(px + nx * (s - 1.5), py + ny * (s - 1.5))); if (v > bv) { bv = v; bs = s; } }
-      if (bv > 18) pts.push([px + nx * bs, py + ny * bs]);
-    }
+    const a = q[i], b = q[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L;
+    let nx = -dy, ny = dx; if (((a[0] + b[0]) / 2 - cx) * nx + ((a[1] + b[1]) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny; } // n points out of the page
+    const sample = (polar) => {
+      const pts = [];
+      for (let t = 0.08; t <= 0.92; t += 0.02) {
+        const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t, prof = []; let best = 0;
+        for (let s = -R; s <= R; s += 0.5) { const d = at(px + nx * (s - 1.5), py + ny * (s - 1.5)) - at(px + nx * (s + 1.5), py + ny * (s + 1.5)), v = polar ? d : Math.abs(d); prof.push(v); if (v > best) best = v; }
+        if (best <= 18) continue;
+        let k = prof.indexOf(best);
+        if (polar) { // the outermost strong step, then the top of that whole step (noise bumps on its flank don't count)
+          let o = prof.length - 1; while (o > 0 && prof[o] < best * 0.55) o--;
+          k = o; for (let j = o; j >= 0 && j > o - 16 && prof[j] >= best * 0.3; j--) if (prof[j] > prof[k]) k = j;
+        }
+        let f = 0; if (k > 0 && k < prof.length - 1) { const den = prof[k - 1] - 2 * prof[k] + prof[k + 1]; if (den < 0) f = clamp(0.5 * (prof[k - 1] - prof[k + 1]) / den, -0.5, 0.5); } // sub-pixel peak
+        const s = -R + (k + f) * 0.5; pts.push([px + nx * s, py + ny * s]);
+      }
+      return pts;
+    };
+    let pts = sample(true); if (pts.length < 12) pts = sample(false);
     let fit = null;
     for (let it = 0; it < 3 && pts.length >= 6; it++) {
       const mx = pts.reduce((s, p) => s + p[0], 0) / pts.length, my = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -103,15 +121,14 @@ export function refineQuad(img, q) {
       const dist = (p) => Math.abs((p[0] - mx) * -fit.d[1] + (p[1] - my) * fit.d[0]);
       const keep = pts.filter(p => dist(p) < (it === 0 ? 4 : 2)); if (keep.length === pts.length) break; pts = keep;
     }
-    if (!fit || pts.length < 6) return q; // a side we can't see well: keep the corners as they were
+    if (!fit || pts.length < 6) { why && (why.side = i, why.pts = pts.length); return q; } // a side we can't see well: keep the corners as they were
     lines.push(fit);
   }
   const meet = (l1, l2) => { const den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0]; if (Math.abs(den) < 1e-6) return null; const t = ((l2.p[0] - l1.p[0]) * l2.d[1] - (l2.p[1] - l1.p[1]) * l2.d[0]) / den; return [l1.p[0] + l1.d[0] * t, l1.p[1] + l1.d[1] * t]; };
   const out = [];
-  for (let i = 0; i < 4; i++) { const c = meet(lines[(i + 3) % 4], lines[i]); if (!c || Math.hypot(c[0] - q[i][0], c[1] - q[i][1]) > R * 1.5) return q; out.push(c); }
+  for (let i = 0; i < 4; i++) { const c = meet(lines[(i + 3) % 4], lines[i]); if (!c || Math.hypot(c[0] - q[i][0], c[1] - q[i][1]) > R * 1.5) { why && (why.corner = i, why.c = c); return q; } out.push(c); }
   return out;
 }
-// Homography mapping the output rectangle (0,0)-(W,H) onto the source quad [tl,tr,br,bl].
 export function homography(q, W, H) {
   const src = [[0, 0], [W, 0], [W, H], [0, H]], A = [], b = [];
   for (let i = 0; i < 4; i++) { const [x, y] = src[i], [u, v] = q[i]; A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v); }
@@ -191,9 +208,9 @@ export function pageFor(W, H) {
 }
 
 // ---------------- the Scan screen ----------------
-const MODES = [['auto', 'Auto (white page)'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
+export const MODES = [['auto', 'Auto (white page)'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
 let st = null; // { img (full ImageData ≤ 3000px), small (ImageData for detection), quad (full coords), mode, contrast, sharpen }
-const prefs = { mode: 'auto', contrast: 0.5, sharpen: 0.5 };
+export const prefs = { mode: 'auto', contrast: 0.5, sharpen: 0.5 };
 async function loadPhoto(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -223,7 +240,8 @@ export async function scanFiles(files) {
   finally { busy(null); }
   cropStage();
 }
-export function startScan() { $('#fileScan').click(); }
+// Live camera (traces the page on the video, captures by itself) where the browser allows it; otherwise the phone's camera app.
+export function startScan() { if (Live.liveSupported()) Live.openLive(); else $('#fileScan').click(); }
 function cropStage() {
   openSheet('Scan · edges', (b) => {
     const W = st.full.width, H = st.full.height;
@@ -270,22 +288,28 @@ function lookStage() {
     }, { kind: 'scan' });
   }, 30);
 }
+// Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
+export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
+  const res = enhance(flatImg, mode, contrast, sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
+  const mime = 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, mode === 'bw' ? 0.8 : 0.85));
+  const cw = c.width, ch = c.height; freeCanvas(c);
+  if (!blob) throw new Error('this device ran out of memory for the picture');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url });
+  const [pw, ph] = pageFor(cw, ch);
+  const fresh = !S.pages.length;
+  if (fresh) startDoc('Scan.pdf'); else checkpoint();
+  const key = uid('p');
+  S.pages.push({ key, src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
+  showEmpty(false); emit('pages'); S.dirty = true; updateChrome();
+  const n = S.pages.length; if (scroll) setTimeout(() => scrollToPage(n - 1), 80);
+  return { n, key, url, asset: id };
+}
 async function addPage() {
   busy('Cleaning up the page…');
   try {
     await new Promise(r => setTimeout(r, 20));
-    const res = enhance(flat, st.mode, st.contrast, st.sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
-    const mime = 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, st.mode === 'bw' ? 0.8 : 0.85));
-    const cw = c.width, ch = c.height; freeCanvas(c);
-    if (!blob) throw new Error('this device ran out of memory for the picture');
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const id = uid('a'); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url: URL.createObjectURL(new Blob([bytes], { type: mime })) });
-    const [pw, ph] = pageFor(cw, ch);
-    const fresh = !S.pages.length;
-    if (fresh) startDoc('Scan.pdf'); else checkpoint();
-    S.pages.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
-    showEmpty(false); emit('pages'); S.dirty = true; updateChrome();
-    const n = S.pages.length; setTimeout(() => scrollToPage(n - 1), 80);
+    const { n } = await pushScanPage(flat, st.mode, st.contrast, st.sharpen);
     releaseScan();
     openSheet('Page added', (b) => {
       b.append(el('p', { class: 'hint', text: `Page ${n} added to ${S.fileName || 'the PDF'}.` }),
