@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.19.0';
-import { drawMarks } from './marks.js?v=2.19.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.19.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.19.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.20.0';
+import { drawMarks } from './marks.js?v=2.20.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.20.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.20.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -126,11 +126,13 @@ class PageView {
           [[0, 1], [2, 1], [0, 3], [2, 3]].forEach(([xi, yi]) => {
             const cx = r[xi] + (xi === 0 ? -out : out), cy = r[yi] + (yi === 1 ? -out : out);
             svgEl('rect', { x: cx - hs / 2, y: cy - hs / 2, width: hs, height: hs, rx: hs * 0.25, class: 'handle', 'data-h': `${xi}${yi}`, 'vector-effect': 'non-scaling-stroke' }, this.g);
+            // what you see is a small dot on the corner; the grab area around it stays finger-sized (and see-through)
+            svgEl('circle', { cx: r[xi], cy: r[yi], r: (COARSE ? 5.5 : 4.5) / V.zoom, class: 'handle-dot', 'vector-effect': 'non-scaling-stroke' }, this.g);
           });
         }
         if (o.type === 'line') {
           const hs = (COARSE ? 24 : 11) / V.zoom;
-          [0, 2].forEach(i => svgEl('rect', { x: o.pts[i] - hs / 2, y: o.pts[i + 1] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': 'p' + i, 'vector-effect': 'non-scaling-stroke' }, this.g));
+          [0, 2].forEach(i => { svgEl('rect', { x: o.pts[i] - hs / 2, y: o.pts[i + 1] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': 'p' + i, 'vector-effect': 'non-scaling-stroke' }, this.g); svgEl('circle', { cx: o.pts[i], cy: o.pts[i + 1], r: (COARSE ? 5.5 : 4.5) / V.zoom, class: 'handle-dot', 'vector-effect': 'non-scaling-stroke' }, this.g); });
         }
       }
     }

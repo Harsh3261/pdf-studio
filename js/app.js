@@ -1,23 +1,23 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.19.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.19.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.19.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.19.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.19.0';
-import { icon } from './icons.js?v=2.19.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.19.0';
-import * as Panels from './panels.js?v=2.19.0';
-import * as Report from './report.js?v=2.19.0';
-import * as Scan from './scan.js?v=2.19.0';
-import * as ViewerMod from './viewer.js?v=2.19.0';
-import * as StateMod from './state.js?v=2.19.0';
-import * as SaveMod from './save.js?v=2.19.0';
-import * as Recent from './recent.js?v=2.19.0';
-import * as Basics from './basics.js?v=2.19.0';
-import * as Theme from './theme.js?v=2.19.0';
-import * as UserFonts from './userfonts.js?v=2.19.0';
-import * as Compare from './compare.js?v=2.19.0';
-import * as DocInfo from './docinfo.js?v=2.19.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.20.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.20.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.20.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.20.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.20.0';
+import { icon } from './icons.js?v=2.20.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.20.0';
+import * as Panels from './panels.js?v=2.20.0';
+import * as Report from './report.js?v=2.20.0';
+import * as Scan from './scan.js?v=2.20.0';
+import * as ViewerMod from './viewer.js?v=2.20.0';
+import * as StateMod from './state.js?v=2.20.0';
+import * as SaveMod from './save.js?v=2.20.0';
+import * as Recent from './recent.js?v=2.20.0';
+import * as Basics from './basics.js?v=2.20.0';
+import * as Theme from './theme.js?v=2.20.0';
+import * as UserFonts from './userfonts.js?v=2.20.0';
+import * as Compare from './compare.js?v=2.20.0';
+import * as DocInfo from './docinfo.js?v=2.20.0';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -40,7 +40,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@ocr', 'Searchable (OCR)', 'search'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.19.0';
+export const APP_VERSION = '2.20.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -153,6 +153,7 @@ function init() {
   V.hooks.laidOut = () => updateIndicator();
   window.addEventListener('resize', debounce(async () => { if (V.fit && S.pages.length) { await layoutAll(); redrawAll(); Panels.refreshLive?.(); } if (!narrow()) closeTray(); setTab(curTab, true); }, 200));
   initDoubleTap();
+  initLessInTheWay();
   onChange(onModelChange);
   initDrop(); initKeys(); initKeyboardInset();
   if ('launchQueue' in window) window.launchQueue.setConsumer(async (p) => { if (p.files?.length) openFiles(await Promise.all(p.files.map(h => h.getFile())), p.files[0]); });
@@ -320,11 +321,15 @@ export async function setTool(t) {
   if ((t === 'sign' || t === 'initials') && !Panels.hasChosen(t)) Panels.openSign(t);
 }
 const BANNER = { marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
+// the hint shows in full for a few seconds (or until the first stroke), then shrinks to just its Done button
+let bannerT = 0, bannerFor = null;
 function updateBanner() {
-  const t = V.tool, txt = BANNER[t];
-  $('#banner').hidden = !txt || !S.pages.length;
+  const t = V.tool, txt = BANNER[t], b = $('#banner');
+  b.hidden = !txt || !S.pages.length;
   if (txt) $('#bannerText').textContent = txt;
+  if (bannerFor !== t) { bannerFor = t; b.classList.remove('mini'); clearTimeout(bannerT); if (txt) bannerT = setTimeout(() => b.classList.add('mini'), 4000); }
 }
+export function bannerMini() { const b = $('#banner'); if (!b.hidden) { clearTimeout(bannerT); b.classList.add('mini'); } }
 
 // ---------- property bar ----------
 let coalesce = { k: null, t: 0 };
@@ -361,8 +366,18 @@ function mutateSel(fn, k, quiet = false) {
   try { emit('objs', V.selPage); } finally { barQuiet = false; }
 }
 function setProp(tool, key, v, persist = true) { const pk = propKey(tool); P[pk] = { ...P[pk], [key]: v }; if (persist) saveProps(); }
+// The tool options bar can be folded away (a small "Options" chip brings it back) so it doesn't take page room.
+const propsMin = () => { try { return localStorage.getItem('pdfstudio.propsMin') === '1'; } catch { return false; } };
+function setPropsMin(v) { try { localStorage.setItem('pdfstudio.propsMin', v ? '1' : '0'); } catch { } document.body.classList.toggle('props-min', v); }
 export function renderProps() {
-  if (pickerOpen()) { afterPicker(renderProps); return; } // never pull the bar out from under an open colour picker
+  if (pickerOpen()) { afterPicker(renderProps); return; }
+  renderPropsInner();
+  const pb = $('#propbar'), has = !pb.hidden && pb.childElementCount > 0;
+  document.body.classList.toggle('has-props', has);
+  document.body.classList.toggle('props-min', propsMin());
+  if (has) pb.prepend(el('button', { type: 'button', class: 'ib sm prop-fold', 'data-act': 'props-fold', 'aria-label': 'Hide the tool options', title: 'Hide the tool options', html: icon('down'), onclick: () => setPropsMin(true) }));
+}
+function renderPropsInner() {
   const pb = $('#propbar'); pb.innerHTML = '';
   if (!S.pages.length) { pb.hidden = true; return; }
   const o = V.selected && findObj(V.selPage, V.selected);
@@ -404,7 +419,7 @@ export function renderProps() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.19.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.20.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -648,7 +663,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.19.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.20.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }
@@ -696,3 +711,56 @@ const keepVisible = debounce((inp) => {
 export { keepVisible, updateChrome, showEmpty, startDoc, textBoxSize, newBlank };
 
 init();
+
+// ---------- keeping the controls out of the way ----------
+// The zoom / page pill fades while you scroll or after a few seconds untouched, and steps aside while a finger draws.
+// Long documents get a handle on the right edge to drag through the pages ("Page 23 / 71"). The tool options bar folds.
+function initLessInTheWay() {
+  const pill = $('#zoomPill'), sc = $('#scroller'), main = $('#main');
+  let idleT = 0;
+  const wake = () => { pill.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => pill.classList.add('idle'), 3500); };
+  pill.addEventListener('pointerdown', wake); pill.addEventListener('focusin', wake);
+  wake();
+  // drawing: the pill moves out of the way while a finger / pen is down on a page
+  sc.addEventListener('pointerdown', (e) => { if (DRAW_TOOLS.has(V.tool) && e.target.closest('.page')) { pill.classList.add('away'); bannerMini(); } }, true);
+  const back = () => pill.classList.remove('away');
+  window.addEventListener('pointerup', back, true); window.addEventListener('pointercancel', back, true);
+  // options chip (shown when the bar is folded)
+  const chip = el('button', { type: 'button', id: 'propChip', 'data-act': 'props-unfold', 'aria-label': 'Show the tool options', html: icon('more') + '<span>Options</span>', onclick: () => { setPropsMin(false); renderProps(); } });
+  main.append(chip);
+  // page scrubber
+  const thumb = el('div', { id: 'scrub', role: 'scrollbar', 'aria-label': 'Drag to move through the pages', 'aria-orientation': 'vertical', tabindex: '-1' }, el('span', { class: 'scrub-bar' }));
+  const bubble = el('div', { id: 'scrubTip', 'aria-live': 'polite' });
+  main.append(thumb, bubble);
+  let hideT = 0, drag = null;
+  const room = () => sc.scrollHeight - sc.clientHeight;
+  const track = () => { const top = 8, bottom = main.clientHeight - 64; return [top, Math.max(top + 40, bottom) - 44]; };
+  const pageAt = () => { const mid = sc.scrollTop + sc.clientHeight / 2; let best = 0; for (let i = 0; i < S.pages.length; i++) { const pv = V.views.get(S.pages[i].key); if (pv && pv.el.offsetTop <= mid) best = i; else break; } return best; };
+  const place = () => {
+    const long = S.pages.length >= 4 && room() > sc.clientHeight * 2;
+    thumb.hidden = bubble.hidden = !long; if (!long) return;
+    const [a, b] = track(), f = room() ? sc.scrollTop / room() : 0;
+    thumb.style.top = (a + f * (b - a)) + 'px'; bubble.style.top = (a + f * (b - a) + 6) + 'px';
+    thumb.setAttribute('aria-valuenow', String(pageAt() + 1)); thumb.setAttribute('aria-valuemax', String(S.pages.length));
+  };
+  const show = () => { thumb.classList.add('on'); clearTimeout(hideT); if (!drag) hideT = setTimeout(() => { thumb.classList.remove('on'); bubble.classList.remove('on'); }, 1600); };
+  sc.addEventListener('scroll', () => { place(); show(); pill.classList.add('idle'); clearTimeout(idleT); if (drag) bubble.textContent = `Page ${pageAt() + 1} / ${S.pages.length}`; }, { passive: true });
+  thumb.addEventListener('pointerdown', (e) => {
+    if (!thumb.classList.contains('on')) { show(); }
+    e.preventDefault(); e.stopPropagation(); thumb.setPointerCapture(e.pointerId);
+    const [a, b] = track(), r = main.getBoundingClientRect();
+    drag = { off: e.clientY - r.top - parseFloat(thumb.style.top || a) };
+    thumb.classList.add('on', 'drag'); bubble.classList.add('on'); bubble.textContent = `Page ${pageAt() + 1} / ${S.pages.length}`;
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const [a, b] = track(), r = main.getBoundingClientRect(), y = Math.min(b, Math.max(a, e.clientY - r.top - drag.off));
+    sc.scrollTop = ((y - a) / Math.max(1, b - a)) * room();
+  });
+  const end = () => { if (!drag) return; drag = null; thumb.classList.remove('drag'); show(); };
+  thumb.addEventListener('pointerup', end); thumb.addEventListener('pointercancel', end);
+  new ResizeObserver(() => place()).observe(main);
+  onChange(() => setTimeout(place, 50));
+  setTimeout(place, 300);
+}
+
