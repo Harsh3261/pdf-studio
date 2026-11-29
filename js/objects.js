@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.12.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.12.0';
-import * as SH from './shapes.js?v=2.12.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.13.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.13.0';
+import * as SH from './shapes.js?v=2.13.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -27,6 +27,16 @@ export function translateObj(o, dx, dy) {
   if (o.quads) o.quads = o.quads.map(mv);
   if (o.paths) o.paths = o.paths.map(mv);
   if (o.pts) o.pts = mv(o.pts);
+}
+// scale by s and move by (tx, ty) – used when a page changes size (sizes, line widths and text sizes scale too)
+export function transformObj(o, s, tx, ty) {
+  const mv = (a) => a.map((v, i) => v * s + (i % 2 ? ty : tx));
+  if (o.rect) o.rect = mv(o.rect);
+  if (o.cover) o.cover = mv(o.cover);
+  if (o.quads) o.quads = o.quads.map(mv);
+  if (o.paths) o.paths = o.paths.map(mv);
+  if (o.pts) o.pts = mv(o.pts);
+  for (const k of ['width', 'size', 'wrapW']) if (typeof o[k] === 'number') o[k] *= s;
 }
 export function fitText(o) { // keep top-left anchor, recompute box from content
   const f = frame(o.rect, o.rot || 0);

@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=2.12.0">
+<link rel="stylesheet" href="css/app.css?v=2.13.0">
 </head>
 <body>
 <div id="app">
@@ -37,6 +37,7 @@
         <div class="home">
           <h1>PDF Studio</h1>
           <p class="sub">Edit, sign and convert PDFs on this device. Your files never leave it.</p>
+          <section id="recent" class="recent" hidden aria-label="Recent files"></section>
           <div class="tiles" id="tiles"></div>
           <p class="hint" id="dropHint">You can also drop PDF files or photos anywhere on this window.</p>
         </div>
@@ -74,6 +75,6 @@
 <input type="file" id="fileReport" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=2.12.0"></script>
+<script type="module" src="js/app.js?v=2.13.0"></script>
 </body>
 </html>

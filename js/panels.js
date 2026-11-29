@@ -1,16 +1,18 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.12.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.12.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.12.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.12.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.12.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.12.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.12.0';
-import { icon } from './icons.js?v=2.12.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.12.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.12.0';
-import { startScan } from './scan.js?v=2.12.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.12.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.13.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.13.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.13.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.13.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage } from './objects.js?v=2.13.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.13.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.13.0';
+import * as Basics from './basics.js?v=2.13.0';
+import * as Recent from './recent.js?v=2.13.0';
+import { icon } from './icons.js?v=2.13.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.13.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.13.0';
+import { startScan } from './scan.js?v=2.13.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.13.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -39,6 +41,8 @@ export function action(a) {
     case 'compress': return openExport('compress');
     case 'images': return openExport('images');
     case 'close': return confirmClose();
+    case 'pagesize': return Basics.openPageSize();
+    case 'copytext': return Basics.openCopyText(build);
   }
 }
 export function insertIndex() {
@@ -787,7 +791,7 @@ export async function quickSave() {
     try {
       if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' });
       const w = await S.fileHandle.createWritable(); await w.write(r.bytes); await w.close();
-      S.dirty = false; updateChrome(); toast(`Saved to ${S.fileHandle.name} (${fmtBytes(r.bytes.length)}).`); reportWarnings(r.warnings); return;
+      S.dirty = false; updateChrome(); toast(`Saved to ${S.fileHandle.name} (${fmtBytes(r.bytes.length)}).`); reportWarnings(r.warnings); Recent.remember(r.bytes, S.fileHandle.name, S.pages.length); return;
     } catch (e) { if (e.name === 'AbortError') return; }
   }
   openSave();
@@ -832,7 +836,7 @@ export function openSave(opts = {}) {
   const handleBtn = S.fileHandle?.createWritable ? el('button', { type: 'button', class: 'btn big wide', disabled: true, text: 'Save over ' + S.fileHandle.name }) : null;
   const fileName = () => { const n = (nameIn.value.trim() || 'document').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.pdf$/i, ''); return n + '.pdf'; };
   nameIn.addEventListener('change', () => { S.fileName = fileName(); updateChrome(); });
-  const done = (how) => { S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); };
+  const done = (how) => { S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); if (prepared) Recent.remember(prepared.bytes, fileName(), S.pages.length); };
   shareBtn.onclick = () => { if (!prepared) return; S.fileName = fileName(); shareFile(prepared.bytes, fileName()).then(() => { done('Saved.'); closeSheet(); }).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); }); };
   dlBtn.onclick = () => { if (!prepared) return; download(prepared.bytes, fileName()); done(`Downloaded ${fileName()}`); };
   if (handleBtn) handleBtn.onclick = async () => { if (!prepared) return; try { if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' }); const w = await S.fileHandle.createWritable(); await w.write(prepared.bytes); await w.close(); done('Saved to ' + S.fileHandle.name); closeSheet(); } catch (e) { if (e.name !== 'AbortError') toast('Could not write to the original file – use Download.', true); } };

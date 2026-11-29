@@ -207,11 +207,13 @@ await fixtures();
   await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(500);
   const s7 = await H.save('photos.pdf'); const pi = sh('pdfimages', ['-list', s7.path]).split('\n').filter(l => /^\s+\d+\s+\d+\s+image/.test(l)).length;
   ok('Photos to PDF', /Pages:\s+2/.test(sh('pdfinfo', [s7.path])) && pi === 2, `2 pages, ${pi} embedded photos`);
-  // not built
-  const has = await p.evaluate(() => ({ txt: !!document.querySelector('[data-t="@copytext"], [data-t="@txt"]') || /\.txt|Copy text/i.test(document.body.innerHTML), recent: /Recent/i.test(document.querySelector('#empty')?.textContent || ''), resize: /A4|Letter/.test([...document.querySelectorAll('.tool span')].map(s => s.textContent).join(' ')) }));
-  ok('Copy text / save as .txt', has.txt, has.txt ? 'present' : 'NOT BUILT – no copy-text or .txt export in the app');
-  ok('Recent files', has.recent, has.recent ? 'present' : 'NOT BUILT – the home screen has no recent-files list');
-  ok('Page resize A4 ↔ Letter', has.resize, has.resize ? 'present' : 'NOT BUILT – no page-size change for existing pages (only Photos to PDF picks Letter/A4 when creating)');
+  // built in 2.13.0 (details: tests/basics.mjs)
+  const sheetOf = async (a, sel) => { await p.evaluate((a) => window.__pdfstudio.Panels.action(a), a); const h = await p.waitForSelector(sel, { timeout: 15000 }).catch(() => null); await p.click('#sheetClose').catch(() => { }); return !!h; };
+  const txtOk = await sheetOf('copytext', '#sheet .txt-out'), sizeOk = await sheetOf('pagesize', '#sheet [data-act="pagesize-apply"]');
+  const recentOk = await p.evaluate(async () => !!document.querySelector('#recent') && (await window.__pdfstudio.Recent.list()).length > 0);
+  ok('Copy text / save as .txt', txtOk, txtOk ? 'Export → Copy text opens the text with Copy and Save as .txt' : 'Copy text sheet did not open');
+  ok('Recent files', recentOk, recentOk ? 'files opened in this run are listed for the start screen' : 'no recent files remembered');
+  ok('Page resize A4 ↔ Letter', sizeOk, sizeOk ? 'Pages → Page size opens (Letter, A4, Legal, A3, A5, Tabloid)' : 'Page size sheet did not open');
   ok('No page errors (desktop)', !H.errs.length, H.errs.join(' | ') || 'none');
   await H.b.close();
 }
