@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.18.0';
-import { drawMarks } from './marks.js?v=2.18.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.18.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.18.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas } from './lib.js?v=2.19.0';
+import { drawMarks } from './marks.js?v=2.19.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, srcById, effRot } from './state.js?v=2.19.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.19.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -143,7 +143,14 @@ class PageView {
     this.forms.innerHTML = '';
     const interactive = ['hand', 'select', 'fill'].includes(V.tool);
     this.forms.classList.toggle('off', !interactive);
+    this.forms.classList.toggle('hand', V.tool === 'hand'); // links follow only with Pan (other tools work over them)
     for (const a of annots) {
+      if (a.subtype === 'Link' && !a.hidden && (a.url || a.unsafeUrl || a.dest != null || a.action)) {
+        const [x1, y1, x2, y2] = this.vpRect(a.rect), url = a.url || a.unsafeUrl;
+        const ln = el('a', { class: 'fw lnk', href: url || '#', 'aria-label': url ? `Link: ${url}` : 'Link to another place in the document', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px` });
+        ln.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); V.hooks.link?.(this, a); });
+        this.forms.append(ln); continue;
+      }
       if (a.subtype !== 'Widget' || !a.fieldType || a.hidden) continue;
       if (a.fieldType === 'Btn' && a.pushButton) continue;
       const [x1, y1, x2, y2] = this.vpRect(a.rect);

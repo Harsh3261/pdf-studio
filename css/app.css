@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.18.0');
+@import url('fonts.css?v=2.19.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -512,3 +512,22 @@ body.desc-open #propbar { display: none !important; }
 .pm-presets button { padding: 8px 10px; }
 .pm-acts { display: flex; gap: 8px; margin-top: 14px; }
 .pm-acts .btn.primary { flex: 1 1 auto; }
+
+/* Links, Bookmarks, Properties */
+.forms .lnk { display: block; pointer-events: none; border-radius: 2px; }
+.forms.hand .lnk { pointer-events: auto; cursor: pointer; }
+.forms.hand .lnk:hover, .forms.hand .lnk:focus-visible { background: rgba(31, 95, 214, .12); outline: 1px solid rgba(31, 95, 214, .5); }
+.link-url { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; color: var(--text); }
+#linkBack { position: absolute; left: 50%; transform: translateX(-50%); bottom: 64px; z-index: 13; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); background: var(--float); }
+.bm-acts { margin: 0 0 8px; }
+.bm-tree { display: grid; gap: 2px; }
+.bm-row { display: flex; align-items: center; gap: 2px; padding-left: calc(var(--d, 0) * 16px); }
+.bm-tw { width: 32px; flex: none; }
+.bm-go { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 10px; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; padding: 9px 6px; border-radius: 8px; min-height: 40px; }
+.bm-go:hover { background: var(--raised); }
+.bm-go.b .bm-t { font-weight: 700; } .bm-go.i .bm-t { font-style: italic; } .bm-go.dead { color: var(--muted); }
+.bm-t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.bm-p { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.props { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 13px; }
+.props dt { color: var(--muted); } .props dd { margin: 0; overflow-wrap: anywhere; }
+.pm-f + .pm-f { margin-top: 6px; }

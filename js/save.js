@@ -1,10 +1,11 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.18.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.18.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.18.0';
-import * as SH from './shapes.js?v=2.18.0';
-import * as UserFonts from './userfonts.js?v=2.18.0';
-import * as Marks from './marks.js?v=2.18.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.19.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.19.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.19.0';
+import * as SH from './shapes.js?v=2.19.0';
+import * as UserFonts from './userfonts.js?v=2.19.0';
+import * as Marks from './marks.js?v=2.19.0';
+import * as DocInfo from './docinfo.js?v=2.19.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -535,6 +536,19 @@ export async function buildPdf(opts = {}) {
   if (flattenForms && base.catalog.get(N('AcroForm'))) {
     try { base.getForm().flatten({ updateFieldAppearances: false }); }
     catch (err) { warn('Form could not be flattened: ' + err.message); }
+  }
+  // bookmarks: written fresh, pointing at each page's place in this file (yours once you changed them, else the files')
+  try {
+    const bm = S.bmEdited ? S.bookmarks : await DocInfo.deriveBookmarks();
+    const refOf = (key) => final.find(x => x.e.key === key)?.page.ref || null;
+    if (bm?.length || base.catalog.get(N('Outlines'))) DocInfo.writeOutline(base, bm || [], refOf, PL);
+  } catch (err) { warn('Bookmarks could not be written: ' + err.message); }
+  // document properties you edited (the file's XMP copy would otherwise show the old ones in some apps)
+  if (S.docInfo) {
+    const d = S.docInfo;
+    base.setTitle(d.title || '', { showInWindowTitleBar: !!d.title }); base.setAuthor(d.author || ''); base.setSubject(d.subject || '');
+    base.setKeywords((d.keywords || '').split(/[,;]\s*|\s+(?=\S)/).filter(Boolean));
+    base.catalog.delete(N('Metadata'));
   }
   sweepDangling(base);
   base.setProducer('PDF Studio (pdf-lib)'); base.setModificationDate(new Date());
