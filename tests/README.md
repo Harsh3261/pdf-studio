@@ -35,5 +35,10 @@ Run these before every push. Both need Node, Playwright and Chrome.
   the page list (one tap to any page), the description's own editor (opens typing, roomy, live under the photo, fit
   warning, one-step undo, size buttons keep typing focus, Escape/Done), the summary in the same editor, and the report
   tool surviving a resize. Desktop + phone touch.
+- `fontid.mjs` – fonts + identification: a PDF whose lines use Calibri (subset-tagged), Calibri Bold, ArialMT,
+  TimesNewRomanPSMT, Georgia Italic, Roboto, Segoe UI, Consolas, an unknown real name, and the made-up names
+  "CIDFont+F1" and "T1_0". Tapping each line names the font and size (toast + item bar) and picks: exact (bundled),
+  same-width twin, nearest, by style, or "can't be identified – pick one"; "exact" only for the bundled one. The 16 new
+  families are in the grouped menu, load on screen, and each retyped line is saved in its identified font.
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.

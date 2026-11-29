@@ -1,21 +1,40 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.7.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.8.0';
 
 export const FAMILIES = {
-  sans: { label: 'Sans (Helvetica)', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
-  serif: { label: 'Serif (Times)', css: 'Tinos', std: ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'], ttf: ['LiberationSerif-Regular', 'LiberationSerif-Bold', 'LiberationSerif-Italic', 'LiberationSerif-BoldItalic'] },
-  mono: { label: 'Mono (Courier)', css: 'Cousine', std: ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'], ttf: ['LiberationMono-Regular', 'LiberationMono-Bold', 'LiberationMono-Italic', 'LiberationMono-BoldItalic'] },
+  sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
+  serif: { label: 'Tinos (Times widths)', group: 'serif', css: 'Tinos', std: ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'], ttf: ['LiberationSerif-Regular', 'LiberationSerif-Bold', 'LiberationSerif-Italic', 'LiberationSerif-BoldItalic'] },
+  mono: { label: 'Cousine (Courier widths)', group: 'mono', css: 'Cousine', std: ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'], ttf: ['LiberationMono-Regular', 'LiberationMono-Bold', 'LiberationMono-Italic', 'LiberationMono-BoldItalic'] },
 };
 // Bundled families (OFL / Apache). files[i]: 0 regular, 1 bold, 2 italic, 3 bold italic (null = style not available).
+// [label, fallback for missing glyph runs, file slug, faces present, menu group]
 const EXTRA = {
   roboto: ['Roboto', 'sans', 'roboto'], 'open-sans': ['Open Sans', 'sans', 'open-sans'], lato: ['Lato', 'sans', 'lato'], montserrat: ['Montserrat', 'sans', 'montserrat'],
   oswald: ['Oswald (condensed)', 'sans', 'oswald', [1, 1, 0, 0]], merriweather: ['Merriweather', 'serif', 'merriweather'], 'playfair-display': ['Playfair Display', 'serif', 'playfair-display'],
-  'source-code-pro': ['Source Code Pro', 'mono', 'source-code-pro'], 'patrick-hand': ['Patrick Hand (handwriting)', 'sans', 'patrick-hand', [1, 0, 0, 0]],
-  caveat: ['Caveat (handwriting)', 'sans', 'caveat', [1, 1, 0, 0]], 'dancing-script': ['Dancing Script', 'serif', 'dancing-script', [1, 1, 0, 0]], pacifico: ['Pacifico', 'serif', 'pacifico', [1, 0, 0, 0]],
+  'source-code-pro': ['Source Code Pro', 'mono', 'source-code-pro'], 'patrick-hand': ['Patrick Hand (handwriting)', 'sans', 'patrick-hand', [1, 0, 0, 0], 'hand'],
+  caveat: ['Caveat (handwriting)', 'sans', 'caveat', [1, 1, 0, 0], 'hand'], 'dancing-script': ['Dancing Script', 'serif', 'dancing-script', [1, 1, 0, 0], 'hand'], pacifico: ['Pacifico', 'serif', 'pacifico', [1, 0, 0, 0], 'hand'],
+  // 2.8: free twins of common Office fonts (same letter widths) and close look-alikes of common document fonts
+  carlito: ['Carlito (Calibri widths)', 'sans', 'carlito'], caladea: ['Caladea (Cambria widths)', 'serif', 'caladea'], gelasio: ['Gelasio (Georgia widths)', 'serif', 'gelasio'],
+  inter: ['Inter', 'sans', 'inter'], 'noto-sans': ['Noto Sans', 'sans', 'noto-sans'], 'source-sans-3': ['Source Sans 3', 'sans', 'source-sans-3'], 'pt-sans': ['PT Sans', 'sans', 'pt-sans'],
+  'libre-franklin': ['Libre Franklin', 'sans', 'libre-franklin'], jost: ['Jost', 'sans', 'jost'], poppins: ['Poppins', 'sans', 'poppins'], 'roboto-condensed': ['Roboto Condensed', 'sans', 'roboto-condensed'],
+  'comic-neue': ['Comic Neue', 'sans', 'comic-neue'], 'eb-garamond': ['EB Garamond', 'serif', 'eb-garamond'], 'crimson-pro': ['Crimson Pro', 'serif', 'crimson-pro'], lora: ['Lora', 'serif', 'lora'],
+  inconsolata: ['Inconsolata', 'mono', 'inconsolata', [1, 1, 0, 0]],
 };
 const STY = ['400-normal', '700-normal', '400-italic', '700-italic'];
-for (const [k, [label, fallback, slug, has = [1, 1, 1, 1]]] of Object.entries(EXTRA)) {
-  FAMILIES[k] = { label, css: label.replace(/ \(.*\)$/, ''), fallback, woff: STY.map((s, i) => has[i] ? `${slug}-latin-${s}` : null) };
+for (const [k, [label, fallback, slug, has = [1, 1, 1, 1], group]] of Object.entries(EXTRA)) {
+  FAMILIES[k] = { label, css: label.replace(/ \(.*\)$/, ''), fallback, group: group || fallback, woff: STY.map((s, i) => has[i] ? `${slug}-latin-${s}` : null) };
+}
+// Font menu: grouped, alphabetical inside each group (the three base families first)
+export const FONT_GROUPS = [['sans', 'Sans serif'], ['serif', 'Serif'], ['mono', 'Monospaced'], ['hand', 'Handwriting & script']];
+export function fontOptions(sel, value) {
+  for (const [g, label] of FONT_GROUPS) {
+    const og = document.createElement('optgroup'); og.label = label;
+    const ks = Object.keys(FAMILIES).filter(k => FAMILIES[k].group === g).sort((a, b) => (FAMILIES[a].woff ? 1 : 0) - (FAMILIES[b].woff ? 1 : 0) || FAMILIES[a].label.localeCompare(FAMILIES[b].label));
+    for (const k of ks) { const o = document.createElement('option'); o.value = k; o.textContent = FAMILIES[k].label; og.append(o); }
+    sel.append(og);
+  }
+  sel.value = FAMILIES[value] ? value : 'sans';
+  return sel;
 }
 for (const f of Object.values(FAMILIES)) if (!f.woff) f.has = [1, 1, 1, 1]; else f.has = f.woff.map(Boolean);
 // The style actually used (screen and PDF agree): bold-italic → bold → italic → regular when missing.

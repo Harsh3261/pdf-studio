@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.7.0');
+@import url('fonts.css?v=2.8.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #6c7286;
@@ -328,3 +328,5 @@ body.desc-open #propbar { display: none !important; }
 .desc-tools .info.warn { color: var(--warn); }
 .desc-tools .tg { min-width: 40px; height: 40px; }
 .desc-tools .sel { height: 40px; }
+#propbar .fontid { background: none; border: 1px dashed var(--line2); border-radius: 8px; padding: 0 8px; height: 32px; font-size: 12px; color: var(--muted); white-space: nowrap; flex: none; }
+#propbar .fontid.warn { color: var(--warn); border-color: var(--warn); }

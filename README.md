@@ -7,7 +7,7 @@ Built by Harsh Patel
 ## Features
 - **View:** fast rendering of large files (only pages near the screen keep a canvas), thumbnails and page organizer, zoom (buttons, pinch, Ctrl+wheel, fit width/page), go to page, full-text search with *highlight all* and *mark all for redaction*.
 - **Comment:** highlight, underline and strike-through snapped to the text, sticky notes, freehand drawing, rectangle, ellipse, line, arrow and stamps (with optional date). Each is saved as a real PDF annotation with an appearance stream, so it is editable in Acrobat. A comments list can also delete existing annotations.
-- **Edit:** edit an existing line of text (cover and retype in a matched font, labelled in the app), add text in 15 font families, images, whiteout, crop.
+- **Edit:** edit an existing line of text — tapping it names the PDF's font and size, then retypes it in the same font when bundled, in a free same-width twin for Office fonts (Calibri → Carlito, Cambria → Caladea, Georgia → Gelasio, Arial/Helvetica → Arimo, Times → Tinos, Courier → Cousine), or in the nearest look-alike, always saying which; fonts a PDF keeps no real name for ("CIDFont+F1", "T1_0") are reported as unidentifiable and you pick. Add text in 31 font families, images, whiteout, crop.
 - **Forms:** fill existing text, multi-line, checkbox, radio and dropdown fields. Create new text, multi-line, checkbox, dropdown and signature fields. Optionally flatten.
 - **Sign:** drawn, typed (three script fonts) or uploaded signature and initials, saved on the device, placed freely or into signature fields. This is a visual signature, not a certificate-based digital signature.
 - **Pages:** merge/insert PDFs, images as pages, blank pages, reorder (drag), rotate, duplicate, delete, crop, extract, split (every N pages or by ranges, as a ZIP).
@@ -21,7 +21,7 @@ Built by Harsh Patel
 - No OCR, no certificate-based digital signatures, no PDF/A conversion and no JavaScript form actions.
 
 ## Libraries (vendored, no CDN)
-pdf.js 4.10.38 (Apache-2.0), pdf-lib 1.17 (MIT), @pdf-lib/fontkit (MIT). Fonts: Arimo, Tinos, Cousine, Roboto, Montserrat, Merriweather, Source Code Pro (Apache-2.0); Open Sans, Lato, Oswald, Playfair Display, Patrick Hand, Caveat, Dancing Script, Great Vibes, Pacifico, Space Grotesk, IBM Plex Mono, Liberation (SIL OFL 1.1); DejaVu Sans (Bitstream Vera licence).
+pdf.js 4.10.38 (Apache-2.0), pdf-lib 1.17 (MIT), @pdf-lib/fontkit (MIT). Fonts: Arimo, Tinos, Cousine, Roboto, Montserrat, Merriweather, Source Code Pro (Apache-2.0); Open Sans, Lato, Oswald, Playfair Display, Patrick Hand, Caveat, Dancing Script, Great Vibes, Pacifico, Space Grotesk, IBM Plex Mono, Carlito, Caladea, Gelasio, Inter, Noto Sans, Source Sans 3, PT Sans, Libre Franklin, Jost, Poppins, Roboto Condensed, Comic Neue, EB Garamond, Crimson Pro, Lora, Inconsolata, Liberation (SIL OFL 1.1); DejaVu Sans (Bitstream Vera licence).
 
 ## Deploying
 Serve the folder as-is (GitHub Pages root). When files change, bump `VERSION` in `sw.js` so installed copies update.
