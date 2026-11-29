@@ -90,3 +90,8 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   the shape to exactly the picked colour while the picker stays open (main editor + Photo Report); click outside
   closes it; Ctrl+Z goes back. Both "Photos" buttons of the no-camera screen open the system file dialog.
   Needs Xvfb + xdotool (apt-get install xdotool).
+- `basics.mjs` – Copy text (document as saved, added text included; this page / all; clipboard; .txt file), Page size
+  (Letter → A4 all pages: on screen and saved, original text moved/scaled exactly, form field moved with its value,
+  own marks scaled; Undo; this page only; Keep size warns about cutting; landscape stays landscape; rotated page;
+  photo page; protected file and Photo Report refused with a message), Recent files (open/save remembered, thumbnail,
+  reopen, survives reload, max 8, remove, Turn off/on, Clear). Desktop + phone touch.

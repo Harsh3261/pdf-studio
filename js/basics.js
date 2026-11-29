@@ -1,0 +1,141 @@
+// Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
+import { PL, pdfjsLib, PDFJS_OPTS, el, baseName } from './lib.js?v=2.13.0';
+import { S, emit, checkpoint, addSource, srcById, pageMeta } from './state.js?v=2.13.0';
+import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.13.0';
+import { icon } from './icons.js?v=2.13.0';
+import { V } from './viewer.js?v=2.13.0';
+import { transformObj } from './objects.js?v=2.13.0';
+import { updateChrome } from './app.js?v=2.13.0';
+
+// ---------------- page size ----------------
+export const SIZES = [['letter', 'Letter', 612, 792], ['a4', 'A4', 595.28, 841.89], ['legal', 'Legal', 612, 1008], ['a3', 'A3', 841.89, 1190.55], ['a5', 'A5', 419.53, 595.28], ['tabloid', 'Tabloid', 792, 1224]];
+export function sizeName(w, h) {
+  const a = Math.min(w, h), b = Math.max(w, h), m = SIZES.find(([, , W, H]) => Math.abs(W - a) < 2 && Math.abs(H - b) < 2);
+  return m ? m[1] : `${(a / 72).toFixed(2)} × ${(b / 72).toFixed(2)} in`;
+}
+// visible size of a page (crop and rotation applied)
+async function visibleSize(e) {
+  const m = await pageMeta(e), v = e.crop || m.view, w = v[2] - v[0], h = v[3] - v[1];
+  return ((m.rotate + (e.rot || 0)) % 180) ? [h, w] : [w, h];
+}
+// scale + translate every point-pair array of the page's own annotations (form fields included) like its content
+function moveAnnots(page, s, tx, ty) {
+  const annots = page.node.Annots(); if (!annots) return;
+  const ctx = page.doc.context, num = (v) => (v instanceof PL.PDFNumber ? v.asNumber() : null);
+  const map = (arr) => { const n = arr.asArray().map(num); return n.some(v => v === null) ? null : ctx.obj(n.map((v, k) => v * s + (k % 2 ? ty : tx))); };
+  for (let i = 0; i < annots.size(); i++) {
+    const a = annots.lookupMaybe(i, PL.PDFDict); if (!a) continue;
+    for (const key of ['Rect', 'QuadPoints', 'L', 'Vertices', 'CL']) { const arr = a.lookupMaybe(PL.PDFName.of(key), PL.PDFArray); const m = arr && map(arr); if (m) a.set(PL.PDFName.of(key), m); }
+    const ink = a.lookupMaybe(PL.PDFName.of('InkList'), PL.PDFArray);
+    if (ink) a.set(PL.PDFName.of('InkList'), ctx.obj(ink.asArray().map(x => { const arr = x instanceof PL.PDFArray ? x : ctx.lookup(x); return map(arr) || arr; })));
+  }
+}
+// the transform that puts box [x, y, w, h] onto a W × H page: scaled to fit (or kept) and centred
+const fitBox = (box, W, H, mode) => { const s = mode === 'fit' ? Math.min(W / box.w, H / box.h) : 1; return { s, tx: (W - box.w * s) / 2 - box.x * s, ty: (H - box.h * s) / 2 - box.y * s }; };
+// target size in the page's own (unrotated) units, keeping the page's visible orientation
+function target(box, rot, W0, H0) {
+  const visLand = rot % 180 ? box.h > box.w : box.w > box.h;
+  let [W, H] = visLand ? [Math.max(W0, H0), Math.min(W0, H0)] : [Math.min(W0, H0), Math.max(W0, H0)];
+  if (rot % 180) [W, H] = [H, W];
+  return [W, H];
+}
+export async function applyPageSize(entries, W0, H0, mode) {
+  const bySrc = new Map(), blanks = [];
+  for (const e of entries) if (e.src) { if (!bySrc.has(e.src)) bySrc.set(e.src, []); bySrc.get(e.src).push(e); } else blanks.push(e);
+  for (const sid of bySrc.keys()) { const src = srcById(sid); if (src.encrypted === true) throw new Error(`“${src.name}” is protected – unlock it first (Export → Unlock), then change the page size.`); if (src.encrypted === 'unparsable') throw new Error(`“${src.name}” cannot be rewritten, so its page size cannot be changed.`); }
+  checkpoint();
+  for (const [sid, list] of bySrc) {
+    const src = srcById(sid), doc = await PL.PDFDocument.load(src.bytes, { updateMetadata: false }), xf = new Map();
+    for (const e of list) {
+      if (xf.has(e.idx)) continue; // the same source page shown twice
+      const page = doc.getPage(e.idx), cb = page.getCropBox();
+      const box = e.crop ? { x: e.crop[0], y: e.crop[1], w: e.crop[2] - e.crop[0], h: e.crop[3] - e.crop[1] } : { x: cb.x, y: cb.y, w: cb.width, h: cb.height };
+      const rot = ((page.getRotation().angle + (e.rot || 0)) % 360 + 360) % 360, [W, H] = target(box, rot, W0, H0), t = fitBox(box, W, H, mode);
+      page.scaleContent(t.s, t.s); page.translateContent(t.tx, t.ty); moveAnnots(page, t.s, t.tx, t.ty);
+      page.setMediaBox(0, 0, W, H); page.setCropBox(0, 0, W, H); page.setTrimBox(0, 0, W, H); page.setBleedBox(0, 0, W, H); page.setArtBox(0, 0, W, H);
+      xf.set(e.idx, t);
+    }
+    // a new copy of the source (the old one stays for Undo); every page of it moves over, form values and deletions too
+    const nsrc = await addSource(await doc.save(), src.name);
+    for (const e of S.pages.filter(p => p.src === sid)) { const t = list.includes(e) ? xf.get(e.idx) : null; if (t) { for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty); e.crop = null; } e.src = nsrc.id; }
+    for (const bag of [S.formValues, S.delAnnots]) for (const k of Object.keys(bag)) if (k.startsWith(sid + '|')) bag[nsrc.id + k.slice(sid.length)] = bag[k];
+  }
+  for (const e of blanks) {
+    const v = e.crop || [0, 0, e.blank.w, e.blank.h], box = { x: v[0], y: v[1], w: v[2] - v[0], h: v[3] - v[1] };
+    const [W, H] = target(box, ((e.rot || 0) % 360 + 360) % 360, W0, H0), t = fitBox(box, W, H, mode);
+    for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty);
+    e.blank = { w: W, h: H }; e.crop = null;
+  }
+  S.dirty = true; emit('all'); updateChrome();
+}
+export async function openPageSize() {
+  if (!S.pages.length) return;
+  if (S.report) { toast('Photo Report pages keep their own layout – their size is set when the report is made.', true); return; }
+  const cur = S.pages[V.current] || S.pages[0];
+  const sizes = await Promise.all(S.pages.map(visibleSize)), names = sizes.map(([w, h]) => sizeName(w, h));
+  const curName = names[S.pages.indexOf(cur)], count = {}; for (const n of names) count[n] = (count[n] || 0) + 1;
+  const st = { size: curName === 'Letter' ? 'a4' : 'letter', scope: S.pages.length > 1 ? 'all' : 'this', mode: 'fit' };
+  openSheet('Page size', (b) => {
+    const chips = (k, opts) => { const g = el('div', { class: 'seg wrap', role: 'group' }); for (const [v, l] of opts) g.append(el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(st[k] === v), text: l, onclick: () => { st[k] = v; for (const x of g.children) x.setAttribute('aria-pressed', String(x.dataset.v === v)); } })); return g; };
+    b.append(
+      el('p', { class: 'hint', text: S.pages.length > 1 ? `Now: ${Object.entries(count).map(([n, c]) => `${c} × ${n}`).join(', ')}. This page: ${curName}.` : `This page is ${curName}.` }),
+      el('label', { class: 'lbl', text: 'New size' }), chips('size', SIZES.map(([k, l]) => [k, l])),
+      ...(S.pages.length > 1 ? [el('label', { class: 'lbl', text: 'Pages' }), chips('scope', [['this', `This page (${S.pages.indexOf(cur) + 1})`], ['all', `All ${S.pages.length} pages`]])] : []),
+      el('label', { class: 'lbl', text: 'Content' }), chips('mode', [['fit', 'Scale to fit'], ['keep', 'Keep its size']]),
+      el('p', { class: 'hint', text: 'Content is centred and keeps its proportions; landscape pages stay landscape. Your own marks move and scale with it. Undo puts it back.' }),
+      el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'pagesize-apply', html: icon('check') + '<span>Apply</span>', onclick: async () => {
+        const [, label, W, H] = SIZES.find(s => s[0] === st.size), list = st.scope === 'all' ? S.pages.slice() : [cur];
+        if (st.mode === 'keep') { const cut = (await Promise.all(list.map(visibleSize))).some(([w, h]) => Math.min(w, h) > Math.min(W, H) + 1 || Math.max(w, h) > Math.max(W, H) + 1); if (cut && !(await modal('Content may be cut', `${label} is smaller than ${list.length > 1 ? 'some of these pages' : 'this page'} in at least one direction. With “Keep its size” the edges outside ${label} will be cut off.`, [{ label: 'Cancel', value: false }, { label: 'Cut edges', value: true, danger: true }]))) return; }
+        busy('Changing page size…');
+        try { await applyPageSize(list, W, H, st.mode); closeSheet(); toast(`${list.length > 1 ? list.length + ' pages are' : 'The page is'} now ${label}.`); }
+        catch (e) { console.warn(e); toast(e.message || 'The page size could not be changed.', true); }
+        finally { busy(null); }
+      } })));
+  }, { kind: 'pagesize' });
+}
+
+// ---------------- copy text / save as .txt ----------------
+// Text of the document as it will be saved (your added text, edits and filled forms included), read back by pdf.js.
+export async function documentText(bytes, pages) {
+  const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes }).promise, out = [];
+  try {
+    for (const i of pages) {
+      const tc = await (await pdf.getPage(i + 1)).getTextContent();
+      out.push(tc.items.map(it => (it.str ?? '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+\n/g, '\n').trim());
+    }
+  } finally { pdf.destroy(); }
+  return out;
+}
+export async function openCopyText(build) {
+  if (!S.pages.length) return;
+  const cur = V.current;
+  const st = { scope: S.pages.length > 1 ? 'all' : 'this', pages: [] };
+  busy('Reading the text…');
+  let bytes = null;
+  try { const r = await build({ skipRedactConfirm: false, compress: null }); if (!r) return; bytes = r.bytes; }
+  finally { busy(null); }
+  const all = await documentText(bytes, S.pages.map((_, i) => i));
+  openSheet('Copy text', (b) => {
+    const ta = el('textarea', { class: 'field txt-out', readonly: '', rows: 12, 'aria-label': 'Text of the document', spellcheck: 'false' });
+    const info = el('p', { class: 'hint' });
+    const text = () => (st.scope === 'all' ? all.map((t, i) => all.length > 1 ? `— Page ${i + 1} —\n${t}` : t).join('\n\n') : all[cur]).trim();
+    const show = () => {
+      ta.value = text();
+      const idx = st.scope === 'all' ? all.map((_, i) => i) : [cur], empty = idx.filter(i => !all[i]);
+      info.textContent = `${ta.value.length.toLocaleString()} characters` + (empty.length ? ` · ${empty.length === idx.length ? (idx.length > 1 ? 'these pages have' : 'this page has') : 'page' + (empty.length > 1 ? 's ' : ' ') + empty.map(i => i + 1).join(', ') + (empty.length > 1 ? ' have' : ' has')} no text – ${empty.length > 1 ? 'they are pictures' : 'it is a picture'} (a scan or photo)` : '');
+    };
+    const g = el('div', { class: 'seg', role: 'group' }, ...[['this', `This page (${cur + 1})`], ['all', `All ${S.pages.length} pages`]].map(([v, l]) => el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(st.scope === v), text: l, onclick: () => { st.scope = v; for (const x of g.children) x.setAttribute('aria-pressed', String(x.dataset.v === v)); show(); } })));
+    if (S.pages.length > 1) b.append(g);
+    b.append(ta, info, el('div', { class: 'save-actions' },
+      el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'copy-text', html: icon('copy') + '<span>Copy</span>', onclick: async () => {
+        const t = ta.value; if (!t) { toast('There is no text to copy.', true); return; }
+        try { await navigator.clipboard.writeText(t); } catch { ta.removeAttribute('readonly'); ta.select(); const okc = document.execCommand?.('copy'); ta.setAttribute('readonly', ''); if (!okc) { toast('Copying is blocked here – select the text and copy it by hand.', true); return; } }
+        toast(`Copied ${t.length.toLocaleString()} characters.`);
+      } }),
+      el('button', { type: 'button', class: 'btn big wide', 'data-act': 'save-txt', html: icon('save') + '<span>Save as .txt</span>', onclick: async () => {
+        const t = ta.value; if (!t) { toast('There is no text to save.', true); return; }
+        await deliverFile(new TextEncoder().encode(t.replace(/\n/g, '\r\n') + '\r\n'), baseName(S.fileName || 'document') + (st.scope === 'all' ? '' : `-page${cur + 1}`) + '.txt', 'text/plain', `${t.length.toLocaleString()} characters`);
+      } })));
+    show();
+  }, { kind: 'copytext' });
+}
