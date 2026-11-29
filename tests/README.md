@@ -95,3 +95,8 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   own marks scaled; Undo; this page only; Keep size warns about cutting; landscape stays landscape; rotated page;
   photo page; protected file and Photo Report refused with a message), Recent files (open/save remembered, thumbnail,
   reopen, survives reload, max 8, remove, Turn off/on, Clear). Desktop + phone touch.
+- `swcache.mjs` – updates download only what changed: release A installed (every file kept by content fingerprint in
+  the shared cache), site switched to release B with one changed file; B takes over; only B's own code (≈1.4 MB, never
+  answered from A's files) and the changed file reach the server – no fonts, PDF worker or engines (whole app ≈18 MB);
+  the stale copy is dropped; served files match B byte for byte; offline B opens and loads its engine.
+  `GH_LOG=/tmp/gh-access.log` on tests/ghserver.py records what reaches the server.
