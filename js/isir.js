@@ -2,33 +2,37 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.27.0';
-import { S, checkpoint, emit, onChange, setBalloonLook } from './state.js?v=2.27.0';
-import { redrawAll } from './viewer.js?v=2.27.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.27.0';
-import { icon } from './icons.js?v=2.27.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.28.0';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel } from './state.js?v=2.28.0';
+import { redrawAll, V } from './viewer.js?v=2.28.0';
+import { select } from './tools.js?v=2.28.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.28.0';
+import { icon } from './icons.js?v=2.28.0';
 
 export const SAMPLES = 5;
-export const balloons = () => S.pages.flatMap((e, pi) => e.objs.filter(o => o.balloon).map(o => ({ o, pi }))).sort((a, b) => a.o.n - b.o.n);
+const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
+export const balloons = () => S.pages.flatMap((e, pi) => e.objs.filter(o => o.balloon).map(o => ({ o, pi }))).sort((a, b) => order(a.o, b.o));
 // keep the numbers 1…N without gaps (after a balloon is deleted or undone)
 export function renumber() {
-  // a balloon whose number is already taken (a page was duplicated) goes to the end, after the originals
+  // numbers close up (1 2 4 → 1 2 3); sub-balloons follow their number (4a → 3a); Custom balloons stay as typed
+  // (a label typed in a numbered balloon's sheet only changes what it shows; it keeps its place in the numbering)
+  // A balloon whose number + letter is already taken (a page was duplicated) goes to the end, after the originals.
   const seen = new Set(), keep = [], dup = [];
-  S.pages.forEach((e, pi) => e.objs.forEach(o => { if (!o.balloon) return; (seen.has(o.n) ? dup : keep).push({ o, pi }); seen.add(o.n); }));
-  keep.sort((a, b) => a.o.n - b.o.n);
-  let i = 0, changed = false;
-  for (const { o } of [...keep, ...dup]) { i++; if (o.n !== i) { o.n = i; changed = true; } }
+  S.pages.forEach((e, pi) => e.objs.forEach(o => { if (!o.balloon || o.free) return; const k = o.n + '|' + (o.sub || ''); (seen.has(k) ? dup : keep).push(o); seen.add(k); }));
+  const ns = [...new Set(keep.map(o => o.n))].sort((a, b) => a - b), map = new Map(ns.map((n, i) => [n, i + 1]));
+  let changed = false, next = ns.length;
+  for (const o of keep) { const v = map.get(o.n); if (o.n !== v) { o.n = v; changed = true; } }
+  const dmap = new Map(); for (const o of dup) { if (!dmap.has(o.n)) dmap.set(o.n, ++next); const v = dmap.get(o.n); if (o.n !== v) { o.n = v; changed = true; } }
   return changed;
 }
-// a deleted / undone balloon closes the gap in the numbering
-let fixing = false;
-let lastBuild = null;
+// a deleted / undone balloon closes the gap in the numbering; the open table follows at once
+let fixing = false, lastBuild = null;
+export { bLabel };
 onChange((kind) => {
   if (fixing || !['objs', 'all', 'pages'].includes(kind)) return;
   fixing = true;
   try {
     if (renumber()) redrawAll();
-    // the table, if it is open, shows the change at once (Undo, a page duplicated or deleted…)
     const sh = document.querySelector('#sheet[data-kind="isir"]');
     if (sh && !sh.hidden && !sh.contains(document.activeElement?.closest?.('input') || null)) openIsir(lastBuild);
   } finally { fixing = false; }
@@ -69,7 +73,7 @@ const RES = { pass: 'PASS', fail: 'FAIL', open: '—', ref: 'REF' };
 export function openBalloon(o) {
   let saved = false;
   const touch = () => { if (!saved) { checkpoint(); saved = true; } S.dirty = true; };
-  openSheet(`Balloon ${o.n}`, (b) => {
+  openSheet(`Balloon ${bLabel(o)}`, (b) => {
     const sp = o.spec;
     const f = (label, key, attrs = {}) => { const i = el('input', { class: 'field', value: sp[key] ?? '', 'aria-label': label, 'data-spec': key, autocomplete: 'off', ...attrs }); i.addEventListener('input', () => { touch(); sp[key] = i.value; upd(); }); return el('label', { class: 'pm-f' }, el('span', { text: label }), i); };
     const numA = { inputmode: 'decimal' };
@@ -104,7 +108,7 @@ export function openBalloon(o) {
       const L = limits(sp);
       lim.textContent = sp.kind === 'ref' ? 'Basic / reference: not measured.' : sp.kind === 'attr' ? 'Each sample: OK or NG.' : L ? `Accept ${L.lo == null ? '…' : fmt(L.lo)} to ${L.hi == null ? '…' : fmt(L.hi)} ${sp.unit || ''}` : 'Type the nominal and tolerance (or min / max) to judge the values.';
       acts.querySelectorAll('[data-j]').forEach(j => { const r = judge(sp, o.actual[+j.dataset.j]); j.textContent = r ? RES[r] : ''; j.className = 'isir-j ' + (r || ''); });
-      const r = result(o); verdict.textContent = `Balloon ${o.n}: ${RES[r] === '—' ? 'not measured yet' : RES[r]}`; verdict.className = 'isir-verdict ' + r;
+      const r = result(o); verdict.textContent = `Balloon ${bLabel(o)}: ${RES[r] === '—' ? 'not measured yet' : RES[r]}`; verdict.className = 'isir-verdict ' + r;
     };
     // the balloon's look: filled disc or see-through ring, outline and number colours; kept for the next balloons
     const PRESETS = [['Red disc', { color: '#d62828', edge: '#ffffff', ink: '#ffffff' }], ['Red ring', { color: null, edge: '#d62828', ink: '#d62828' }], ['Blue ring', { color: null, edge: '#1d4ed8', ink: '#1d4ed8' }], ['Black ring', { color: null, edge: '#111111', ink: '#111111' }]];
@@ -118,20 +122,29 @@ export function openBalloon(o) {
       if (all.firstChild.checked) for (const { o: x } of balloons()) Object.assign(x, { color: o.color, edge: o.edge, ink: o.ink });
       paintLook(); emit('objs', S.pages.find(e => e.objs.includes(o))?.key);
     };
-    const paintLook = () => { pc.setAttribute('fill', o.color || 'none'); pc.setAttribute('stroke', o.edge); pt.setAttribute('fill', o.ink); pt.textContent = String(o.n); };
+    const paintLook = () => { pc.setAttribute('fill', o.color || 'none'); pc.setAttribute('stroke', o.edge); pt.setAttribute('fill', o.ink); pt.textContent = bLabel(o); pt.setAttribute('font-size', bLabel(o).length > 2 ? 10 : 14); };
     const row = (label, key, none) => el('div', { class: 'isir-lrow' }, el('span', { text: label }), swatches(COLS, o[key] ?? null, (c) => setLook({ [key]: c }), none));
     look.append(el('summary', {}, preview, el('span', { text: 'Balloon look' })),
       el('div', { class: 'isir-presets' }, ...PRESETS.map(([l, v]) => el('button', { type: 'button', class: 'cam-chip isir-preset', 'data-preset': l, text: l, onclick: () => { setLook(v); look.querySelectorAll('.isir-lrow').forEach(r => r.remove()); look.append(row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), all); } }))),
       row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), all);
     all.firstChild.addEventListener('change', () => { if (all.firstChild.checked) setLook({}); });
     paintLook();
-    b.append(el('div', { class: 'lbl', text: 'Characteristic' }), desc, kinds, tolBox, mmBox, refBox, lim, acts, verdict, look,
+    // its label: the number (3), a sub-balloon (3a), or anything you type (A1, 12-2 …); empty = back to the number
+    const auto = String(o.n) + (o.sub || '');
+    const lab = el('input', { class: 'field isir-label', value: o.label || '', placeholder: auto, 'aria-label': 'Balloon label', 'data-spec': 'label', autocomplete: 'off', autocapitalize: 'off', maxlength: 8 });
+    lab.addEventListener('input', () => { touch(); const v = lab.value.trim(); if (v && v !== auto) o.label = v; else delete o.label; const t = $('#sheetTitle'); if (t) t.textContent = `Balloon ${bLabel(o)}`; paintLook(); upd(); emit('objs', S.pages.find(e => e.objs.includes(o))?.key); });
+    const labRow = el('div', { class: 'isir-lrow' }, el('span', { text: 'Label' }), lab, el('span', { class: 'hint', text: 'e.g. 3a, A1 – empty: ' + auto }));
+    b.append(labRow, el('div', { class: 'lbl', text: 'Characteristic' }), desc, kinds, tolBox, mmBox, refBox, lim, acts, verdict, look,
       el('div', { class: 'save-actions pm-acts' },
         el('button', { type: 'button', class: 'btn primary big', 'data-act': 'balloon-done', html: icon('check') + '<span>Done</span>', onclick: () => { closeSheet(); } }),
         el('button', { type: 'button', class: 'btn', 'data-act': 'isir-open', html: icon('list') + '<span>All balloons</span>', onclick: () => openIsir() })));
     show(); upd();
     if (!sp.desc) setTimeout(() => desc.focus({ preventScroll: true }), 50);
-  }, { kind: 'balloon', onClose: () => emit('objs', S.pages.find(e => e.objs.includes(o))?.key) });
+  }, { kind: 'balloon', onClose: () => {
+    emit('objs', S.pages.find(e => e.objs.includes(o))?.key);
+    // still ballooning: nothing stays selected, so the options show what the next tap puts down (Next / Sub / Custom)
+    if (V.tool === 'balloon' && V.selected === o.id) select(null, null);
+  } });
 }
 
 // ---------- the table ----------
@@ -149,8 +162,8 @@ export function openIsir(build) {
     if (!all.length) list.append(el('p', { class: 'hint', text: 'No balloons yet. Choose Balloon, then tap each dimension on the drawing.' }));
     for (const { o, pi } of all) {
       const r = result(o);
-      list.append(el('button', { type: 'button', class: 'isir-row ' + r, 'data-balloon': o.n, onclick: () => openBalloon(o) },
-        el('span', { class: 'isir-n', text: String(o.n) }), el('span', { class: 'isir-d', text: `${o.spec.desc || 'Characteristic'} · ${specText(o.spec) || 'no spec yet'} · p.${pi + 1}` }), el('b', { class: 'isir-r', text: RES[r] })));
+      list.append(el('button', { type: 'button', class: 'isir-row ' + r, 'data-balloon': bLabel(o), onclick: () => openBalloon(o) },
+        el('span', { class: 'isir-n', text: bLabel(o) }), el('span', { class: 'isir-d', text: `${o.spec.desc || 'Characteristic'} · ${specText(o.spec) || 'no spec yet'} · p.${pi + 1}` }), el('b', { class: 'isir-r', text: RES[r] })));
     }
     b.append(el('div', { class: 'isir-sum', 'data-isir': 'summary', text: `${all.length} balloon${all.length === 1 ? '' : 's'} · ${counts.pass} pass · ${counts.fail} fail · ${counts.open} not measured${counts.ref ? ` · ${counts.ref} reference` : ''}` }),
       list, el('div', { class: 'lbl', text: 'Report header' }), head,
@@ -187,7 +200,7 @@ export async function tableBytes(drawingBytes) {
     p.drawLine({ start: { x: M, y: y - 16 }, end: { x: PW - M, y: y - 16 }, thickness: 0.8, color: ink }); y -= 16;
     for (const { o, pi } of all.slice(pg * perPage, (pg + 1) * perPage)) {
       const L = limits(o.spec), r = result(o);
-      const cells = [String(o.n), o.spec.desc || '', specText(o.spec), L?.lo == null ? '' : fmt(L.lo), L?.hi == null ? '' : fmt(L.hi), ...Array.from({ length: SAMPLES }, (_, k) => o.spec.kind === 'ref' ? '' : (o.actual?.[k] ?? '')), RES[r], String(pi + 1)];
+      const cells = [bLabel(o), o.spec.desc || '', specText(o.spec), L?.lo == null ? '' : fmt(L.lo), L?.hi == null ? '' : fmt(L.hi), ...Array.from({ length: SAMPLES }, (_, k) => o.spec.kind === 'ref' ? '' : (o.actual?.[k] ?? '')), RES[r], String(pi + 1)];
       x = M;
       cells.forEach((c, k) => {
         const w = cols[k][1], j = k >= 5 && k < 5 + SAMPLES ? judge(o.spec, o.actual?.[k - 5]) : null;
