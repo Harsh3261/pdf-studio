@@ -1,12 +1,12 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.34.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.34.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.34.0';
-import * as SH from './shapes.js?v=2.34.0';
-import * as UserFonts from './userfonts.js?v=2.34.0';
-import * as DocFonts from './docfonts.js?v=2.34.0';
-import * as Marks from './marks.js?v=2.34.0';
-import * as DocInfo from './docinfo.js?v=2.34.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.35.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.35.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.35.0';
+import * as SH from './shapes.js?v=2.35.0';
+import * as UserFonts from './userfonts.js?v=2.35.0';
+import * as DocFonts from './docfonts.js?v=2.35.0';
+import * as Marks from './marks.js?v=2.35.0';
+import * as DocInfo from './docinfo.js?v=2.35.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -427,16 +427,16 @@ function uniqueName(form, name) {
 }
 function createField(doc, page, o, warn) {
   const form = doc.getForm();
-  const r = o.rect, box = { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], borderColor: rgb(0.45, 0.5, 0.6), borderWidth: 1 };
+  const r = o.rect, box = { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], ...(o.border === false ? { borderWidth: 0, borderColor: undefined, backgroundColor: undefined } : { borderColor: rgb(0.45, 0.5, 0.6), borderWidth: 1 }) };
   const name = uniqueName(form, (o.name || 'Field').replace(/\./g, '_'));
   if (name !== o.name) warn(`Field name "${o.name}" already existed; saved as "${name}".`);
-  if (o.sub === 'text' || o.sub === 'multiline') { const f = form.createTextField(name); if (o.sub === 'multiline') f.enableMultiline(); f.addToPage(page, box); }
+  if (o.sub === 'text' || o.sub === 'multiline') { const f = form.createTextField(name); if (o.sub === 'multiline') f.enableMultiline(); f.addToPage(page, box); if (o.found) f.setFontSize(o.sub === 'multiline' ? 10 : Math.max(7, Math.min(11, Math.round(box.height * 0.62)))); }
   else if (o.sub === 'check') form.createCheckBox(name).addToPage(page, box);
   else if (o.sub === 'dropdown') { const f = form.createDropdown(name); const opts = (o.options || []).filter(Boolean); if (opts.length) f.addOptions(opts); f.addToPage(page, box); }
   else if (o.sub === 'sig') {
     const ctx = doc.context, w = box.width, h = box.height;
-    const ap = ctx.register(ctx.formXObject([PL.pushGraphicsState(), strokeRgb('#707a99'), PL.setLineWidth(1), PL.rectangle(0.5, 0.5, w - 1, h - 1), PL.stroke(), PL.popGraphicsState()], { BBox: [0, 0, w, h] }));
-    const ref = ctx.register(ctx.obj({ FT: 'Sig', T: PDFHexString.fromText(name), Type: 'Annot', Subtype: 'Widget', Rect: r, F: 4, P: page.ref, MK: { BC: [0.44, 0.48, 0.6] }, AP: { N: ap } }));
+    const ap = ctx.register(ctx.formXObject(o.border === false ? [] : [PL.pushGraphicsState(), strokeRgb('#707a99'), PL.setLineWidth(1), PL.rectangle(0.5, 0.5, w - 1, h - 1), PL.stroke(), PL.popGraphicsState()], { BBox: [0, 0, w, h] }));
+    const ref = ctx.register(ctx.obj({ FT: 'Sig', T: PDFHexString.fromText(name), Type: 'Annot', Subtype: 'Widget', Rect: r, F: 4, P: page.ref, ...(o.border === false ? {} : { MK: { BC: [0.44, 0.48, 0.6] } }), AP: { N: ap } }));
     page.node.addAnnot(ref); form.acroForm.addField(ref);
   }
 }
