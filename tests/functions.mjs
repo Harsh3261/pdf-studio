@@ -207,6 +207,12 @@ await fixtures();
   await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(500);
   const s7 = await H.save('photos.pdf'); const pi = sh('pdfimages', ['-list', s7.path]).split('\n').filter(l => /^\s+\d+\s+\d+\s+image/.test(l)).length;
   ok('Photos to PDF', /Pages:\s+2/.test(sh('pdfinfo', [s7.path])) && pi === 2, `2 pages, ${pi} embedded photos`);
+  // 2.24: a document made in this session compresses without closing and reopening it first (its pictures were not seen before)
+  await p.evaluate(() => { window.__pdfstudio.S.dirty = false; window.__pdfstudio.Panels.action('close'); }); await p.waitForTimeout(300); await H.modalPick(/Close/);
+  await p.setInputFiles('#fileImages', [`${OUT}/big.jpg`]); await p.waitForSelector('#sheet .btn.primary:has-text("Create PDF")'); await p.click('#sheet .btn.primary:has-text("Create PDF")');
+  await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(500);
+  const czNew = await dlFrom('compress', 'Compress'); const s8 = await H.save('big-new-plain.pdf');
+  { const a = fs.statSync(s8.path).size, z = fs.statSync(czNew).size; ok('Compression of a new document', z < a * 0.7 && /No syntax or stream encoding errors/.test(sh('qpdf', ['--check', czNew])), `made in this session: ${(a / 1e6).toFixed(2)} MB → ${(z / 1e6).toFixed(2)} MB (−${Math.round((1 - z / a) * 100)}%) without reopening`); }
   // built in 2.13.0 (details: tests/basics.mjs)
   const sheetOf = async (a, sel) => { await p.evaluate((a) => window.__pdfstudio.Panels.action(a), a); const h = await p.waitForSelector(sel, { timeout: 15000 }).catch(() => null); await p.click('#sheetClose').catch(() => { }); return !!h; };
   const txtOk = await sheetOf('copytext', '#sheet .txt-out'), sizeOk = await sheetOf('pagesize', '#sheet [data-act="pagesize-apply"]');

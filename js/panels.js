@@ -1,24 +1,24 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.23.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.23.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.23.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.23.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.23.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.23.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.23.0';
-import * as Basics from './basics.js?v=2.23.0';
-import * as Recent from './recent.js?v=2.23.0';
-import * as Ocr from './ocr.js?v=2.23.0';
-import * as Isir from './isir.js?v=2.23.0';
-import * as UserFonts from './userfonts.js?v=2.23.0';
-import * as Compare from './compare.js?v=2.23.0';
-import * as Marks from './marks.js?v=2.23.0';
-import * as DocInfo from './docinfo.js?v=2.23.0';
-import { icon } from './icons.js?v=2.23.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.23.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.23.0';
-import { startScan } from './scan.js?v=2.23.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.23.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.24.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.24.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.24.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.24.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.24.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.24.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.24.0';
+import * as Basics from './basics.js?v=2.24.0';
+import * as Recent from './recent.js?v=2.24.0';
+import * as Ocr from './ocr.js?v=2.24.0';
+import * as Isir from './isir.js?v=2.24.0';
+import * as UserFonts from './userfonts.js?v=2.24.0';
+import * as Compare from './compare.js?v=2.24.0';
+import * as Marks from './marks.js?v=2.24.0';
+import * as DocInfo from './docinfo.js?v=2.24.0';
+import { icon } from './icons.js?v=2.24.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.24.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.24.0';
+import { startScan } from './scan.js?v=2.24.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.24.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -101,7 +101,7 @@ function baselineShift(cf) { // CSS first-baseline position minus ours, in em
 export function commitInline() {
   if (!inl) return;
   const { ta, key, o } = inl; inl = null; editing = null;
-  ta.remove(); S.editingId = null;
+  ta.remove(); S.editingId = null; document.body.classList.remove('inl-open');
   const e = entryByKey(key), t = findObj(key, o.id);
   if (t && t.type === 'text' && !t.text.trim()) { if (t.keepEmpty) t.text = ''; else { e.objs = e.objs.filter(z => z.id !== t.id); if (V.selected === t.id) select(null, null); } }
   emit('objs', key); renderProps();
@@ -271,7 +271,7 @@ export function openText(o, pv, isNew) {
   });
   ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ta.blur(); } }); // Escape ends editing only; the item stays selected
   ta.addEventListener('blur', () => setTimeout(() => { if (inl && inl.ta === ta && document.activeElement !== ta) commitInline(); }, 120));
-  S.editingId = o.id; editing = { o, key };
+  S.editingId = o.id; editing = { o, key }; document.body.classList.add('inl-open'); // the tip banner steps aside: its frosted glass over the line looked like doubled letters
   pv.el.append(ta);
   inl = { ta, o, key, place };
   place(); emit('objs', key);
@@ -292,7 +292,7 @@ export function editLine(pv, L) {
   const rot = ((L.angle % 360) + 360) % 360;
   const s = Math.sin(rot * Math.PI / 180), c = Math.cos(rot * Math.PI / 180);
   const ax = L.x - ASC * L.size * s, ay = L.y + ASC * L.size * c; // anchor so our first baseline equals the original baseline
-  const o = { type: 'textedit', lineId: L.id, orig: L.str, text: L.str, family, bold, italic, size: +L.size.toFixed(2), color: ink, coverColor: cover, rot, cover: padRect(L.rect, Math.max(0.6, L.size * 0.06)), rect: [ax, ay, ax + 1, ay + 1],
+  const o = { type: 'textedit', lineId: L.id, orig: L.str, text: L.str, family, bold, italic, size: +L.size.toFixed(2), color: ink, coverColor: cover, rot, cover: (() => { const r = padRect(L.rect, Math.max(0.6, L.size * 0.06)), h = rot % 180 ? 0 : Math.max(0.8, L.size * 0.12), v = rot % 180 ? Math.max(0.8, L.size * 0.12) : 0; return [r[0] - h, r[1] - v, r[2] + h, r[3] + v]; })(), // a little past the ends: italic overhang and side bearings don't peek out rect: [ax, ay, ax + 1, ay + 1],
     srcFont: L.ocr ? { kind: 'scan', pdfName: '', short: `Scan · ${Math.round(L.size)} pt`, note: `Scanned text, about ${Math.round(L.size)} pt – retyped in ${FAMILIES.sans.name} over the picture. Pick a closer font or size if it looks different.` }
       : { kind: id.kind, pdfName: id.pdfName, short: shortFont(id, L.size), note: describeFont(id, L.size) } };
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
@@ -663,7 +663,7 @@ async function deletePages(keys) {
   for (const k of keys) orgSel.delete(k);
   emit('pages'); toast(`Deleted ${keys.length} page${keys.length > 1 ? 's' : ''}.`);
 }
-function duplicatePages(keys) {
+export function duplicatePages(keys) {
   checkpoint();
   const out = [];
   for (const p of S.pages) { out.push(p); if (keys.includes(p.key)) { const c = structuredClone(p); c.key = uid('p'); c.objs.forEach(o => o.id = uid()); out.push(c); } }

@@ -2,19 +2,37 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName } from './lib.js?v=2.23.0';
-import { S, checkpoint, emit, onChange } from './state.js?v=2.23.0';
-import { redrawAll } from './viewer.js?v=2.23.0';
-import { openSheet, closeSheet, toast, deliverFile } from './ui.js?v=2.23.0';
-import { icon } from './icons.js?v=2.23.0';
+import { el, $, PL, fontkit, baseName } from './lib.js?v=2.24.0';
+import { S, checkpoint, emit, onChange } from './state.js?v=2.24.0';
+import { redrawAll } from './viewer.js?v=2.24.0';
+import { openSheet, closeSheet, toast, deliverFile } from './ui.js?v=2.24.0';
+import { icon } from './icons.js?v=2.24.0';
 
 export const SAMPLES = 5;
 export const balloons = () => S.pages.flatMap((e, pi) => e.objs.filter(o => o.balloon).map(o => ({ o, pi }))).sort((a, b) => a.o.n - b.o.n);
 // keep the numbers 1…N without gaps (after a balloon is deleted or undone)
-export function renumber() { let i = 0, changed = false; for (const { o } of balloons()) { i++; if (o.n !== i) { o.n = i; changed = true; } } return changed; }
+export function renumber() {
+  // a balloon whose number is already taken (a page was duplicated) goes to the end, after the originals
+  const seen = new Set(), keep = [], dup = [];
+  S.pages.forEach((e, pi) => e.objs.forEach(o => { if (!o.balloon) return; (seen.has(o.n) ? dup : keep).push({ o, pi }); seen.add(o.n); }));
+  keep.sort((a, b) => a.o.n - b.o.n);
+  let i = 0, changed = false;
+  for (const { o } of [...keep, ...dup]) { i++; if (o.n !== i) { o.n = i; changed = true; } }
+  return changed;
+}
 // a deleted / undone balloon closes the gap in the numbering
 let fixing = false;
-onChange((kind) => { if (fixing || (kind !== 'objs' && kind !== 'all')) return; if (renumber()) { fixing = true; try { redrawAll(); } finally { fixing = false; } } });
+let lastBuild = null;
+onChange((kind) => {
+  if (fixing || !['objs', 'all', 'pages'].includes(kind)) return;
+  fixing = true;
+  try {
+    if (renumber()) redrawAll();
+    // the table, if it is open, shows the change at once (Undo, a page duplicated or deleted…)
+    const sh = document.querySelector('#sheet[data-kind="isir"]');
+    if (sh && !sh.hidden && !sh.contains(document.activeElement?.closest?.('input') || null)) openIsir(lastBuild);
+  } finally { fixing = false; }
+});
 const num = (v) => { const s = String(v ?? '').trim().replace(',', '.'); return s === '' || isNaN(+s) ? null : +s; };
 // the limits a value must fall in (null when the spec has none to judge by)
 export function limits(sp) {
@@ -99,6 +117,7 @@ export function openBalloon(o) {
 
 // ---------- the table ----------
 export function openIsir(build) {
+  if (build) lastBuild = build; build ||= lastBuild;
   renumber();
   S.isir ||= { part: '', rev: '', drawing: '', supplier: '', lot: '', inspector: '', equipment: '', date: new Date().toISOString().slice(0, 10) };
   openSheet('ISIR – balloons', (b) => {

@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.23.0');
+@import url('fonts.css?v=2.24.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -588,3 +588,16 @@ body.sheet-open #scrub, body.sheet-open #scrubTip { display: none; }
 .isir-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: center; text-align: left; padding: 9px 10px; border: 1px solid var(--line2); border-radius: 10px; background: var(--bg); color: inherit; font: inherit; }
 .isir-n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #d62828; color: #fff; font-weight: 700; font-size: 13px; }
 .isir-d { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+/* camera review: move the corners */
+.cam-review.adjusting > :not(.cam-adjust) { visibility: hidden; }
+.cam-adjust { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px calc(env(safe-area-inset-bottom, 0px) + 14px); background: #0c0d10; }
+.cam-adj-stage { position: relative; flex: 0 0 auto; margin: auto 0; touch-action: none; }
+.cam-adj-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cam-adj-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.cam-adj-poly { fill: rgba(124, 108, 255, .18); stroke: #9d90ff; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.cam-adj-dot { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 0; padding: 0; background: transparent; touch-action: none; cursor: grab; }
+.cam-adj-dot::after { content: ''; position: absolute; inset: 11px; border-radius: 50%; background: rgba(124, 108, 255, .35); border: 3px solid #fff; box-shadow: 0 0 0 2px #7c6cff, 0 2px 8px rgba(0,0,0,.5); }
+.cam-adj-dot.drag::after, .cam-adj-dot:focus-visible::after { inset: 6px; background: rgba(124, 108, 255, .55); }
+.cam-adjust .cam-review-acts { flex-wrap: wrap; }
+.cam-keep.off { opacity: .45; }
+body.inl-open #banner { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility 0s .15s; }
