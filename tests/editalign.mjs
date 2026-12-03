@@ -20,6 +20,7 @@ const TITLE = 'Issue with Shallow Depth 110 Plugs', BODY = 'Measured with the de
   const B = await d.embedFont(fs.readFileSync(`${ROOT}fonts/LiberationSans-Bold.ttf`)), Hv = await d.embedFont(PL.StandardFonts.Helvetica);
   const pg = d.addPage([612, 792]);
   pg.drawText(TITLE, { x: 72, y: 700, size: 18, font: B });
+  pg.drawText(TITLE, { x: 306 - B.widthOfTextAtSize(TITLE, 18) / 2, y: 750, size: 18, font: B }); // a centred title (Photo Report)
   pg.drawText(BODY, { x: 72, y: 682, size: 11, font: Hv });   // close under the title (18 pt baseline to baseline)
   pg.drawText(TAIL, { x: 72, y: 640, size: 11, font: Hv });
   fs.writeFileSync(`${OUT}/src.pdf`, await d.save());
@@ -27,7 +28,7 @@ const TITLE = 'Issue with Shallow Depth 110 Plugs', BODY = 'Measured with the de
 // words with their boxes (pdftotext -bbox), top-down y
 const words = (f) => [...sh('pdftotext', ['-bbox', f, '-']).stdout.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map(m => ({ x0: +m[1], y0: +m[2], x1: +m[3], y1: +m[4], t: m[5] }));
 const W0 = words(`${OUT}/src.pdf`);
-const w0 = (t) => W0.find(w => w.t === t);
+const w0 = (t) => W0.find(w => w.t === t && w.y1 > 70); // the left-aligned lines (the centred title is at the top)
 // a page rendered at 4 px/pt: is the box (in PDF points, top-down) blank?
 const inkIn = (png, box) => { const r = sh('python3', ['-c', `
 from PIL import Image
@@ -64,18 +65,46 @@ async function run(mobile) {
   const NEW_TITLE = 'Issue with Shallow Bore Depth 110 Plugs';
   ok(await edit(700, 100, NEW_TITLE), `${tag} title opened for editing`);
   ok(await edit(640, 100, 'Disposition'), `${tag} last line opened for editing`);
-  const kinds = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit').map(o => o.text));
+  // Harsh's case: letters added to a centred title stay centred on the page; moving the new text leaves the cover on the old line
+  const CT = 'Issue with shallow Depth on HZR1 110 Plugs';
+  ok(await edit(750, 306, CT), `${tag} centred title opened for editing`);
+  const ce = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit' && o.rect[3] > 760); return o && { place: o.place, mid: (o.rect[0] + o.rect[2] - 1) / 2, cov: o.cover.slice() }; });
+  ok(ce && ce.place === 'center' && Math.abs(ce.mid - 306) < 1, `${tag} a centred line is retyped centred (place ${ce?.place}, centre ${ce?.mid.toFixed(1)} vs page 306)`);
+  if (!mobile) {
+    const id = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit' && o.rect[3] > 760).id);
+    await p.evaluate((id) => window.__pdfstudio.V.selected === id, id);
+    const sel = await p.evaluate(() => { const { S, V } = window.__pdfstudio; return V.selected; });
+    if (sel !== id) { const pt = await p.evaluate(() => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const [x, y] = pv.vp.convertToViewportPoint(306, 756); const r = pv.el.getBoundingClientRect(); return [r.left + x, r.top + y]; }); await p.mouse.click(...pt); await p.waitForTimeout(200); }
+    for (let k = 0; k < 3; k++) { await p.keyboard.press('Shift+ArrowLeft'); await p.waitForTimeout(60); }
+    await p.waitForTimeout(950);
+    const mv = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit' && o.rect[3] > 760); return { mid: (o.rect[0] + o.rect[2] - 1) / 2, cov: o.cover.slice(), place: o.place }; });
+    ok(Math.abs(mv.mid - (ce.mid - 30)) < 1 && JSON.stringify(mv.cov) === JSON.stringify(ce.cov), `${tag} moved 30 pt left: the cover stays on the old line (${ce.cov.map(v => v.toFixed(1))} → ${mv.cov.map(v => v.toFixed(1))})`);
+    ok(await p.isVisible('#propbar .line-up [data-place="center"]'), `${tag} options bar offers Start / Centre / End`);
+    await p.click('#propbar .line-up [data-place="center"]'); await p.waitForTimeout(300);
+    const back = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit' && o.rect[3] > 760); return { mid: (o.rect[0] + o.rect[2] - 1) / 2, place: o.place }; });
+    ok(back.place === 'center' && Math.abs(back.mid - 306) < 1, `${tag} Centre puts it back centred on the old line`);
+    await p.click('#propbar .line-up [data-place="start"]'); await p.waitForTimeout(300);
+    const st = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit' && o.rect[3] > 760); return { x: o.rect[0], l: o.line[0] }; });
+    ok(Math.abs(st.x - st.l) < 0.5, `${tag} Start lines it up with the old line's start`);
+    await p.click('#propbar .line-up [data-place="center"]'); await p.waitForTimeout(300);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+  }
+  const kinds = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit' && o.rect[3] < 740).map(o => o.text));
   ok(kinds.length === 2 && kinds.includes(NEW_TITLE), `${tag} two edits: ${JSON.stringify(kinds)}`);
   console.log('bannerAway', JSON.stringify(bannerAway));
-  ok(bannerAway.length === 4 && bannerAway.every(Boolean) && await p.evaluate(() => !document.body.classList.contains('inl-open')), `${tag} the tip banner steps aside while a line is being typed (its frosted glass doubled the letters under it) and comes back after`);
-  const cov = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit').map(o => [o.cover[0], o.cover[2], o.size]));
+  ok(bannerAway.length === 6 && bannerAway.every(Boolean) && await p.evaluate(() => !document.body.classList.contains('inl-open')), `${tag} the tip banner steps aside while a line is being typed (its frosted glass doubled the letters under it) and comes back after`);
+  const cov = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit' && o.rect[3] < 740).map(o => [o.cover[0], o.cover[2], o.size]));
   ok(cov.every(([a, b2, sz]) => a <= 72 - sz * 0.15), `${tag} the cover starts a little before the line (${cov.map(c => (72 - c[0]).toFixed(1) + ' pt').join(', ')})`);
   await p.click('#btnSave'); await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 60000 });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
   const f = `${OUT}/saved-${mobile ? 't' : 'd'}.pdf`; await dl.saveAs(f);
   const W1 = words(f);
+  { const cw = W1.filter(w => w.y1 < 70); const nw = cw.filter(w => ['on', 'HZR1'].includes(w.t)); // new words; their line's extent
+    const lineW = W1.filter(w => Math.abs(w.y1 - (nw[0]?.y1 ?? -9)) < 0.8 && CT.split(' ').includes(w.t));
+    const x0 = Math.min(...lineW.map(w => w.x0)), x1 = Math.max(...lineW.map(w => w.x1));
+    ok(nw.length === 2 && Math.abs((x0 + x1) / 2 - 306) < 1.5, `${tag} saved: the longer centred title is centred (${x0.toFixed(1)}–${x1.toFixed(1)})`); }
   // the retyped title: same start, same baseline as the old one (the old one stays underneath: take the last drawn)
-  const bore = W1.find(w => w.t === 'Bore'), issue = W1.filter(w => w.t === 'Issue').at(-1), o = w0('Issue');
+  const bore = W1.find(w => w.t === 'Bore'), issue = W1.filter(w => w.t === 'Issue' && w.y1 > 70).at(-1), o = w0('Issue');
   ok(bore && issue && Math.abs(issue.x0 - o.x0) < 0.6 && Math.abs(issue.y1 - o.y1) < 0.6 && Math.abs(bore.y1 - o.y1) < 0.6,
     `${tag} retyped title starts at x ${issue?.x0.toFixed(2)} (was ${o.x0.toFixed(2)}) on the same baseline (box bottom ${issue?.y1.toFixed(2)} vs ${o.y1.toFixed(2)}; “Bore” ${bore?.y1.toFixed(2)})`);
   const disp = W1.filter(w => w.t === 'Disposition').at(-1), od = w0('Disposition');

@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.24.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.25.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -364,3 +364,7 @@ export async function fontInfo(entry, fontName) {
   return null;
 }
 export function resetCaches() { metaCache.clear(); textCache.clear(); annCache.clear(); }
+// ISIR balloons' look (fill / outline / number colour), remembered on this device for the next balloons
+export const BALLOON_DEF = { color: '#d62828', edge: '#ffffff', ink: '#ffffff' };
+export function balloonLook() { try { const v = JSON.parse(localStorage.getItem('pdfstudio.balloonLook') || 'null'); if (v && 'color' in v && v.edge && v.ink) return { color: v.color, edge: v.edge, ink: v.ink }; } catch { } return { ...BALLOON_DEF }; }
+export function setBalloonLook(l) { try { localStorage.setItem('pdfstudio.balloonLook', JSON.stringify({ color: l.color ?? null, edge: l.edge, ink: l.ink })); } catch { } }
