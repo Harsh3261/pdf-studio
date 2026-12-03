@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.38.0';
-import { S, emit, checkpoint } from './state.js?v=2.38.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.38.0';
-import { icon } from './icons.js?v=2.38.0';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.38.0';
-import { scrollToPage } from './viewer.js?v=2.38.0';
-import * as Live from './livescan.js?v=2.38.0';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.0';
+import { S, emit, checkpoint } from './state.js?v=2.39.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.0';
+import { icon } from './icons.js?v=2.39.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.0';
+import { scrollToPage } from './viewer.js?v=2.39.0';
+import * as Live from './livescan.js?v=2.39.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -173,6 +173,11 @@ export function warp(img, q, W, H) { // bilinear, inverse mapping
   return out;
 }
 // Clean-up. mode: 'auto' (colour, white page), 'gray', 'bw', 'original'. contrast, sharpen: 0..1
+// All modes first divide out the paper's own brightness (lighting, shadows, curl), so the page is evenly white.
+// Grayscale (2.39): the paper grain is smoothed away without softening edges, and a curve keeps light marks (pencil,
+// faded print, light stamps) visible instead of washing them out with the paper.
+// Black & white (2.39): each pixel is judged against the paper around it (a local threshold, not one cut-off for the
+// whole page), so faint and thin marks stay and shadows do not turn black; specks left by paper texture are removed.
 export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
   const w = img.width, h = img.height, d = new Uint8ClampedArray(img.data), out = new ImageData(d, w, h);
   if (mode === 'original') return out;
@@ -180,24 +185,63 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
   const L = gray(img), bs = Math.max(8, Math.round(Math.min(w, h) / 40)), gw = Math.ceil(w / bs), gh = Math.ceil(h / bs);
   let grid = new Float32Array(gw * gh);
   for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { const v = []; for (let y = by * bs; y < Math.min(h, by * bs + bs); y += 2) for (let x = bx * bs; x < Math.min(w, bx * bs + bs); x += 2) v.push(L[y * w + x]); v.sort((a, b) => a - b); grid[by * gw + bx] = v[Math.floor(v.length * 0.92)] || 255; }
+  // a shaded box or a dark patch a few blocks across is not paper: each block takes the brightest paper near it
+  { const mx = new Float32Array(grid.length), r = 2; for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { let v = 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const y = by + dy, x = bx + dx; if (x >= 0 && y >= 0 && x < gw && y < gh) v = Math.max(v, grid[y * gw + x]); } const g0 = grid[by * gw + bx]; mx[by * gw + bx] = mode !== 'auto' && g0 < v * 0.8 ? v : g0; } grid = mx; } // (a shadow fades gradually and stays: only a sudden drop is filled)
   grid = boxBlur(boxBlur(grid, gw, gh, 1), gw, gh, 1);
   const bg = (x, y) => { const gx = clamp(x / bs - 0.5, 0, gw - 1), gy = clamp(y / bs - 0.5, 0, gh - 1), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(x0 + 1, gw - 1), y1 = Math.min(y0 + 1, gh - 1), fx = gx - x0, fy = gy - y0;
     return Math.max(24, (grid[y0 * gw + x0] * (1 - fx) + grid[y0 * gw + x1] * fx) * (1 - fy) + (grid[y1 * gw + x0] * (1 - fx) + grid[y1 * gw + x1] * fx) * fy); };
-  const bp = 0.06 + 0.34 * contrast, wp = 0.95 - 0.12 * contrast; // levels: below bp → black, above wp → white
-  const lev = (x) => clamp((x - bp) / (wp - bp), 0, 1);
-  const N = new Float32Array(w * h); // normalised luminance (0..1), for gray / bw / sharpening
+  if (mode === 'auto') {
+    const bp = 0.06 + 0.34 * contrast, wp = 0.95 - 0.12 * contrast; // levels: below bp → black, above wp → white
+    const lev = (x) => clamp((x - bp) / (wp - bp), 0, 1);
+    const N = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, o = i * 4, B = bg(x, y); for (let k = 0; k < 3; k++) d[o + k] = 255 * lev(Math.min(1.2, img.data[o + k] / B)); N[i] = (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]) / 255; }
+    if (sharpen > 0) { const bl = boxBlur(N, w, h, 1), amt = sharpen * 1.6; for (let i = 0, o = 0; i < N.length; i++, o += 4) { const k = amt * (N[i] - bl[i]); for (let c = 0; c < 3; c++) d[o + c] = d[o + c] + 255 * k; } }
+    return out;
+  }
+  // R: each pixel's brightness as a share of the paper's there (1 = paper)
+  const R = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; R[i] = Math.min(1.15, L[i] / bg(x, y)); }
+  // edge-keeping smoothing: small ups and downs (paper grain, sensor noise) are flattened, real edges kept
+  const bl1 = boxBlur(R, w, h, 1), S = new Float32Array(w * h);
+  for (let i = 0; i < R.length; i++) { const dd = R[i] - bl1[i], t = Math.abs(dd) / 0.035; S[i] = bl1[i] + dd * (t * t / (1 + t * t)); }
+  if (mode === 'gray') {
+    // levels with a gentle curve: paper → white, ink → black, light marks kept light-grey (not lost)
+    const bp = 0.03 + 0.22 * contrast, wp = 0.975 - 0.06 * contrast, gam = 1.25 + 0.5 * contrast;
+    let V = S;
+    if (sharpen > 0) { const bl = boxBlur(S, w, h, 1), amt = sharpen * 1.2; V = new Float32Array(w * h); for (let i = 0; i < V.length; i++) V[i] = S[i] + amt * (S[i] - bl[i]); }
+    for (let i = 0, o = 0; i < V.length; i++, o += 4) { const v = Math.pow(clamp((V[i] - bp) / (wp - bp), 0, 1), gam); d[o] = d[o + 1] = d[o + 2] = 255 * v; }
+    return out;
+  }
+  // black & white: ink where a pixel is clearly darker than the paper around it, or dark outright
+  const rad = Math.max(8, Math.round(Math.min(w, h) / 24)), m = boxBlur(boxBlur(S, w, h, Math.round(rad / 2)), w, h, Math.round(rad / 2));
+  // dark marks by their own darkness; light marks (pencil, faint print) against the paper around them; mid-grey fills
+  // (a shaded table header) stay paper, so they come out clean instead of blotchy
+  const c = 0.11 - 0.06 * contrast, dark = 0.52 + 0.18 * contrast, LIGHT = 0.72; // more contrast: bolder (more counts as ink)
+  const ink = new Uint8Array(w * h);
+  for (let i = 0; i < S.length; i++) ink[i] = S[i] < dark || (S[i] >= LIGHT && S[i] < m[i] * (1 - c)) ? 1 : 0;
+  // specks: a lone ink pixel (no ink neighbour) goes; a lone paper pixel inside ink is filled
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : ink[y * w + x];
+  const cl = new Uint8Array(ink);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, o = i * 4, B = bg(x, y);
-    if (mode === 'auto') { for (let k = 0; k < 3; k++) d[o + k] = 255 * lev(Math.min(1.2, img.data[o + k] / B)); N[i] = (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]) / 255; }
-    else N[i] = lev(Math.min(1.2, L[i] / B));
+    let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) n += at(x + dx, y + dy);
+    const i = y * w + x; if (ink[i] && n <= 1) cl[i] = 0; else if (!ink[i] && n >= 7) cl[i] = 1;
   }
-  let V = N;
-  if (sharpen > 0) { const bl = boxBlur(N, w, h, 1), amt = sharpen * 1.6; V = new Float32Array(w * h); for (let i = 0; i < V.length; i++) V[i] = N[i] + amt * (N[i] - bl[i]); }
-  for (let i = 0, o = 0; i < V.length; i++, o += 4) {
-    if (mode === 'auto') { const k = V[i] - N[i]; for (let c = 0; c < 3; c++) d[o + c] = d[o + c] + 255 * k; }
-    else { let v = V[i]; if (mode === 'bw') v = clamp((v - 0.55) / 0.12 + 0.5, 0, 1); d[o] = d[o + 1] = d[o + 2] = 255 * v; }
-  }
+  for (let i = 0, o = 0; i < cl.length; i++, o += 4) d[o] = d[o + 1] = d[o + 2] = cl[i] ? 0 : 255;
   return out;
+}
+// how sharp a page picture is: fine detail against coarser detail (blur removes the fine first). null = too little on
+// the page to judge (a nearly blank page)
+export function sharpness(img) {
+  const w = img.width, h = img.height, g = gray(img), b1 = boxBlur(g, w, h, 1), b3 = boxBlur(g, w, h, 3);
+  let hi = 0, mid = 0; for (let i = 0; i < g.length; i++) { hi += Math.abs(g[i] - b1[i]); mid += Math.abs(b1[i] - b3[i]); }
+  hi /= g.length; mid /= g.length;
+  return mid < 0.6 ? null : hi / mid;
+}
+// light on the page: mean brightness, and the share of blown-out (glare) pixels well above the paper around them
+export function lightOf(img) {
+  const g = gray(img), n = g.length, sorted = Float32Array.from(g).sort(), paper = sorted[Math.floor(n * 0.6)];
+  let sum = 0, blown = 0; for (let i = 0, o = 0; i < n; i++, o += 4) { sum += g[i]; if (img.data[o] > 249 && img.data[o + 1] > 249 && img.data[o + 2] > 249) blown++; }
+  return { mean: sum / n, paper, glare: paper < 236 ? blown / n : 0, over: paper >= 248 ? blown / n : 0 };
 }
 // Page size for a scan: Letter or A4 when the shape is close, otherwise the scan's own shape at Letter width.
 export function pageFor(W, H) {
@@ -291,11 +335,11 @@ function lookStage() {
 // Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
   const res = (arguments[4] && arguments[4].enhanced) || enhance(flatImg, mode, contrast, sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
-  const mime = 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, mode === 'bw' ? 0.8 : 0.85));
+  const mime = mode === 'bw' ? 'image/png' : 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, 0.85)); // black & white: loss-free, written as 1-bit when saved
   const cw = c.width, ch = c.height; freeCanvas(c);
   if (!blob) throw new Error('this device ran out of memory for the picture');
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url });
+  const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
   const [pw, ph] = pageFor(cw, ch);
   const fresh = !S.pages.length;
   if (fresh) startDoc('Scan.pdf'); else checkpoint();

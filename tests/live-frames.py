@@ -76,5 +76,13 @@ save('Adim', shoot(bg, A, END, dim=0.62), END)
 save('hand', shoot(bg, A, END, hand=True), None)
 save('desk', shoot(bg, Image.new('RGB', (850, 1100), (96, 70, 52)), [(0, 0), (1, 0), (1, 1), (0, 1)]), None)
 CUT = project(tx=-6.0); save('cut', shoot(bg, B, CUT), CUT)  # left side well outside the frame
+# capture checks (2.39): out of focus, glare on the page, page too small in the picture, too dark
+save('blur', shoot(bg, A, END).filter(ImageFilter.GaussianBlur(4.5)), END)
+g = shoot(bg, A, END); gd = ImageDraw.Draw(g); cx, cy = sum(p[0] for p in END) / 4, sum(p[1] for p in END) / 4
+for r, v in ((150, 235), (110, 250), (80, 255)): gd.ellipse([cx - r * 1.4 + 120, cy - r - 60, cx + r * 1.4 + 120, cy + r - 60], fill=(v, v, v))
+save('glare', g, END)
+SMALL = project(dist=21.5); save('small', shoot(bg, C, SMALL), SMALL)
+save('dark', shoot(bg, B, END, dim=0.18), END)
+save('blurC', shoot(bg, C, END).filter(ImageFilter.GaussianBlur(4.5)), END)
 json.dump(truth, open(f'{out}/truth.json', 'w'))
 print('frames:', len(truth))

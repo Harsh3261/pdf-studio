@@ -1,14 +1,14 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.38.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.38.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.38.0';
-import * as SH from './shapes.js?v=2.38.0';
-import * as UserFonts from './userfonts.js?v=2.38.0';
-import * as DocFonts from './docfonts.js?v=2.38.0';
-import * as Marks from './marks.js?v=2.38.0';
-import * as DocInfo from './docinfo.js?v=2.38.0';
-import * as IsirData from './isirdata.js?v=2.38.0';
-import * as Measure from './measure.js?v=2.38.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.39.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.39.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.39.0';
+import * as SH from './shapes.js?v=2.39.0';
+import * as UserFonts from './userfonts.js?v=2.39.0';
+import * as DocFonts from './docfonts.js?v=2.39.0';
+import * as Marks from './marks.js?v=2.39.0';
+import * as DocInfo from './docinfo.js?v=2.39.0';
+import * as IsirData from './isirdata.js?v=2.39.0';
+import * as Measure from './measure.js?v=2.39.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -309,6 +309,16 @@ async function drawContent(doc, page, o, fonts, imgCache) {
   }
   if (o.type === 'image') {
     const a = S.assets.get(o.asset); if (!a) return;
+    if (a.bw) { // a black & white scan: written as a 1-bit picture (sharp, and a fraction of the size)
+      if (!imgCache.has(o.asset)) imgCache.set(o.asset, bitImage(doc, a));
+      const ref = await imgCache.get(o.asset);
+      if (ref) {
+        const f = frame(o.rect, o.rot || 0), th = f.rot * Math.PI / 180, x = f.ax + f.dx * f.H, y = f.ay + f.dy * f.H;
+        const name = page.node.newXObject('Bw', ref);
+        page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(f.W * Math.cos(th), f.W * Math.sin(th), -f.H * Math.sin(th), f.H * Math.cos(th), x, y), PL.drawObject(name), PL.popGraphicsState());
+        return;
+      }
+    }
     if (!imgCache.has(o.asset)) imgCache.set(o.asset, a.mime === 'image/png' ? doc.embedPng(a.bytes) : doc.embedJpg(a.bytes));
     const img = await imgCache.get(o.asset);
     const f = frame(o.rect, o.rot || 0);
@@ -338,6 +348,19 @@ async function drawMeasure(doc, page, o, entry, fonts) {
     PL.popGraphicsState());
   let x = g.cx - tw / 2; const ink = rgb(...hexToRgb(Measure.inkOn(o.color)));
   for (const r of runs) { page.drawText(r.text, { x, y: g.cy - g.fs * 0.36, size: g.fs, font: r.font, color: ink }); x += r.font.widthOfTextAtSize(r.text, g.fs); }
+}
+// a black & white scan (a PNG of pure black / white) → a 1-bit DeviceGray image, Flate-compressed; null if it is not
+async function bitImage(doc, a) {
+  try {
+    const bmp = await createImageBitmap(new Blob([a.bytes], { type: a.mime })), w = bmp.width, h = bmp.height;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); bmp.close?.();
+    const px = g.getImageData(0, 0, w, h).data; freeCanvas(c);
+    const row = Math.ceil(w / 8), bits = new Uint8Array(row * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4] >= 128) bits[y * row + (x >> 3)] |= 0x80 >> (x & 7); // 1 = white
+    const z = new Uint8Array(await new Response(new Blob([bits]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+    const st = doc.context.flateStream ? PL.PDFRawStream.of(doc.context.obj({ Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceGray', BitsPerComponent: 1, Filter: 'FlateDecode', Length: z.length }), z) : null;
+    return st ? doc.context.register(st) : null;
+  } catch (e) { console.warn(e); return null; }
 }
 async function flattenMark(doc, page, o, fonts) {
   const res = pageResources(page, doc.context);
