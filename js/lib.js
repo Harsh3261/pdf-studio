@@ -1,11 +1,12 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.25.0';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.25.0';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.26.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.26.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.25.0', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.26.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
+  fontExtraProperties: true, // keep each embedded font's program and its code → Unicode maps: edited text can reuse the PDF's own font
   standardFontDataUrl: new URL('../vendor/standard_fonts/', import.meta.url).href,
   isEvalSupported: false,
   enableXfa: false,
@@ -17,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.25.0', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.26.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);

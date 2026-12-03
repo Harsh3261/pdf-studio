@@ -1,24 +1,25 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.25.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.25.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.25.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.25.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.25.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.25.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.25.0';
-import * as Basics from './basics.js?v=2.25.0';
-import * as Recent from './recent.js?v=2.25.0';
-import * as Ocr from './ocr.js?v=2.25.0';
-import * as Isir from './isir.js?v=2.25.0';
-import * as UserFonts from './userfonts.js?v=2.25.0';
-import * as Compare from './compare.js?v=2.25.0';
-import * as Marks from './marks.js?v=2.25.0';
-import * as DocInfo from './docinfo.js?v=2.25.0';
-import { icon } from './icons.js?v=2.25.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.25.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.25.0';
-import { startScan } from './scan.js?v=2.25.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.25.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.26.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.26.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.26.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.26.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.26.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.26.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.26.0';
+import * as Basics from './basics.js?v=2.26.0';
+import * as Recent from './recent.js?v=2.26.0';
+import * as Ocr from './ocr.js?v=2.26.0';
+import * as Isir from './isir.js?v=2.26.0';
+import * as DocFonts from './docfonts.js?v=2.26.0';
+import * as UserFonts from './userfonts.js?v=2.26.0';
+import * as Compare from './compare.js?v=2.26.0';
+import * as Marks from './marks.js?v=2.26.0';
+import * as DocInfo from './docinfo.js?v=2.26.0';
+import { icon } from './icons.js?v=2.26.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.26.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.26.0';
+import { startScan } from './scan.js?v=2.26.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.26.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -280,13 +281,27 @@ export function openText(o, pv, isNew) {
   setTimeout(keepEditedVisible, 350);
 }
 let editTipTimer = 0;
+// Edit text mode: convert the PDF's embedded fonts used on this page ahead of the tap (a few ms each, once per font)
+export function warmFonts(pv, lines) {
+  const co = pv.meta?.page?.commonObjs; if (!co || !pv.entry.src) return;
+  const seen = new Set();
+  for (const L of lines) {
+    if (L.ocr || seen.has(L.fontName)) continue; seen.add(L.fontName);
+    let fi = null; try { if (co.has(L.fontName)) fi = co.get(L.fontName); } catch { }
+    if (fi?.data) DocFonts.familyFor(fi, pv.entry.src, identifyFont(fi.name || '', fi, L.styleFamily || ''));
+  }
+}
 // Edit an existing line: cover it and retype with a matched standard font.
 export function editLine(pv, L) {
   const e = pv.entry;
   let fi = null; try { const co = pv.meta?.page?.commonObjs; if (co?.has(L.fontName)) fi = co.get(L.fontName); } catch { }
   // what font is this? (bundled → exact; Office font → its same-width twin; else nearest; unnamed → the user picks)
   // a scanned line (read by OCR) has no font to name: retyped in Arimo at the size that matches its width
-  const id = L.ocr ? { kind: 'scan', family: 'sans', bold: false, italic: false, pdfName: '', shown: 'Scanned text' } : identifyFont(fi?.name || '', fi || {}, L.styleFamily || '');
+  let id = L.ocr ? { kind: 'scan', family: 'sans', bold: false, italic: false, pdfName: '', shown: 'Scanned text' } : identifyFont(fi?.name || '', fi || {}, L.styleFamily || '');
+  // the PDF's own font, when it was embedded and has every letter of the line (else: the matched look-alike)
+  const own = !L.ocr && DocFonts.ready(fi, e.src);
+  if (own && DocFonts.covers(own, L.str)) id = { kind: 'pdf', family: own, bold: false, italic: false, pdfName: fi.name, shown: FAMILIES[own].name, look: id };
+  const later = !own && !L.ocr && fi?.data ? DocFonts.familyFor(fi, e.src, id) : null;
   const { family, bold, italic } = id;
   const { cover, ink } = sampleColors(pv, L.rect);
   const rot = ((L.angle % 360) + 360) % 360;
@@ -294,6 +309,7 @@ export function editLine(pv, L) {
   const ax = L.x - ASC * L.size * s, ay = L.y + ASC * L.size * c; // anchor so our first baseline equals the original baseline
   const o = { type: 'textedit', lineId: L.id, orig: L.str, text: L.str, family, bold, italic, size: +L.size.toFixed(2), color: ink, coverColor: cover, rot, cover: (() => { const r = padRect(L.rect, Math.max(0.6, L.size * 0.06)), h = rot % 180 ? 0 : Math.max(0.8, L.size * 0.12), v = rot % 180 ? Math.max(0.8, L.size * 0.12) : 0; return [r[0] - h, r[1] - v, r[2] + h, r[3] + v]; })(), // a little past the ends: italic overhang and side bearings don't peek out rect: [ax, ay, ax + 1, ay + 1],
     srcFont: L.ocr ? { kind: 'scan', pdfName: '', short: `Scan · ${Math.round(L.size)} pt`, note: `Scanned text, about ${Math.round(L.size)} pt – retyped in ${FAMILIES.sans.name} over the picture. Pick a closer font or size if it looks different.` }
+      : id.kind === 'pdf' ? { kind: 'pdf', pdfName: id.pdfName, short: `${id.shown} · ${+L.size.toFixed(1)} pt`, note: `${id.shown}, ${+L.size.toFixed(1)} pt — the font embedded in this PDF, so the new text matches the old. If you type a letter this PDF never used, that letter comes from ${FAMILIES[FAMILIES[family].fallback]?.name || 'the look-alike'}.` }
       : { kind: id.kind, pdfName: id.pdfName, short: shortFont(id, L.size), note: describeFont(id, L.size) } };
   if (rot === 0) { // remember the old line's ends: the new text lines up on it (a centred title stays centred as it grows)
     o.line = [L.x, L.x + L.w];
@@ -304,6 +320,14 @@ export function editLine(pv, L) {
   if (o.place) fitText(o);
   addObj(e, o);
   openText(o, pv, true);
+  // the PDF's font was still being prepared when the line was tapped: switch to it as soon as it is ready
+  // (only if the font was not changed meanwhile), so the line still ends up in the document's own font
+  later?.then((k) => {
+    if (!k || o.family !== family || !DocFonts.covers(k, L.str)) return;
+    const nm = FAMILIES[k].name;
+    Object.assign(o, { family: k, bold: false, italic: false, srcFont: { kind: 'pdf', pdfName: fi.name, short: `${nm} · ${+L.size.toFixed(1)} pt`, note: `${nm}, ${+L.size.toFixed(1)} pt — the font embedded in this PDF, so the new text matches the old. If you type a letter this PDF never used, that letter comes from ${FAMILIES[FAMILIES[k].fallback]?.name || 'the look-alike'}.` } });
+    fitText(o); inl?.place?.(); emit('objs', e.key); renderProps();
+  });
   toast(o.srcFont.note, id.kind === 'unknown'); // tapping existing text names its font and size
   // one-time tip, shown once the font message has been read (and never on top of a newer font message)
   clearTimeout(editTipTimer);
