@@ -2,14 +2,18 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=2.32.0';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.32.0';
-import { rectFromAnchor } from './lib.js?v=2.32.0';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.32.0';
-import { icon } from './icons.js?v=2.32.0';
+import { el, $ } from './lib.js?v=2.33.0';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.33.0';
+import { rectFromAnchor } from './lib.js?v=2.33.0';
+import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.33.0';
+import { icon } from './icons.js?v=2.33.0';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
 export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true, size: 0, color: '#d62828', opacity: 0.22, angle: 45, pos: 'center', behind: true, from: 1, to: 0 });
+// document control: a status stamp (CONTROLLED COPY / UNCONTROLLED WHEN PRINTED …) and the document's identity
+// (number, revision, effective date, approver) in a band at the top or foot of every page
+export const CTRL_STATUS = [['CONTROLLED COPY', '#1f5fd6'], ['UNCONTROLLED WHEN PRINTED', '#d62828'], ['UNCONTROLLED COPY', '#d62828'], ['DRAFT', '#c46a00'], ['FOR REVIEW', '#c46a00'], ['OBSOLETE', '#d62828'], ['SUPERSEDED', '#d62828'], ['REFERENCE ONLY', '#555555']];
+export const CTRL_DEF = () => ({ status: 'CONTROLLED COPY', color: '#1f5fd6', docNo: '', title: '', rev: '', eff: '', approver: '', printed: false, pos: 'top', margin: 18, size: 8, from: 1, to: 0 });
 const SLOTS = [['hl', 'Header left'], ['hc', 'Header centre'], ['hr', 'Header right'], ['fl', 'Footer left'], ['fc', 'Footer centre'], ['fr', 'Footer right']];
 const COLORS = ['#000000', '#404040', '#1f5fd6', '#d62828', '#1a7f37'];
 
@@ -30,9 +34,11 @@ export function fillTokens(t, m, i, n = S.pages.length) {
 const shown = (entry, meta) => new Viewport({ viewBox: effView(entry, meta), scale: 1, rotation: effRot(entry, meta) });
 
 // header / footer texts of page i as ordinary (not stored, not selectable) text objects, upright as the page is shown
-export function hfObjects(entry, i, meta, m = S.marks?.hf) {
-  if (!m || !meta || !inRange(m, i)) return [];
+export function hfObjects(entry, i, meta, m = S.marks?.hf, c = S.marks?.ctrl) {
+  if (!meta) return [];
   const vp = shown(entry, meta), rot = effRot(entry, meta), out = [];
+  if (c && inRange(c, i)) out.push(...ctrlObjects(vp, rot, c));
+  if (!m || !inRange(m, i)) return out;
   for (const [k] of SLOTS) {
     const t = m.slots[k]; if (!t || !t.trim()) continue;
     const o = { id: 'pm-' + k, type: 'text', rect: [0, 0, 1, 1], rot, text: fillTokens(t, m, i), family: FAMILIES[m.family] ? m.family : 'sans', size: m.size, color: m.color, bold: !!m.bold, italic: false, pagemark: 'hf' };
@@ -41,6 +47,29 @@ export function hfObjects(entry, i, meta, m = S.marks?.hf) {
     const dy = k[0] === 'h' ? mg - H * 0.25 : vp.height - mg - H * 0.75;
     const [ax, ay] = vp.convertToPdfPoint(dx, dy);
     o.rect = rectFromAnchor(ax, ay, W, H, rot);
+    out.push(o);
+  }
+  return out;
+}
+// the control band: status in a box on the left, the document's identity on the right, upright as the page is shown
+export function ctrlInfo(c) {
+  return [c.docNo && `Doc ${c.docNo}`, c.title, c.rev && `Rev ${c.rev}`, c.eff && `Effective ${c.eff}`, c.approver && `Approved ${c.approver}`, c.printed && `Printed ${dateStr()}`].filter(Boolean).join('  ·  ');
+}
+function ctrlObjects(vp, rot, c) {
+  const out = [], size = Math.max(6, Math.min(14, +c.size || 8)), mg = Math.min(c.margin ?? 18, vp.height / 4);
+  const place = (o, dx, dy) => { const { W, H } = textBoxSize(o); const [ax, ay] = vp.convertToPdfPoint(dx(W), dy(H)); o.rect = rectFromAnchor(ax, ay, W, H, rot); return { W, H }; };
+  const top = c.pos !== 'bottom', side = Math.min(36, vp.width / 10);
+  if (c.status?.trim()) {
+    const st = { id: 'pm-ctrl-st', type: 'text', rect: [0, 0, 1, 1], rot, text: c.status.trim(), family: 'sans', size: size + 1, color: c.color || '#d62828', bold: true, italic: false, pagemark: 'ctrl' };
+    const { W, H } = place(st, () => side + 4, (H) => top ? mg + 2 : vp.height - mg - H - 2);
+    // its box: white behind the words, a line round them in the status colour
+    const y0 = top ? mg : vp.height - mg - H - 4, p0 = vp.convertToPdfPoint(side, y0), p1 = vp.convertToPdfPoint(side + W + 8, y0 + H + 4);
+    out.push({ id: 'pm-ctrl-box', type: 'panel', rect: [Math.min(p0[0], p1[0]), Math.min(p0[1], p1[1]), Math.max(p0[0], p1[0]), Math.max(p0[1], p1[1])], fill: '#ffffff', stroke: c.color || '#d62828', pagemark: 'ctrl' }, st);
+  }
+  const info = ctrlInfo(c);
+  if (info) {
+    const o = { id: 'pm-ctrl-info', type: 'text', rect: [0, 0, 1, 1], rot, text: info, family: 'sans', size, color: '#222222', bold: false, italic: false, pagemark: 'ctrl' };
+    place(o, (W) => vp.width - side - W, (H) => top ? mg + 3 : vp.height - mg - H - 1);
     out.push(o);
   }
   return out;
@@ -88,11 +117,12 @@ function rangeRow(m, onchange) {
 }
 // open one of the two windows with a working copy that previews live; Apply keeps it (one Undo step), closing
 // without Apply puts the previous settings back
+const NAMES = { hf: 'Header & footer', wm: 'Watermark', ctrl: 'Document control' };
 function editor(kind, title, build) {
   if (!S.pages.length) { toast('Open a PDF first.', true); return; }
   S.marks ??= {};
   const before = S.marks[kind] ? structuredClone(S.marks[kind]) : null;
-  const work = before ? structuredClone(before) : (kind === 'hf' ? HF_DEF() : WM_DEF());
+  const work = before ? structuredClone(before) : (kind === 'hf' ? HF_DEF() : kind === 'ctrl' ? CTRL_DEF() : WM_DEF());
   let applied = false;
   const preview = () => { S.marks[kind] = work; window.__pdfstudio?.viewer?.redrawAll?.(); };
   preview();
@@ -102,12 +132,13 @@ function editor(kind, title, build) {
       el('button', { type: 'button', class: 'btn primary big', 'data-act': `pm-apply-${kind}`, html: icon('check') + `<span>${before ? 'Update' : 'Apply'}</span>`, onclick: () => {
         if (kind === 'hf' && !Object.values(work.slots).some(t => t.trim())) { toast('Type something into one of the six boxes first (or tap a preset).', true); return; }
         if (kind === 'wm' && !work.text.trim()) { toast('Type the watermark text first.', true); return; }
+        if (kind === 'ctrl' && !work.status.trim() && !ctrlInfo(work)) { toast('Pick a status or type the document number first.', true); return; }
         if (kind === 'hf' && !work.date) work.date = dateStr();
         applied = true; S.marks[kind] = before; checkpoint(); S.marks[kind] = structuredClone(work); emit('all'); closeSheet();
         const [a, z] = span(work);
-        toast(`${kind === 'hf' ? 'Header & footer' : 'Watermark'} ${before ? 'updated' : 'added'} on page${z > a ? `s ${a + 1}–${z + 1}` : ' ' + (a + 1)}. It is written into the pages when you save; Undo takes it off.`);
+        toast(`${NAMES[kind]} ${before ? 'updated' : 'added'} on page${z > a ? `s ${a + 1}–${z + 1}` : ' ' + (a + 1)}. It is written into the pages when you save; Undo takes it off.`);
       } }),
-      before ? el('button', { type: 'button', class: 'btn danger', 'data-act': `pm-remove-${kind}`, text: 'Remove', onclick: () => { applied = true; S.marks[kind] = before; checkpoint(); S.marks[kind] = null; emit('all'); closeSheet(); toast(`${kind === 'hf' ? 'Header & footer' : 'Watermark'} removed.`); } }) : null);
+      before ? el('button', { type: 'button', class: 'btn danger', 'data-act': `pm-remove-${kind}`, text: 'Remove', onclick: () => { applied = true; S.marks[kind] = before; checkpoint(); S.marks[kind] = null; emit('all'); closeSheet(); toast(`${NAMES[kind]} removed.`); } }) : null);
     b.append(acts);
   }, { kind: 'marks-' + kind, onClose: () => { if (!applied) { S.marks[kind] = before; window.__pdfstudio?.viewer?.redrawAll?.(); } } });
 }
@@ -173,5 +204,27 @@ export function openWatermark() {
       el('div', { class: 'lbl', text: 'Layer' }), seg([[true, 'Behind the page'], [false, 'On top']], m.behind, (v) => { m.behind = v; preview(); }),
       el('p', { class: 'hint', text: '“Behind the page” keeps the text readable on text pages; on photos and scans it can be hidden by the picture – use “On top”.' }),
       el('div', { class: 'lbl', text: 'Pages' }), rangeRow(m, preview));
+  });
+}
+
+// Document control: a status stamp and the document's number / revision / effective date / approver on every page
+export function openControl() {
+  editor('ctrl', 'Document control', (b, m, preview) => {
+    const sts = el('div', { class: 'pm-presets ctrl-status', role: 'group', 'aria-label': 'Status' });
+    const custom = el('input', { class: 'field', value: CTRL_STATUS.some(([t]) => t === m.status) ? '' : m.status, placeholder: 'Or type your own status', 'aria-label': 'Custom status', 'data-ctrl': 'status', maxlength: 40 });
+    const paint = () => { for (const x of sts.children) x.setAttribute('aria-pressed', String(x.dataset.status === m.status)); };
+    sts.append(...CTRL_STATUS.map(([t, col]) => el('button', { type: 'button', class: 'btn small', 'data-status': t, style: `color:${col}`, text: t, onclick: () => { m.status = t; m.color = col; custom.value = ''; paint(); sw.replaceWith(sw = swatches(COLORS.concat(['#1f5fd6', '#c46a00']), m.color, (c) => { m.color = c; preview(); })); preview(); } })));
+    custom.addEventListener('input', () => { m.status = custom.value.toUpperCase(); custom.value = m.status; paint(); preview(); });
+    let sw = swatches(COLORS.concat(['#c46a00']), m.color, (c) => { m.color = c; preview(); });
+    const f = (label, key, attrs = {}) => { const i = el('input', { class: 'field', value: m[key] || '', 'aria-label': label, 'data-ctrl': key, autocomplete: 'off', ...attrs }); i.addEventListener('input', () => { m[key] = i.value; preview(); }); return el('label', { class: 'pm-f' }, el('span', { text: label }), i); };
+    const today = new Date(), iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const where = seg([['top', 'Top of page'], ['bottom', 'Foot of page']], m.pos, (v) => { m.pos = v; preview(); });
+    const printed = check('Add “Printed <date>” (the day it is saved / printed)', m.printed, (v) => { m.printed = v; preview(); });
+    b.append(el('div', { class: 'lbl', text: 'Status' }), sts, custom, el('div', { class: 'pm-row' }, el('span', { text: 'Colour' }), sw),
+      el('div', { class: 'lbl', text: 'Document' }),
+      el('div', { class: 'pm-bates' }, f('Document no.', 'docNo', { placeholder: 'e.g. QA-059' }), f('Revision', 'rev', { placeholder: 'e.g. C' }), f('Effective date', 'eff', { placeholder: iso }), f('Approved by', 'approver')),
+      f('Title (optional)', 'title'), printed, where, rangeRow(m, preview),
+      el('p', { class: 'hint', text: 'Written into every page when you save, like a header. Undo takes it off.' }));
+    paint();
   });
 }
