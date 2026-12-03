@@ -1,7 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.36.1';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.36.1';
-import * as SH from './shapes.js?v=2.36.1';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.37.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.37.0';
+import * as SH from './shapes.js?v=2.37.0';
+import * as Measure from './measure.js?v=2.37.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -15,7 +16,7 @@ export function objBBox(o) {
   switch (o.type) {
     case 'markup': return bboxOfPoints(o.quads.flat());
     case 'ink': return padRect(bboxOfPoints(o.paths.flat()), o.width / 2);
-    case 'line': return padRect(bboxOfPoints(o.pts), Math.max(o.width * 3, 4));
+    case 'line': return padRect(bboxOfPoints(o.pts), Math.max(o.width * 3, o.measure ? 8 : 4));
     case 'textedit': return [Math.min(o.rect[0], o.cover[0]), Math.min(o.rect[1], o.cover[1]), Math.max(o.rect[2], o.cover[2]), Math.max(o.rect[3], o.cover[3])];
     default: return o.rect.slice();
   }
@@ -121,7 +122,7 @@ function textGroup(o, g) {
 }
 
 // Draw one object into SVG group g (already in user space). Returns its root element.
-export function drawObj(o, g) {
+export function drawObj(o, g, entry) {
   const root = svgEl('g', { 'data-id': o.id, class: 'obj obj-' + o.type }, g);
   CUR = { id: o.id, root, anchor: g.querySelector?.(':scope > .pads-end') || null };
   const op = o.opacity ?? 1;
@@ -145,6 +146,7 @@ export function drawObj(o, g) {
       break;
     }
     case 'line': {
+      if (o.measure) { Measure.drawSvg(o, root, entry, (t, fs) => stampTextWidth(t, fs)); hitPath(`M${o.pts[0]} ${o.pts[1]}L${o.pts[2]} ${o.pts[3]}`, (o.width || 2) + 2, root, false); break; }
       const [x1, y1, x2, y2] = o.pts;
       const d = SH.toSvgD([['M', x1, y1], ['L', x2, y2], ...(o.arrow ? SH.arrowHead(x1, y1, x2, y2, o.width) : [])]);
       if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);

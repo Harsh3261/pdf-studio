@@ -1,11 +1,12 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.36.1';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.36.1';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.37.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.37.0';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.36.1';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.36.1';
-import * as SH from './shapes.js?v=2.36.1';
+import { V, viewFor, redraw } from './viewer.js?v=2.37.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.37.0';
+import * as SH from './shapes.js?v=2.37.0';
+import * as Measure from './measure.js?v=2.37.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -20,7 +21,7 @@ P.shape = { ...P.shape, fill: null };
 export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify({ ...P, shape: { ...P.shape, fill: null } })); } catch { } };
 export const propKey = (tool) => ({ rect: 'shape', ellipse: 'shape', arrow: 'line', date: 'text', check: 'mark', cross: 'mark', dot: 'mark' })[tool] || tool;
 
-export const DRAW_TOOLS = new Set(['marker', 'balloon', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
+export const DRAW_TOOLS = new Set(['measure', 'marker', 'balloon', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
 export const H = {}; // hooks set by app: openText, openNote, select, toast, pendingAsset(), afterCreate
 
 export const findObj = (key, id) => S.pages.find(p => p.key === key)?.objs.find(o => o.id === id);
@@ -46,6 +47,7 @@ export function duplicateSelected() {
   checkpoint();
   const c = structuredClone(o); c.id = uid(); translateObj(c, 12, -12);
   if (c.type === 'field') c.name = c.name + '_copy';
+  if (c.measure?.ref) c.measure = { img: c.measure.img }; // a copy of the scale reference is a measure, not a second reference
   e.objs.push(c); emit('objs', e.key); select(e.key, c.id);
 }
 export function addObj(entry, o, keepTool) {
@@ -59,7 +61,7 @@ export function addObj(entry, o, keepTool) {
 }
 
 let drag = null;
-export function cancelDrag() { if (drag) { V.preview = null; const k = drag.key, pv = drag.pv; drag = null; endDragState(pv); redraw(k); } }
+export function cancelDrag() { Measure.loupe(null); if (drag) { V.preview = null; const k = drag.key, pv = drag.pv; drag = null; endDragState(pv); redraw(k); } }
 
 export function attachPage(pv) {
   pv.el.addEventListener('pointerdown', (e) => onDown(e, pv));
@@ -159,6 +161,19 @@ function onMove(e, pv) {
     d.x1 = x; d.y1 = y;
     const t = V.tool;
     // the preview looks like the finished mark: Photo Report colour and edge, or an edge on a photo page
+    if (t === 'measure') {
+      // the line being measured, with a live value once the photo has a scale
+      const ent = S.pages.find(e => e.key === pv.key), img = Measure.photoAt(ent, (d.x0 + x) / 2, (d.y0 + y) / 2), sc = Measure.scaleOf(ent, img);
+      const L = Math.hypot(x - d.x0, y - d.y0), txt = sc ? `≈ ${Measure.fmt(L * sc.k, sc.unit)} ${sc.unit}` : 'reference';
+      V.preview = { key: pv.key, draw: (g) => {
+        svgEl('path', { d: `M${d.x0} ${d.y0}L${x} ${y}`, stroke: '#1a1a1a', 'stroke-width': 4, fill: 'none', 'stroke-linecap': 'round' }, g);
+        svgEl('path', { d: `M${d.x0} ${d.y0}L${x} ${y}`, stroke: S.report ? RC() : P.line.color, 'stroke-width': 2, fill: 'none', 'stroke-linecap': 'round' }, g);
+        const tg = svgEl('g', { transform: `matrix(1 0 0 -1 ${(d.x0 + x) / 2} ${(d.y0 + y) / 2 + 12})` }, g);
+        const tt = svgEl('text', { x: 0, y: 0, 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle', fill: '#fff', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke', 'font-family': '"Arimo"', class: 'msr-live' }, tg); tt.textContent = txt;
+      } };
+      Measure.loupe(pv, x, y);
+      redraw(pv.key); return;
+    }
     const lineT = t === 'line' || t === 'arrow', rep = !!S.report, pc = rep ? RC() : lineT ? P.line.color : P.shape.color, pw = rep ? 3 : lineT ? P.line.width : P.shape.width;
     const pedge = rep ? '#1a1a1a' : isPhotoPage(S.pages.find(e => e.key === pv.key)) ? edgeFor(pc) : null;
     V.preview = {
@@ -188,7 +203,7 @@ function onMove(e, pv) {
     d.moved = true;
     const base = structuredClone(d.orig);
     if (d.mode === 'move') { translateObj(base, dx, dy); Object.assign(o, base); }
-    else if (d.h.startsWith('p')) { const i = +d.h[1]; base.pts[i] = d.orig.pts[i] + dx; base.pts[i + 1] = d.orig.pts[i + 1] + dy; Object.assign(o, base); }
+    else if (d.h.startsWith('p')) { const i = +d.h[1]; base.pts[i] = d.orig.pts[i] + dx; base.pts[i + 1] = d.orig.pts[i + 1] + dy; Object.assign(o, base); if (o.measure) Measure.loupe(pv, base.pts[i], base.pts[i + 1]); }
     else {
       const r = d.orig.rect.slice(); const xi = +d.h[0], yi = +d.h[1];
       r[xi] += dx; r[yi] += dy;
@@ -205,7 +220,7 @@ function onMove(e, pv) {
 }
 function onUp(e, pv) {
   if (!drag || drag.pointer !== e.pointerId) return;
-  const d = drag; drag = null; V.preview = null;
+  const d = drag; drag = null; V.preview = null; Measure.loupe(null);
   endDragState(pv); // full redraw from here on (the ghost element is dropped)
   try { pv.el.releasePointerCapture(e.pointerId); } catch { }
   const entry = pv.entry, t = V.tool;
@@ -230,6 +245,7 @@ function onUp(e, pv) {
   if (d.mode === 'rect') {
     const r = normRect([d.x0, d.y0, d.x1, d.y1]);
     const big = (r[2] - r[0]) * V.zoom > 6 || (r[3] - r[1]) * V.zoom > 6;
+    if (t === 'measure') { Measure.loupe(null); Measure.finish(pv, entry, d, big); redraw(pv.key); return; }
     if (t === 'line' || t === 'arrow') {
       if (big) addObj(entry, S.report ? { type: 'line', pts: [d.x0, d.y0, d.x1, d.y1], arrow: t === 'arrow', color: RC(), edge: '#1a1a1a', width: 3, opacity: 1 } : { type: 'line', pts: [d.x0, d.y0, d.x1, d.y1], arrow: t === 'arrow', color: P.line.color, width: P.line.width, opacity: P.line.opacity, ...(isPhotoPage(entry) ? { edge: edgeFor(P.line.color) } : {}) }, true);
     } else if (t === 'rect' || t === 'ellipse') {
@@ -328,7 +344,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.36.1');
+  const { pageAnnots } = await import('./state.js?v=2.37.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }

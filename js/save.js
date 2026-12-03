@@ -1,13 +1,14 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.36.1';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.36.1';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.36.1';
-import * as SH from './shapes.js?v=2.36.1';
-import * as UserFonts from './userfonts.js?v=2.36.1';
-import * as DocFonts from './docfonts.js?v=2.36.1';
-import * as Marks from './marks.js?v=2.36.1';
-import * as DocInfo from './docinfo.js?v=2.36.1';
-import * as IsirData from './isirdata.js?v=2.36.1';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.37.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.37.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.37.0';
+import * as SH from './shapes.js?v=2.37.0';
+import * as UserFonts from './userfonts.js?v=2.37.0';
+import * as DocFonts from './docfonts.js?v=2.37.0';
+import * as Marks from './marks.js?v=2.37.0';
+import * as DocInfo from './docinfo.js?v=2.37.0';
+import * as IsirData from './isirdata.js?v=2.37.0';
+import * as Measure from './measure.js?v=2.37.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -321,6 +322,23 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     void res;
   }
 }
+// Photo Measure: the line, its end ticks (dashed for the scale reference) and its value in a pill, as page content
+async function drawMeasure(doc, page, o, entry, fonts) {
+  const st = { family: 'sans', bold: true, italic: false };
+  // widths from the font that will draw the label
+  const lab = Measure.labelOf(entry, o), probe = Measure.labelGeom(entry, o, () => 0), runs = await fontRuns(doc, fonts, { ...st, size: probe.fs }, lab);
+  const tw = runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, probe.fs), 0);
+  const g = Measure.labelGeom(entry, o, () => tw);
+  const w = o.width || 2, [x1, y1, x2, y2] = o.pts, dash = Measure.dashOf(o), edge = o.edge || '#1a1a1a';
+  const path = [['M', x1, y1], ['L', x2, y2], ...Measure.ticks(o).flatMap(t => [['M', t[0], t[1]], ['L', t[2], t[3]]])];
+  page.pushOperators(PL.pushGraphicsState(), PL.setLineCap(1),
+    strokeRgb(edge), PL.setLineWidth(w + 2), ...pathOps(path), PL.stroke(),
+    strokeRgb(o.color), PL.setLineWidth(w), ...(dash ? [PL.setDashPattern(dash, 0)] : []), ...pathOps(path), PL.stroke(), ...(dash ? [PL.setDashPattern([], 0)] : []),
+    fillRgb(o.color), strokeRgb(edge), PL.setLineWidth(0.8), ...pathOps(SH.rectPath([g.cx - g.w / 2, g.cy - g.h / 2, g.cx + g.w / 2, g.cy + g.h / 2])), PL.fillAndStroke(),
+    PL.popGraphicsState());
+  let x = g.cx - tw / 2; const ink = rgb(...hexToRgb(Measure.inkOn(o.color)));
+  for (const r of runs) { page.drawText(r.text, { x, y: g.cy - g.fs * 0.36, size: g.fs, font: r.font, color: ink }); x += r.font.widthOfTextAtSize(r.text, g.fs); }
+}
 async function flattenMark(doc, page, o, fonts) {
   const res = pageResources(page, doc.context);
   const ops = await markOps(o, res, doc, fonts);
@@ -535,11 +553,12 @@ export async function buildPdf(opts = {}) {
     if (bal.length) balloonPages.push({ i, page, bal });
     if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
     if (!objs.length) continue;
-    const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
+    const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);
     for (const o of objs) {
       if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }
       if (o.type === 'field') { try { createField(base, page, o, warn); } catch (err) { warn(`Field "${o.name}" could not be created: ${err.message}`); } continue; }
+      if (o.type === 'line' && o.measure) { await drawMeasure(base, page, o, e, fonts); continue; }
       if (['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)) {
         if (flattenAnnots) await flattenMark(base, page, o, fonts); else await addAnnotation(base, page, o, fonts, author);
         continue;
