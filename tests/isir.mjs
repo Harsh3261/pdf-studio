@@ -99,6 +99,25 @@ async function run(mobile) {
   bl = await balloons();
   ok(JSON.stringify(bl.map(x => [x.n, x.desc])) === '[[1,"Bore diameter"],[2,"Overall length"],[3,"Thread M12x1.5 go/no-go"]]', `${tag} Undo restores 1, 2, 3`);
 
+  // 2.24: the open table follows Undo / Redo at once; a duplicated page's balloons are numbered after the originals
+  await openTable();
+  await p.evaluate(() => window.__pdfstudio.state.redo()); await p.waitForTimeout(250); // the delete again
+  const afterRedo = await p.textContent('[data-isir="summary"]');
+  await p.evaluate(() => window.__pdfstudio.state.undo()); await p.waitForTimeout(250);
+  const afterUndo = await p.textContent('[data-isir="summary"]');
+  ok(/^2 balloons/.test(afterRedo) && /^3 balloons/.test(afterUndo), `${tag} the open table follows Redo (“${afterRedo.split(' ·')[0]}”) and Undo (“${afterUndo.split(' ·')[0]}”)`);
+  await p.click('#sheetClose');
+  await p.evaluate(() => { const m = window.__pdfstudio; m.Panels.duplicatePages ? m.Panels.duplicatePages([m.S.pages[1].key]) : null; });
+  const dupe = await p.evaluate(() => typeof window.__pdfstudio.Panels.duplicatePages === 'function');
+  if (dupe) {
+    await p.waitForTimeout(400);
+    const nb = await balloons();
+    const shown = await p.evaluate(() => [...document.querySelectorAll('.page')].length);
+    ok(JSON.stringify(nb.map(x => [x.pi, x.n])) === '[[0,1],[0,2],[1,3],[2,4]]', `${tag} duplicating page 2: its copy's balloon becomes 4 (${JSON.stringify(nb.map(x => [x.pi, x.n]))})`);
+    await p.evaluate(() => window.__pdfstudio.state.undo()); await p.waitForTimeout(300);
+  }
+  ok(dupe, `${tag} page duplicate reachable for the test`);
+
   // export
   await openTable();
   ok(await p.inputValue('#sheet [data-isir-h="part"]') === 'AB-1234', `${tag} header kept`);
