@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.40.0';
-import { S, emit, checkpoint } from './state.js?v=2.40.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.40.0';
-import { icon } from './icons.js?v=2.40.0';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.40.0';
-import { scrollToPage } from './viewer.js?v=2.40.0';
-import * as Live from './livescan.js?v=2.40.0';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.40.1';
+import { S, emit, checkpoint } from './state.js?v=2.40.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.40.1';
+import { icon } from './icons.js?v=2.40.1';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.40.1';
+import { scrollToPage } from './viewer.js?v=2.40.1';
+import * as Live from './livescan.js?v=2.40.1';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -222,10 +222,13 @@ export function skewOf(img) {
 // and are not hollowed out; broad grey areas (a shaded header) stay paper; how big a difference must be is set by the
 // noise measured on the page itself.
 export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
-  const w = img.width, h = img.height, d = new Uint8ClampedArray(img.data), out = new ImageData(d, w, h);
+  // (memory, 2.40.1: a black & white page needs no colour copy of the photo, and each big working buffer is let go as
+  // soon as it has been used – about half the peak memory of 2.39.2–2.40.0, the same result to the pixel)
+  const w = img.width, h = img.height;
+  let d = mode === 'bw' ? null : new Uint8ClampedArray(img.data), out = d ? new ImageData(d, w, h) : null;
   if (mode === 'original') return out;
   // paper brightness map (lighting + shadows): block maxima, blurred, interpolated back
-  const L = gray(img), bs = Math.max(8, Math.round(Math.min(w, h) / 40)), gw = Math.ceil(w / bs), gh = Math.ceil(h / bs);
+  let L = gray(img); const bs = Math.max(8, Math.round(Math.min(w, h) / 40)), gw = Math.ceil(w / bs), gh = Math.ceil(h / bs);
   let grid = new Float32Array(gw * gh);
   for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { const v = []; for (let y = by * bs; y < Math.min(h, by * bs + bs); y += 2) for (let x = bx * bs; x < Math.min(w, bx * bs + bs); x += 2) v.push(L[y * w + x]); v.sort((a, b) => a - b); grid[by * gw + bx] = v[Math.floor(v.length * 0.92)] || 255; }
   // a shaded box or a dark patch a few blocks across is not paper: each block takes the brightest paper near it
@@ -242,12 +245,13 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
     return out;
   }
   // R: each pixel's brightness as a share of the paper's there (1 = paper)
-  const R = new Float32Array(w * h);
-  const B = new Float32Array(w * h);
+  let R = new Float32Array(w * h), B = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; B[i] = bg(x, y); R[i] = Math.min(1.15, L[i] / B[i]); }
   // edge-keeping smoothing: small ups and downs (paper grain, sensor noise) are flattened, real edges kept
-  const bl1 = boxBlur(R, w, h, 1), S = new Float32Array(w * h);
-  for (let i = 0; i < R.length; i++) { const dd = R[i] - bl1[i], t = Math.abs(dd) / 0.035; S[i] = bl1[i] + dd * (t * t / (1 + t * t)); }
+  L = null;
+  let bl1 = boxBlur(R, w, h, 1), S = R; R = null; // (S written over R, element by element)
+  for (let i = 0; i < S.length; i++) { const dd = S[i] - bl1[i], t = Math.abs(dd) / 0.035; S[i] = bl1[i] + dd * (t * t / (1 + t * t)); }
+  bl1 = null;
   if (mode === 'gray') {
     // levels with a gentle curve: paper → white, ink → black, light marks kept light-grey (not lost)
     const bp = 0.03 + 0.22 * contrast, wp = 0.975 - 0.06 * contrast, gam = 1.25 + 0.5 * contrast;
@@ -258,23 +262,25 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   }
   // black & white (2.39.2). The decision is made on a lightly smoothed copy, so camera noise does not turn into specks
   // and stroke edges come out smooth instead of ragged.
-  const Sb = boxBlur(S, w, h, 1);
-  const rad = Math.max(8, Math.round(Math.min(w, h) / 24)), m = boxBlur(boxBlur(Sb, w, h, Math.round(rad / 2)), w, h, Math.round(rad / 2));
+  let Sb = boxBlur(S, w, h, 1); S = null;
+  const rad = Math.max(8, Math.round(Math.min(w, h) / 24));
+  let m = boxBlur(boxBlur(Sb, w, h, Math.round(rad / 2)), w, h, Math.round(rad / 2));
   const c = 0.11 - 0.06 * contrast, dark = 0.52 + 0.18 * contrast, LIGHT = 0.72 + 0.06 * contrast;
   // grey that is part of a stroke (a soft-focus letter's core, its edges) is ink; grey that fills a broad area (a
   // shaded table header) is paper. Broad = it survives an opening (erode, then grow back) of radius r2: strokes
   // thinner than about 2·r2 do not.
   const r2 = Math.max(3, Math.min(24, Math.round(Math.min(w, h) / 110)));
-  const grey = new Uint8Array(w * h); for (let i = 0; i < Sb.length; i++) grey[i] = Sb[i] < LIGHT ? 1 : 0;
+  let grey = new Uint8Array(w * h); for (let i = 0; i < Sb.length; i++) grey[i] = Sb[i] < LIGHT ? 1 : 0;
   const boxCount = (src, r) => { // count of set pixels in the (2r+1)² square around each pixel
-    const tmp = new Int32Array(w * h), outc = new Int32Array(w * h);
+    const tmp = new Uint16Array(w * h), outc = new Uint16Array(w * h); // (counts: at most 49 a row, 49² a square)
     for (let y = 0; y < h; y++) { let acc = 0; const row = y * w; for (let x = -r; x < w; x++) { const xa = x + r, xr = x - r - 1; if (xa < w) acc += src[row + xa]; if (xr >= 0) acc -= src[row + xr]; if (x >= 0) tmp[row + x] = acc; } }
     for (let x = 0; x < w; x++) { let acc = 0; for (let y = -r; y < h; y++) { const ya = y + r, yr = y - r - 1; if (ya < h) acc += tmp[ya * w + x]; if (yr >= 0) acc -= tmp[yr * w + x]; if (y >= 0) outc[y * w + x] = acc; } }
     return outc;
   };
-  const full = (2 * r2 + 1) ** 2, cnt1 = boxCount(grey, r2), core = new Uint8Array(w * h);
+  const full = (2 * r2 + 1) ** 2; let cnt1 = boxCount(grey, r2), core = new Uint8Array(w * h);
   for (let i = 0; i < core.length; i++) core[i] = cnt1[i] === full ? 1 : 0; // (the image border counts as not grey)
-  const cnt2 = boxCount(core, r2);
+  cnt1 = null;
+  let cnt2 = boxCount(core, r2); core = null;
   // a stroke's edge sits halfway between the ink and the paper right next to it (so soft-focus letters keep their
   // true weight instead of growing a halo, and faint ones are not thinned)
   const r3 = Math.max(3, Math.min(10, Math.round(Math.min(w, h) / 240)));
@@ -301,19 +307,20 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   // difference has to be before it counts: a noisy photo needs more, a clean one keeps the faintest marks
   // (in brightness units: the same noise counts for more where the paper is in shadow)
   const sigA = (() => { const v = []; for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - m[i]) * B[i]); v.sort((a, b) => a - b); return 1.4826 * v[v.length >> 1]; })();
-  const mn = slide(Sb, r3, false), mx = slide(Sb, r3, true), MINC0 = 0.07 + 0.05 * (1 - contrast);
+  let mn = slide(Sb, r3, false), mx = slide(Sb, r3, true); const MINC0 = 0.07 + 0.05 * (1 - contrast);
   // each pixel's cut-off: ink where the smoothed brightness is below it
-  const T = new Float32Array(w * h);
+  let T = mn; mn = null; // (written over the minimum, element by element)
   for (let i = 0; i < Sb.length; i++) {
-    const sg = sigA / B[i], lc = mx[i] - mn[i] > Math.max(MINC0, 9 * sg), half = mn[i] + 0.55 * (mx[i] - mn[i]);
+    const lo = T[i], sg = sigA / B[i], lc = mx[i] - lo > Math.max(MINC0, 9 * sg), half = lo + 0.55 * (mx[i] - lo);
     if (!lc) T[i] = dark; // flat here: only what is dark outright
     else if (grey[i] && cnt2[i]) T[i] = Math.min(half, dark); // inside a broad grey area: paper unless dark
     else T[i] = Math.min(half, Math.max(dark, Math.min(m[i] * (1 - c * 0.5), m[i] - 4 * sg))); // (an e's lighter eye stays open)
   }
+  mx = null; m = null; B = null; grey = null; cnt2 = null;
   // drawn at up to twice the photo's resolution (opts.scale): the edge is placed between pixels from the smooth
   // brightness, so letters come out with smooth outlines instead of stair-steps; the file stays small (1 bit)
   const k = Math.max(1, Math.min(opts.scale || 1, Math.sqrt(9e6 / (w * h)))), W = k > 1.1 ? Math.round(w * k) : w, H = k > 1.1 ? Math.round(h * k) : h;
-  const ink = new Uint8Array(W * H);
+  let ink = new Uint8Array(W * H);
   if (W === w) for (let i = 0; i < Sb.length; i++) ink[i] = Sb[i] < T[i] ? 1 : 0;
   else {
     const kx = w / W, ky = h / H;
@@ -328,6 +335,7 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
       }
     }
   }
+  Sb = null; T = null;
   // specks: a lone ink pixel (no ink neighbour) goes; a paper pixel mostly surrounded by ink (a notch in an edge) is filled
   const cl = new Uint8Array(ink);
   for (let y = 0; y < H; y++) {
@@ -340,7 +348,8 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
       const i = row + x; if (ink[i] && n <= 1) cl[i] = 0; else if (!ink[i] && n >= 7) cl[i] = 1;
     }
   }
-  const od = W === w ? d : new Uint8ClampedArray(W * H * 4), res = W === w ? out : new ImageData(od, W, H);
+  ink = null;
+  const od = new Uint8ClampedArray(W * H * 4), res = new ImageData(od, W, H);
   for (let i = 0, o = 0; i < cl.length; i++, o += 4) { od[o] = od[o + 1] = od[o + 2] = cl[i] ? 0 : 255; od[o + 3] = 255; }
   return res;
 }
@@ -449,9 +458,20 @@ function lookStage() {
 }
 // Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
-  const pre = arguments[4] && arguments[4].enhanced, res = (pre && (mode !== 'bw' || pre.width > flatImg.width) ? pre : null) || enhance(flatImg, mode, contrast, sharpen, { scale: 2 }), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
-  const mime = mode === 'bw' ? 'image/png' : 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, 0.85)); // black & white: loss-free, written as 1-bit when saved
-  const cw = c.width, ch = c.height; freeCanvas(c);
+  const pre = arguments[4] && arguments[4].enhanced;
+  // the page picture → PNG / JPEG. Black & white is made at up to twice the photo's resolution; if this device has
+  // not the memory for that (the picture cannot be made, or the browser cannot encode it), it is made again at the
+  // photo's own resolution instead of failing (2.40.1)
+  const encode = async (res) => {
+    const c = document.createElement('canvas'); c.width = res.width; c.height = res.height;
+    try { c.getContext('2d').putImageData(res, 0, 0); return { blob: await new Promise(r => c.toBlob(r, mode === 'bw' ? 'image/png' : 'image/jpeg', 0.85)), cw: c.width, ch: c.height }; }
+    catch { return { blob: null }; } finally { freeCanvas(c); }
+  };
+  const make = (scale) => { try { return enhance(flatImg, mode, contrast, sharpen, { scale }); } catch (e) { if (scale > 1 && e instanceof RangeError) return null; throw e; } };
+  let res = (pre && (mode !== 'bw' || pre.width > flatImg.width) ? pre : null) || make(2) || make(1);
+  let { blob, cw, ch } = await encode(res);
+  if (!blob && mode === 'bw' && res.width > flatImg.width) { res = null; ({ blob, cw, ch } = await encode(make(1))); }
+  const mime = mode === 'bw' ? 'image/png' : 'image/jpeg'; // black & white: loss-free, written as 1-bit when saved
   if (!blob) throw new Error('this device ran out of memory for the picture');
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
