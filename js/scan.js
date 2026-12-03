@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.4';
-import { S, emit, checkpoint } from './state.js?v=2.39.4';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.4';
-import { icon } from './icons.js?v=2.39.4';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.4';
-import { scrollToPage } from './viewer.js?v=2.39.4';
-import * as Live from './livescan.js?v=2.39.4';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.5';
+import { S, emit, checkpoint } from './state.js?v=2.39.5';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.5';
+import { icon } from './icons.js?v=2.39.5';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.5';
+import { scrollToPage } from './viewer.js?v=2.39.5';
+import * as Live from './livescan.js?v=2.39.5';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -161,16 +161,57 @@ export function outSize(q, maxSide = 2200, imgW, imgH) {
   let W, H; if (r >= 1) { W = Math.max(Ws, Hs * r); H = W / r; } else { H = Math.max(Hs, Ws / r); W = H * r; }
   const k = Math.min(1, maxSide / Math.max(W, H)); return [Math.max(8, Math.round(W * k)), Math.max(8, Math.round(H * k))];
 }
-export function warp(img, q, W, H) { // bilinear, inverse mapping
+// bilinear, inverse mapping. rot (degrees): the result is also turned by that much about its centre (the slope of the
+// text, found by skewOf), in the same single pass; what then falls outside the page is filled with fill (the paper).
+export function warp(img, q, W, H, { rot = 0, fill = null } = {}) {
   const h = homography(q, W, H), out = new ImageData(W, H), s = img.data, d = out.data, sw = img.width, shh = img.height;
+  const r = -rot * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r), cx = W / 2, cy = H / 2;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const z = h[6] * x + h[7] * y + 1, u = (h[0] * x + h[1] * y + h[2]) / z, v = (h[3] * x + h[4] * y + h[5]) / z;
-    const x0 = clamp(Math.floor(u), 0, sw - 1), y0 = clamp(Math.floor(v), 0, shh - 1), x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, shh - 1), fx = clamp(u - x0, 0, 1), fy = clamp(v - y0, 0, 1);
-    const o = (y * W + x) * 4, a = (y0 * sw + x0) * 4, b = (y0 * sw + x1) * 4, c = (y1 * sw + x0) * 4, e = (y1 * sw + x1) * 4;
+    let px = x, py = y;
+    if (rot) { const dx = x + 0.5 - cx, dy = y + 0.5 - cy; px = cx + dx * cs - dy * sn - 0.5; py = cy + dx * sn + dy * cs - 0.5; }
+    const o = (y * W + x) * 4;
+    if (fill && (px < -0.5 || py < -0.5 || px > W - 0.5 || py > H - 0.5)) { d[o] = fill[0]; d[o + 1] = fill[1]; d[o + 2] = fill[2]; d[o + 3] = 255; continue; }
+    const z = h[6] * px + h[7] * py + 1, u = (h[0] * px + h[1] * py + h[2]) / z, v = (h[3] * px + h[4] * py + h[5]) / z;
+    const x0 = clamp(Math.floor(u), 0, sw - 1), y0 = clamp(Math.floor(v), 0, shh - 1), x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, shh - 1), fx = clamp(u - x0, 0, 1), fy = clamp(v - y0, 0, 1)
+    const a = (y0 * sw + x0) * 4, b = (y0 * sw + x1) * 4, c = (y1 * sw + x0) * 4, e = (y1 * sw + x1) * 4;
     for (let k = 0; k < 3; k++) d[o + k] = (s[a + k] * (1 - fx) + s[b + k] * fx) * (1 - fy) + (s[c + k] * (1 - fx) + s[e + k] * fx) * fy;
     d[o + 3] = 255;
   }
   return out;
+}
+// Straighten a page from its corners, then level its text: the corners found on a dirty or tight photo (or the whole
+// picture, when no edge was found) can leave the page sloping a few degrees, which the lines of text show (2.39.5).
+// → { flat, angle } (angle: degrees the page was turned by; 0 = the text already ran level, or there was too little)
+export function straighten(img, q, W, H) {
+  const k = Math.min(1, 1000 / Math.max(W, H)), small = warp(img, q, Math.max(8, Math.round(W * k)), Math.max(8, Math.round(H * k)));
+  const angle = skewOf(small);
+  if (!angle) return { flat: warp(img, q, W, H), angle: 0 };
+  // the paper's colour, for the corners the turn brings in from outside the page
+  const g = gray(small), sorted = Float32Array.from(g).sort(), cut = sorted[Math.floor(g.length * 0.8)], fill = [0, 0, 0]; let n = 0;
+  for (let i = 0, o = 0; i < g.length; i++, o += 4) if (g[i] >= cut) { fill[0] += small.data[o]; fill[1] += small.data[o + 1]; fill[2] += small.data[o + 2]; n++; }
+  return { flat: warp(img, q, W, H, { rot: angle, fill: fill.map(v => Math.round(v / Math.max(1, n))) }), angle };
+}
+// The slope of the text on a straightened page, in degrees (what to turn it by so the lines run level), or 0 when
+// there is not enough text in lines to be sure. Lines of text make the row-by-row count of dark pixels peaky; the
+// angle where it is peakiest is the slope. Found on a small copy; ±8° at most.
+export function skewOf(img) {
+  const w = img.width, h = img.height, g = gray(img), bg = boxBlur(boxBlur(g, w, h, 12), w, h, 12);
+  const xs = [], ys = [];
+  const step = Math.max(1, Math.round(Math.sqrt(w * h / 400000)));
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) { const i = y * w + x; if (g[i] < bg[i] * 0.72 && g[i] < 200) { xs.push(x); ys.push(y); } }
+  const n = xs.length; if (n < 400 || n > w * h / step / step * 0.25) return 0; // a blank page, or a dark picture rather than text
+  const cx = w / 2, cy = h / 2, bins = Math.ceil(Math.hypot(w, h)) + 4, hist = new Float64Array(bins);
+  const score = (deg) => {
+    const r = deg * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r); hist.fill(0);
+    for (let k = 0; k < n; k++) { const yy = (xs[k] - cx) * sn + (ys[k] - cy) * cs + bins / 2; hist[yy | 0]++; }
+    let sq = 0; for (let b = 0; b < bins; b++) sq += hist[b] * hist[b]; return sq;
+  };
+  let best = 0, bs = -1; const all = [];
+  for (let a = -8; a <= 8.001; a += 0.25) { const sc = score(a); all.push(sc); if (sc > bs) { bs = sc; best = a; } }
+  for (let a = best - 0.25; a <= best + 0.25; a += 0.05) { const sc = score(a); if (sc > bs) { bs = sc; best = a; } }
+  all.sort((p, q) => p - q); const med = all[all.length >> 1];
+  if (bs < med * 1.25) return 0; // no clear lines of text
+  return Math.abs(best) < 0.3 ? 0 : Math.round(best * 100) / 100;
 }
 // Clean-up. mode: 'auto' (colour, white page), 'gray', 'bw', 'original'. contrast, sharpen: 0..1
 // All modes first divide out the paper's own brightness (lighting, shadows, curl), so the page is evenly white.
@@ -388,7 +429,7 @@ function releaseScan() { if (st) freeCanvas(st.canvas); st = null; flat = null; 
 function lookStage() {
   busy('Straightening…');
   setTimeout(() => {
-    try { st.quad = orderQuad(st.quad); const [W, H] = outSize(st.quad, 2200, st.full.width, st.full.height); flat = warp(st.full, st.quad, W, H); } finally { busy(null); }
+    try { st.quad = orderQuad(st.quad); const [W, H] = outSize(st.quad, 2200, st.full.width, st.full.height); ({ flat, angle: st.angle } = straighten(st.full, st.quad, W, H)); } finally { busy(null); }
     openSheet('Scan · look', (b) => {
       const prev = el('canvas', { class: 'scan-prev' });
       const pk = Math.min(1, 900 / Math.max(flat.width, flat.height)), pw = Math.round(flat.width * pk), ph = Math.round(flat.height * pk);
@@ -398,7 +439,7 @@ function lookStage() {
       const chips = el('div', { class: 'seg scan-modes', role: 'group' }, ...MODES.map(([k, l]) => el('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(st.mode === k), text: l, onclick: (e) => { st.mode = prefs.mode = k; chips.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === k))); sliders.hidden = k === 'original'; show(); } })));
       const slider = (label, key) => { const r = el('input', { type: 'range', min: 0, max: 100, value: Math.round(st[key] * 100), 'aria-label': label }); r.addEventListener('input', () => { st[key] = prefs[key] = r.value / 100; show(); }); return el('label', { class: 'scan-sl' }, el('span', { text: label }), r); };
       const sliders = el('div', { class: 'col' }, slider('Contrast', 'contrast'), slider('Sharpen', 'sharpen')); sliders.hidden = st.mode === 'original';
-      b.append(el('div', { class: 'scan-box' }, prev), chips, sliders,
+      b.append(el('div', { class: 'scan-box' }, prev), st.angle ? el('p', { class: 'hint', 'data-scan': 'level', text: `The text was sloping: page turned ${Math.abs(st.angle).toFixed(1)}° to level it.` }) : '', chips, sliders,
         el('div', { class: 'save-actions' },
           el('button', { type: 'button', class: 'btn big', 'data-act': 'scan-back', html: icon('left') + '<span>Edges</span>', onclick: () => cropStage() }),
           el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-add', html: icon('check') + '<span>Add page</span>', onclick: () => addPage() })));

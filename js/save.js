@@ -1,14 +1,14 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.39.4';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.39.4';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.39.4';
-import * as SH from './shapes.js?v=2.39.4';
-import * as UserFonts from './userfonts.js?v=2.39.4';
-import * as DocFonts from './docfonts.js?v=2.39.4';
-import * as Marks from './marks.js?v=2.39.4';
-import * as DocInfo from './docinfo.js?v=2.39.4';
-import * as IsirData from './isirdata.js?v=2.39.4';
-import * as Measure from './measure.js?v=2.39.4';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.39.5';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.39.5';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.39.5';
+import * as SH from './shapes.js?v=2.39.5';
+import * as UserFonts from './userfonts.js?v=2.39.5';
+import * as DocFonts from './docfonts.js?v=2.39.5';
+import * as Marks from './marks.js?v=2.39.5';
+import * as DocInfo from './docinfo.js?v=2.39.5';
+import * as IsirData from './isirdata.js?v=2.39.5';
+import * as Measure from './measure.js?v=2.39.5';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
