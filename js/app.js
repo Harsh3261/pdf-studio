@@ -1,25 +1,25 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.26.0';
-import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.26.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.26.0';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.26.0';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.26.0';
-import { icon } from './icons.js?v=2.26.0';
-import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.26.0';
-import * as Panels from './panels.js?v=2.26.0';
-import * as Report from './report.js?v=2.26.0';
-import * as Scan from './scan.js?v=2.26.0';
-import * as ViewerMod from './viewer.js?v=2.26.0';
-import * as StateMod from './state.js?v=2.26.0';
-import * as SaveMod from './save.js?v=2.26.0';
-import * as Recent from './recent.js?v=2.26.0';
-import * as Basics from './basics.js?v=2.26.0';
-import * as Theme from './theme.js?v=2.26.0';
-import * as UserFonts from './userfonts.js?v=2.26.0';
-import * as Compare from './compare.js?v=2.26.0';
-import * as Ocr from './ocr.js?v=2.26.0';
-import * as DocInfo from './docinfo.js?v=2.26.0';
-import * as Isir from './isir.js?v=2.26.0';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.27.0';
+import { S, addSource, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=2.27.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.27.0';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.27.0';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.27.0';
+import { icon } from './icons.js?v=2.27.0';
+import { toast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.27.0';
+import * as Panels from './panels.js?v=2.27.0';
+import * as Report from './report.js?v=2.27.0';
+import * as Scan from './scan.js?v=2.27.0';
+import * as ViewerMod from './viewer.js?v=2.27.0';
+import * as StateMod from './state.js?v=2.27.0';
+import * as SaveMod from './save.js?v=2.27.0';
+import * as Recent from './recent.js?v=2.27.0';
+import * as Basics from './basics.js?v=2.27.0';
+import * as Theme from './theme.js?v=2.27.0';
+import * as UserFonts from './userfonts.js?v=2.27.0';
+import * as Compare from './compare.js?v=2.27.0';
+import * as Ocr from './ocr.js?v=2.27.0';
+import * as DocInfo from './docinfo.js?v=2.27.0';
+import * as Isir from './isir.js?v=2.27.0';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -40,9 +40,9 @@ const TABS = [
   { id: 'edit', label: 'Edit', icon: 'edit', def: 'select', tools: [['select', 'Select', 'select'], ['edittext', 'Edit text', 'edittext'], ['text', 'Add text', 'text'], ['image', 'Image', 'image'], ['whiteout', 'Whiteout', 'whiteout'], ['redact', 'Redact', 'redact'], ['crop', 'Crop', 'crop'], ['-'], ['@fonts', 'Your fonts', 'font']] },
   { id: 'sign', label: 'Fill & Sign', icon: 'sign', def: 'fill', tools: [['fill', 'Fill form', 'fill'], ['sign', 'Signature', 'sign'], ['initials', 'Initials', 'initials'], ['text', 'Text', 'text'], ['date', 'Date', 'date'], ['check', 'Check', 'check'], ['cross', 'Cross', 'cross'], ['dot', 'Dot', 'dot'], ['-'], ['ftext', 'Text field', 'ftext'], ['fmulti', 'Text box field', 'fmulti'], ['fcheck', 'Checkbox field', 'fcheck'], ['fdrop', 'Dropdown field', 'fdrop'], ['fsig', 'Signature field', 'fsig']] },
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark']] },
-  { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@ocr', 'Searchable (OCR)', 'search'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
+  { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@word', 'Save as Word', 'word'], ['@ocr', 'Searchable (OCR)', 'search'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.26.0';
+export const APP_VERSION = '2.27.0';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -59,6 +59,7 @@ const TILES = [
   ['compress', 'Compress', 'Make a large PDF smaller', 'compress'],
   ['images', 'PDF to JPG/PNG', 'Save pages as images', 'pngs'],
   ['redact', 'Redact', 'Permanently black out information', 'redact'],
+  ['word', 'Word ↔ PDF', 'Open a Word file as a PDF, or save a PDF as Word', 'word'],
   ['view', 'Open & read', 'View, search and zoom a PDF', 'view'],
   ['blank', 'Blank PDF', 'Start from an empty page', 'blank'],
 ];
@@ -72,6 +73,7 @@ async function applyIntent() {
   if (i === 'redact') setTool('redact');
   if (i === 'isir') setTool('balloon');
   if (i === 'split' || i === 'compress' || i === 'images') Panels.openExport(i);
+  if (i === 'toword') Panels.exportWord();
 }
 const HELP = {
   edittext: 'Tap any outlined line to edit it. The original text is covered and retyped; it stays in the file underneath (use Redact to remove it).',
@@ -108,6 +110,7 @@ function init() {
     if (id === 'photos') { Panels.openPhotos(); $('#fileImages').click(); return; }
     if (id === 'report') { Report.openReportStart(); return; }
     if (id === 'scan') { Scan.startScan(); return; }
+    if (id === 'word') { wordStart(); return; }
     pendingIntent = id; openPicker();
   } }));
   $('#bannerDone').onclick = () => setTool(TABS.find(t => t.id === curTab).def);
@@ -118,6 +121,7 @@ function init() {
   $('#btnSave').onclick = () => { Panels.commitInline?.(); Panels.openSave(); };
   $('#sheetClose').onclick = () => closeSheet();
   $('#fileOpen').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
+  $('#fileWord').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
   $('#fileInsert').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) insertFiles(f, Panels.insertIndex()); };
   $('#fileImages').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Panels.photosAdd(f); };
   $('#fileReport').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) Report.photosChosen(f); };
@@ -433,7 +437,7 @@ function renderPropsInner() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.26.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.27.0').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -532,7 +536,31 @@ function startDoc(name) {
   resetCaches(); clearHistory(); select(null, null);
   V.hits = []; V.fit = 'width'; V.current = 0;
 }
+// Word ↔ PDF from the start screen: which way?
+async function wordStart() {
+  const w = await modal('Word ↔ PDF', 'Everything stays on this device.', [{ label: 'Cancel', value: null }, { label: 'PDF → Word', value: 'toword' }, { label: 'Word → PDF', value: 'fromword', primary: true }]);
+  if (w === 'fromword') $('#fileWord').click();
+  else if (w === 'toword') { if (S.pages.length) Panels.exportWord(); else { pendingIntent = 'toword'; openPicker(); } }
+}
+// a Word file → its PDF, laid out here (then opened like any PDF)
+async function wordToPdfFiles(files) {
+  const out = [];
+  for (const f of files) {
+    if (/\.doc$/i.test(f.name)) { toast(`“${f.name}” is an old Word file (.doc). Save it as .docx in Word first.`, true); continue; }
+    if (!/\.docx$/i.test(f.name) && f.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { out.push(f); continue; }
+    busy(`Making a PDF from “${f.name}”…`);
+    try {
+      const W = await import('./word.js?v=2.27.0');
+      const r = await W.docxToPdf(await readFile(f), { onProgress: (m) => busy(m) });
+      out.push(new File([r.bytes], f.name.replace(/\.docx$/i, '') + '.pdf', { type: 'application/pdf' }));
+      setTimeout(() => toast(`“${f.name}” → ${r.pages} page${r.pages > 1 ? 's' : ''} of PDF.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''} Check it, then Save.`, !!r.warnings.length), 400);
+    } catch (e) { console.error(e); toast(`“${f.name}” could not be read: ${e.message || e}`, true); }
+    finally { busy(null); }
+  }
+  return out;
+}
 export async function openFiles(files, handle) {
+  if (files.some(f => /\.docx?$/i.test(f.name))) { files = await wordToPdfFiles(files); handle = null; if (!files.length) return; }
   const pdfs = files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
   const imgs = files.filter(f => f.type.startsWith('image/'));
   if (!pdfs.length && !imgs.length) { toast('Those files are not PDFs or images.', true); return; }
@@ -678,7 +706,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.26.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.27.0').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

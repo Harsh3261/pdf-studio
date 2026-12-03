@@ -1,9 +1,9 @@
 // qpdf on the device (WebAssembly, in a worker; loaded only when protect/unlock is used): AES-256 encryption with an
 // open password and/or permissions, removing an owner's restrictions, decrypting with a known password.
 // An unknown open password stays unknown: nothing here guesses or cracks passwords.
-const JS = new URL('../vendor/qpdf/qpdf.js?v=2.26.0', import.meta.url).href;
+const JS = new URL('../vendor/qpdf/qpdf.js?v=2.27.0', import.meta.url).href;
 const WASM = new URL('../vendor/qpdf/qpdf.wasm', import.meta.url).href;
-const WORKER = new URL('../vendor/qpdf/worker.js?v=2.26.0', import.meta.url).href;
+const WORKER = new URL('../vendor/qpdf/worker.js?v=2.27.0', import.meta.url).href;
 let worker = null, seq = 0; const pending = new Map();
 function getWorker() {
   if (worker) return worker;

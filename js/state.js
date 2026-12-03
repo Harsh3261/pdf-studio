@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.26.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.27.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -282,13 +282,13 @@ export function linesFromContent(tc) {
         if (gap > -r.size * 0.5 && gap < r.size * 1.6) {
           let s = r.str;
           if (gap > r.size * 0.15 && !L.str.endsWith(' ') && !s.startsWith(' ')) { L.items.push({ str: ' ', x: L.x + L.w, w: gap }); L.str += ' '; }
-          L.items.push({ str: s, x: r.x, w: r.w });
+          L.items.push({ str: s, x: r.x, w: r.w, fontName: r.fontName, size: r.size });
           L.str += s; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol;
           continue;
         }
       }
       if (!r.str.trim()) { if (L) L.eol = L.eol || r.eol; continue; }
-      lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, w: r.w }] });
+      lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size }] });
     }
     for (const L of lines) {
       L.str = L.str.replace(/\s+$/, '');

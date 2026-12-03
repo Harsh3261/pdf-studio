@@ -41,7 +41,7 @@ async function run(mobile) {
     await p.click(`.tile[data-tile="${t}"]`).catch(() => { }); await fc; await p.waitForTimeout(350);
     const txt = await p.evaluate(() => document.body.innerText); if (/Step\s*\d+\s*(of|\/)\s*\d+/i.test(txt)) stepHits.push(t);
     await p.evaluate(() => { document.querySelector('#sheetClose')?.click(); window.__pdfstudio.S.dirty = false; if (window.__pdfstudio.S.pages.length || window.__pdfstudio.S.report) document.querySelector('#btnHome')?.click(); });
-    await modalPick(/Close|Discard|Leave/); await p.waitForTimeout(250);
+    await modalPick(/Close|Discard|Leave|Cancel/); await p.waitForTimeout(250);
     if (!(await p.isVisible('.tile'))) { await p.goto(BASE); await p.waitForSelector('.tile'); }
   }
   ok(!stepHits.length, `${tag} no "Step x of y" label on any start screen (${tiles.length} tiles opened)${stepHits.length ? ': ' + stepHits.join(', ') : ''}`);
