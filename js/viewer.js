@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.36.1';
-import { drawMarks } from './marks.js?v=2.36.1';
-import * as IsirData from './isirdata.js?v=2.36.1';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.36.1';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.36.1';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.37.0';
+import { drawMarks } from './marks.js?v=2.37.0';
+import * as IsirData from './isirdata.js?v=2.37.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.37.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.37.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -107,7 +107,7 @@ class PageView {
     }
     setHitPad((COARSE ? 14 : 6) / V.zoom);
     svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
-    for (const o of this.entry.objs) drawObj(o, this.g);
+    for (const o of this.entry.objs) drawObj(o, this.g, this.entry);
     for (const a of this.foreign || []) {
       if (S.delAnnots[this.entry.src + '|' + a.id]) continue;
       const c = a.color && a.color.length >= 3 ? `rgb(${a.color[0]},${a.color[1]},${a.color[2]})` : (a.subtype === 'Text' ? '#ffd400' : '#000'), r = a.rect;
