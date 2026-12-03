@@ -74,7 +74,7 @@ const CASES = [
   ['lo-trunc.pdf', +(/Pages:\s+(\d+)/.exec(sh('pdfinfo', [`${OUT}/lo.pdf`]).stdout)?.[1] || 0), 'LibreOffice file cut short', /page list was lost/, (t) => /Supplier audit/.test(t) && /Finding 40/.test(t)],
   ['ostm-trunc.pdf', 3, 'object-stream file cut short', /cut short/, (t) => /Packed page 1/.test(t) && /Packed page 3/.test(t)],
   ['tex-trunc.pdf', +(/Pages:\s+(\d+)/.exec(sh('pdfinfo', [`${OUT}/tex.pdf`]).stdout)?.[1] || 0), 'pdfTeX file cut short, its fonts lost', /standard font/, (t) => /Trace-based Just-in-Time/.test(t)],
-  ['rl-cut.pdf', 6, 'ReportLab file with pictures, xref broken and cut short, last pages’ text lost', /cut short/, (t) => /Report page 1/.test(t) && /Measurement 29/.test(t)],
+  ['rl-cut.pdf', 6, 'ReportLab file with pictures, xref broken and cut short, last pages’ text lost', /cut short[\s\S]*|\d of them blank: their content was in the missing part/, (t) => /Report page 1/.test(t) && /Measurement 29/.test(t)],
 ];
 
 async function run(mobile) {

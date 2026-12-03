@@ -34,6 +34,7 @@ async function run(mobile) {
   // document control
   await tool('pages', '@control'); await p.waitForSelector('#sheet[data-kind="marks-ctrl"]');
   await tap('#sheet [data-status="UNCONTROLLED WHEN PRINTED"]');
+  ok(await p.inputValue('#sheet [data-ctrl="eff"]') === iso, `${tag} the effective date starts as today's (${iso}), a real value, not a grey hint`);
   await fill('#sheet [data-ctrl="docNo"]', 'QA-059'); await fill('#sheet [data-ctrl="rev"]', 'C'); await fill('#sheet [data-ctrl="eff"]', '2026-12-03'); await fill('#sheet [data-ctrl="approver"]', 'H. Test');
   await p.click('#sheet label.chk:has-text("Printed")');
   const shown = await p.evaluate(() => [...document.querySelectorAll('.page .pagemarks text, .page svg text')].map(t => t.textContent).filter(t => /UNCONTROLLED|QA-059/.test(t)).length);

@@ -2,18 +2,18 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=2.39.0';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.39.0';
-import { rectFromAnchor } from './lib.js?v=2.39.0';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.39.0';
-import { icon } from './icons.js?v=2.39.0';
+import { el, $ } from './lib.js?v=2.39.1';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.39.1';
+import { rectFromAnchor } from './lib.js?v=2.39.1';
+import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.39.1';
+import { icon } from './icons.js?v=2.39.1';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
 export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true, size: 0, color: '#d62828', opacity: 0.22, angle: 45, pos: 'center', behind: true, from: 1, to: 0 });
 // document control: a status stamp (CONTROLLED COPY / UNCONTROLLED WHEN PRINTED …) and the document's identity
 // (number, revision, effective date, approver) in a band at the top or foot of every page
 export const CTRL_STATUS = [['CONTROLLED COPY', '#1f5fd6'], ['UNCONTROLLED WHEN PRINTED', '#d62828'], ['UNCONTROLLED COPY', '#d62828'], ['DRAFT', '#c46a00'], ['FOR REVIEW', '#c46a00'], ['OBSOLETE', '#d62828'], ['SUPERSEDED', '#d62828'], ['REFERENCE ONLY', '#555555']];
-export const CTRL_DEF = () => ({ status: 'CONTROLLED COPY', color: '#1f5fd6', docNo: '', title: '', rev: '', eff: '', approver: '', printed: false, pos: 'top', margin: 18, size: 8, from: 1, to: 0 });
+export const CTRL_DEF = () => ({ status: 'CONTROLLED COPY', color: '#1f5fd6', docNo: '', title: '', rev: '', eff: null, approver: '', printed: false, pos: 'top', margin: 18, size: 8, from: 1, to: 0 });
 const SLOTS = [['hl', 'Header left'], ['hc', 'Header centre'], ['hr', 'Header right'], ['fl', 'Footer left'], ['fc', 'Footer centre'], ['fr', 'Footer right']];
 const COLORS = ['#000000', '#404040', '#1f5fd6', '#d62828', '#1a7f37'];
 
@@ -218,11 +218,13 @@ export function openControl() {
     let sw = swatches(COLORS.concat(['#c46a00']), m.color, (c) => { m.color = c; preview(); });
     const f = (label, key, attrs = {}) => { const i = el('input', { class: 'field', value: m[key] || '', 'aria-label': label, 'data-ctrl': key, autocomplete: 'off', ...attrs }); i.addEventListener('input', () => { m[key] = i.value; preview(); }); return el('label', { class: 'pm-f' }, el('span', { text: label }), i); };
     const today = new Date(), iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    // the effective date starts as today's, as a real value (a date shown only as a hint looked entered but was not printed)
+    if (m.eff == null) m.eff = iso;
     const where = seg([['top', 'Top of page'], ['bottom', 'Foot of page']], m.pos, (v) => { m.pos = v; preview(); });
     const printed = check('Add “Printed <date>” (the day it is saved / printed)', m.printed, (v) => { m.printed = v; preview(); });
     b.append(el('div', { class: 'lbl', text: 'Status' }), sts, custom, el('div', { class: 'pm-row' }, el('span', { text: 'Colour' }), sw),
       el('div', { class: 'lbl', text: 'Document' }),
-      el('div', { class: 'pm-bates' }, f('Document no.', 'docNo', { placeholder: 'e.g. QA-059' }), f('Revision', 'rev', { placeholder: 'e.g. C' }), f('Effective date', 'eff', { placeholder: iso }), f('Approved by', 'approver')),
+      el('div', { class: 'pm-bates' }, f('Document no.', 'docNo', { placeholder: 'e.g. QA-059' }), f('Revision', 'rev', { placeholder: 'e.g. C' }), f('Effective date', 'eff', { placeholder: 'e.g. ' + iso }), f('Approved by', 'approver')),
       f('Title (optional)', 'title'), printed, where, rangeRow(m, preview),
       el('p', { class: 'hint', text: 'Written into every page when you save, like a header. Undo takes it off.' }));
     paint();

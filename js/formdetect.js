@@ -3,14 +3,14 @@
 // their top or left, and checkboxes (drawn squares or ☐ characters) — and propose a field for each, named from its
 // label. Nothing is added by itself: the proposals are shown on the pages and listed, and only the ones you keep
 // become fields. Scans and photos have no drawn lines or text to read, so they are reported, not guessed at.
-import { el, uid, isPhotoPage } from './lib.js?v=2.39.0';
-import { S, checkpoint, emit, pageMeta, textLines, pageAnnots } from './state.js?v=2.39.0';
-import { V, redrawAll, scrollToPage } from './viewer.js?v=2.39.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.0';
+import { el, uid, isPhotoPage } from './lib.js?v=2.39.1';
+import { S, checkpoint, emit, pageMeta, textLines, pageAnnots, linesFromContent } from './state.js?v=2.39.1';
+import { V, redrawAll, scrollToPage } from './viewer.js?v=2.39.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.1';
 
 // ---------- what the page draws: horizontal / vertical rules and rectangles (page space, y up) ----------
 export async function pageShapes(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.39.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.39.1');
   const ol = await page.getOperatorList();
   const PAINT = new Set([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const H = [], Vs = [], rects = [];
@@ -289,10 +289,15 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
     const room = Math.min(stack.length > 1 ? (top.y - bot.y) / (stack.length - 1) : 20, ...above.map(y => y - top.y - 1));
     if (room < 9 && stack.length === 1) continue;
     const r = [top.x0, bot.y + 1, top.x1, top.y + Math.max(9, Math.min(room, 22))];
-    let labL = labelLeft([top.x0, top.y, top.x1, top.y + 12]);
+    let labL = labelLeft([top.x0, top.y, top.x1, top.y + 12], 60);
     let lab = labL ? lastPart(labL.str) : '';
     // a caption under the line ("Inspector signature", "Date"): short, no figures, and not under a page-wide rule
-    if (!fieldName(lab) && top.x1 - top.x0 < pageW * 0.75) { const cap = labelBelow([top.x0, bot.y, top.x1, bot.y + 1])?.str || ''; if (cap.length <= 32 && !/\d/.test(cap)) lab = cap; }
+    if (!fieldName(lab) && top.x1 - top.x0 < pageW * 0.75) {
+      const cp = labelBelow([top.x0, bot.y, top.x1, bot.y + 1]), cap = cp?.str || '';
+      // (a rule over a table's heading row has several phrases under it: not a caption)
+      const row = cp ? L.filter(q => Math.abs(q.y - cp.y) < 2 && q.rect[0] < top.x1 && q.rect[2] > top.x0) : [];
+      if (cap.length <= 32 && !/\d/.test(cap) && row.length === 1 && cp.rect[0] - top.x0 < 20) lab = cap;
+    }
     if (!fieldName(lab) && stack.length > 1) lab = labelAbove(r)?.str || '';
     if (!fieldName(lab)) continue;
     if (stack.length > 1) add({ sub: SIG.test(lab) ? 'sig' : 'multiline', rect: r, label: lab, why: 'lines' });
@@ -304,8 +309,20 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
   }
   // keep the first of overlapping proposals (characters / boxes, then blanks, then boxes, then lines), drop
   // what is already a field, and anything sitting on text
+  // a page of running text (a paper, a report) is not a form: only proposals that look like a form's survive there
+  const longP = L.filter(q => q.str.split(/\s+/).length >= 8).length, prose = longP >= 12 && longP >= L.length * 0.3;
+  const FORMWORD = /\b(name|date|signature|signed|sign|title|phone|tel|e-?mail|address|company|customer|supplier|part|lot|qty|quantity|inspector|inspected|approved|checked|reviewed|by|no\.?|number|rev|revision|serial|order|p\.?o\.?|remarks?|comments?|notes?|result|pass|fail|accept|reject|yes|no)\b/i;
+  const labelOk = (p) => {
+    const t = fieldName(p.label), letters = (t.match(/\p{L}/gu) || []).length;
+    if (p.sub === 'check' && !t) return true; // a box with no words beside it is still a box
+    if (letters < 2 || (t.replace(/[^\p{L}\s]/gu, '').length) / Math.max(1, t.length) < 0.6) return false;
+    if (t.split(/\s+/).length > (p.inTable ? 8 : 6)) return false;
+    if (prose && !(/:\s*$/.test(String(p.label).trim()) || FORMWORD.test(t) || p.sub === 'check')) return false;
+    return true;
+  };
   const kept = [];
   for (const p of out) {
+    if (!labelOk(p)) continue;
     if (existing.some(e => overlapSmall(e, p.rect) > 0.4)) continue;
     if (kept.some(k => overlapSmall(k.rect, p.rect) > 0.3)) continue;
     if (p.sub !== 'check' && p.why !== 'underscores' && textHits(p.rect).length) continue;
@@ -319,25 +336,33 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
 export async function findFields(onProgress) {
   const res = [], taken = new Set(), scanned = [];
   for (const e of S.pages) for (const o of e.objs) if (o.type === 'field') taken.add(o.name);
-  for (let i = 0; i < S.pages.length; i++) {
-    const e = S.pages[i];
-    onProgress?.(`Page ${i + 1} of ${S.pages.length}…`);
-    if (!e.src || isPhotoPage(e)) { scanned.push(i + 1); continue; }
-    const meta = await pageMeta(e);
-    const [lines, shapes, ann] = await Promise.all([textLines(e), pageShapes(meta.page), pageAnnots(e)]);
-    const ocr = !!e.ocr?.words?.length;
-    if (!lines.some(l => l.str.trim()) && shapes.H.length + shapes.V.length < 4) { scanned.push(i + 1); continue; }
-    if (ocr && !lines.some(l => l.str.trim())) { scanned.push(i + 1); continue; }
-    for (const a of ann) if (a.subtype === 'Widget' && a.fieldName) taken.add(a.fieldName);
-    const existing = [...ann.filter(a => a.subtype === 'Widget').map(a => a.rect), ...e.objs.filter(o => o.type === 'field').map(o => o.rect)];
-    const props = detectFields({ lines, shapes, view: meta.view, existing });
-    props.sort((a, b) => (b.rect[3] - a.rect[3]) > 6 ? 1 : (a.rect[3] - b.rect[3]) > 6 ? -1 : a.rect[0] - b.rect[0]);
-    for (const p of props) {
-      let n = p.name, k = 2; while (taken.has(n)) n = `${p.name} ${k++}`;
-      taken.add(n);
-      res.push({ ...p, name: n, key: e.key, page: i + 1, on: true, id: uid() });
+  // the document as it would be saved: a form built here (text boxes, lines, boxes on a blank page) counts too
+  onProgress?.('Reading the pages…');
+  const { buildPdf } = await import('./save.js?v=2.39.1'), { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.39.1');
+  const built = await buildPdf({});
+  const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: built.bytes }).promise;
+  try {
+    for (let i = 0; i < S.pages.length; i++) {
+      const e = S.pages[i];
+      onProgress?.(`Page ${i + 1} of ${S.pages.length}…`);
+      if (isPhotoPage(e) && !e.objs.some(o => o.type === 'text' || o.type === 'line' || o.type === 'shape')) { scanned.push(i + 1); continue; }
+      // a scanned page from a file (no text of its own) is not read either, even if made searchable
+      if (e.src) { const own = await textLines(e).catch(() => []); const meta = await pageMeta(e); const sh0 = own.some(l => l.str.trim()) ? null : await pageShapes(meta.page); if (sh0 && sh0.H.length + sh0.V.length < 4 && !e.objs.some(o => o.type === 'text')) { scanned.push(i + 1); continue; } }
+      const page = await pdf.getPage(i + 1);
+      const [tc, shapes, ann] = await Promise.all([page.getTextContent(), pageShapes(page), page.getAnnotations()]);
+      const lines = linesFromContent(tc);
+      if (!lines.some(l => l.str.trim()) && shapes.H.length + shapes.V.length < 4) continue; // an empty page
+      for (const a of ann) if (a.subtype === 'Widget' && a.fieldName) taken.add(a.fieldName);
+      const existing = ann.filter(a => a.subtype === 'Widget').map(a => a.rect);
+      const props = detectFields({ lines, shapes, view: page.view, existing });
+      props.sort((a, b) => (b.rect[3] - a.rect[3]) > 6 ? 1 : (a.rect[3] - b.rect[3]) > 6 ? -1 : a.rect[0] - b.rect[0]);
+      for (const p of props) {
+        let n = p.name, k = 2; while (taken.has(n)) n = `${p.name} ${k++}`;
+        taken.add(n);
+        res.push({ ...p, name: n, key: e.key, page: i + 1, on: true, id: uid() });
+      }
     }
-  }
+  } finally { pdf.destroy(); }
   return { props: res, scanned };
 }
 

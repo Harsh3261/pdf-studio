@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.39.0';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.39.0';
-import { redrawAll, V } from './viewer.js?v=2.39.0';
-import { select } from './tools.js?v=2.39.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.39.0';
-import { icon } from './icons.js?v=2.39.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.39.1';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.39.1';
+import { redrawAll, V } from './viewer.js?v=2.39.1';
+import { select } from './tools.js?v=2.39.1';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.39.1';
+import { icon } from './icons.js?v=2.39.1';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -83,7 +83,7 @@ export function parseDim(raw) {
   let t = String(raw || '').replace(/[−–—]/g, '-').replace(/\+\/-|\+-(?=\s*\d)/g, '±').replace(/\s+/g, ' ').trim();
   if (!t || !/\d/.test(t)) return null;
   const unit = /\b(in|inch)\b|"/.test(t) ? 'in' : /°/.test(t) ? '°' : /\bmm\b/.test(t) ? 'mm' : /(^|[\s±+\-/Ø(])\.\d/.test(t) ? 'in' : null; // .500, ±.005: inch drawings
-  const desc = t.replace(/\s*(mm|in|inch)\b/g, '').trim();
+  const desc = t.replace(/\s*\b(mm|in|inch)\b/g, '').trim(); // (whole words: the "in" of "min" stays)
   // threads: a pass / fail check
   if (/\bM\d+(?:[.,]\d+)?(?:\s*[xX×]\s*\d+(?:[.,]\d+)?)?|\d+\/\d+-\d+\s*UN|\bUN[CFEFS]\b|\bNPT\b|\bG\s?\d\/\d/.test(t)) return { desc, kind: 'attr' };
   let m;
@@ -360,8 +360,8 @@ function isirRows(XL) {
 async function exportIsirXlsx() {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
   try {
-    const { makeXlsx } = await import('./xlsx.js?v=2.39.0');
-    const XL = await import('./xlsx.js?v=2.39.0'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    const { makeXlsx } = await import('./xlsx.js?v=2.39.1');
+    const XL = await import('./xlsx.js?v=2.39.1'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
     await deliverFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
@@ -376,7 +376,7 @@ const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^
 export async function importActuals(file, build) {
   let rows;
   try {
-    const X = await import('./xlsx.js?v=2.39.0');
+    const X = await import('./xlsx.js?v=2.39.1');
     rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
   } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
   rows = rows.filter(r => r && r.some(v => v !== '' && v != null));

@@ -82,6 +82,10 @@ d.save('report.docx')
 `);
 if (r.status) { console.log(r.stderr); process.exit(1); }
 sh('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', OUT, `${OUT}/ncr.docx`, `${OUT}/report.docx`]);
+// a research paper (two columns, code with underscores and symbols, a booktabs table, a grid table with empty cells,
+// boxes in a figure, a footnote rule): not a form (2.39.1)
+fs.copyFileSync(new URL('./fixture-paper.tex', import.meta.url), `${OUT}/paper.tex`);
+sh('pdflatex', ['-interaction=batchmode', '-output-directory', OUT, `${OUT}/paper.tex`], { timeout: 120000 });
 
 async function run(mobile) {
   const tag = mobile ? '[phone touch]' : '[desktop]';
@@ -158,6 +162,15 @@ print(json.dumps(out))`);
   // 4) an ordinary report
   await open(`${OUT}/report.pdf`, 1); await find();
   ok((await p.textContent('#sheetTitle')) === 'No form fields found', `${tag} an ordinary report with a full table: “${await p.textContent('#sheetTitle')}”`);
+  // 5) a research paper: nothing (or next to nothing) proposed
+  await open(`${OUT}/paper.pdf`, 4); await find();
+  { const t = await p.textContent('#sheetTitle'), n = (await names()).length; ok(n <= 1, `${tag} a research paper (code, tables, figure boxes, footnotes): “${t}” (${n})`); }
+  await p.click('#sheetClose').catch(() => { });
+  // 6) a form built here (text boxes with blanks on a blank page, not saved yet): found, not called a scan
+  await p.goto(BASE); await p.waitForSelector('.tile');
+  await p.evaluate(async () => { const m = window.__pdfstudio, A = await import('./js/app.js?v=' + m.version), St = await import('./js/state.js?v=' + m.version); A.startDoc('Form.pdf'); const t = (y, text) => ({ id: 't' + y, type: 'text', rect: [72, y, 400, y + 16], rot: 0, text, family: 'sans', size: 12, color: '#000000', bold: false, italic: false }); m.S.pages.push({ key: 'k1', src: null, idx: 0, rot: 0, crop: null, blank: { w: 612, h: 792 }, objs: [t(700, 'Full name: ______________________'), t(670, 'Date: ____________'), t(640, 'Signature: ______________________')] }); St.emit('pages'); A.showEmpty(false); });
+  await p.waitForTimeout(800); await find();
+  { const nm2 = await names(), ty = await p.$$eval('#sheet .ff-row', l => l.map(r => r.querySelector('.ff-type').value)); ok(JSON.stringify(nm2) === '["Full name","Date","Signature"]' && ty[2] === 'sig', `${tag} a form built here (not saved yet) is read: ${nm2.join(', ')} (signature as a signature field)`); }
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }
