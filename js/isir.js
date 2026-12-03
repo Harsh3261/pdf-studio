@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.30.0';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.30.0';
-import { redrawAll, V } from './viewer.js?v=2.30.0';
-import { select } from './tools.js?v=2.30.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.30.0';
-import { icon } from './icons.js?v=2.30.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.31.0';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.31.0';
+import { redrawAll, V } from './viewer.js?v=2.31.0';
+import { select } from './tools.js?v=2.31.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.31.0';
+import { icon } from './icons.js?v=2.31.0';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -308,7 +308,7 @@ export async function tableBytes(drawingBytes) {
   return doc.save();
 }
 // ---------- Excel: the table out, measured values in ----------
-function isirRows() {
+function isirRows(XL) {
   const H = S.isir || {}, all = balloons();
   const counts = { pass: 0, fail: 0, open: 0, ref: 0 }; for (const { o } of all) counts[result(o)]++;
   const X = { S_HEAD: 1, S_PASS: 2, S_FAIL: 3, S_BOLD: 4 };
@@ -318,13 +318,13 @@ function isirRows() {
   rows.push([], [{ v: `${all.length} characteristics · ${counts.pass} pass · ${counts.fail} fail · ${counts.open} not measured${counts.ref ? ` · ${counts.ref} reference` : ''}`, s: X.S_BOLD }], []);
   const head = ['No.', 'Characteristic', 'Specification', 'Nominal', '+ tol', '− tol', 'Min', 'Max', 'Unit', ...Array.from({ length: SAMPLES }, (_, k) => `#${k + 1}`), 'Result', 'Page'];
   rows.push(head.map(v => ({ v, s: X.S_HEAD })));
-  const nv = (v) => { const x = num(v); return x == null ? (v ?? '') : x; };
+  const nv = (v) => { const x = num(v); return x == null ? (v ?? '') : XL.decStyle(v) ? { v: x, s: XL.decStyle(v) } : x; };
   for (const { o, pi } of all) {
     const L = limits(o.spec), r = result(o), sp = o.spec;
     rows.push([
       bLabel(o), sp.desc || '', specText(sp), sp.kind === 'tol' || sp.kind === 'ref' ? nv(sp.nom) : '', sp.kind === 'tol' ? nv(sp.plus) : '', sp.kind === 'tol' ? nv(sp.minus === '' ? sp.plus : sp.minus) : '',
       L?.lo == null ? '' : +fmt(L.lo), L?.hi == null ? '' : +fmt(L.hi), sp.kind === 'attr' ? '' : sp.unit || '',
-      ...Array.from({ length: SAMPLES }, (_, k) => { const v = sp.kind === 'ref' ? '' : (o.actual?.[k] ?? ''); return judge(sp, v) === 'fail' ? { v: nv(v), s: X.S_FAIL } : nv(v); }),
+      ...Array.from({ length: SAMPLES }, (_, k) => { const v = sp.kind === 'ref' ? '' : (o.actual?.[k] ?? ''); const n = nv(v); return judge(sp, v) === 'fail' ? { v: typeof n === 'object' ? n.v : n, s: X.S_FAIL } : n; }),
       { v: RES[r], s: r === 'fail' ? X.S_FAIL : r === 'pass' ? X.S_PASS : 0 }, pi + 1]);
   }
   return { rows, widths: [7, 30, 22, 10, 8, 8, 10, 10, 6, ...Array(SAMPLES).fill(9), 9, 6], freeze: 0 };
@@ -332,8 +332,8 @@ function isirRows() {
 async function exportIsirXlsx() {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
   try {
-    const { makeXlsx } = await import('./xlsx.js?v=2.30.0');
-    const sh = isirRows(), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    const { makeXlsx } = await import('./xlsx.js?v=2.31.0');
+    const XL = await import('./xlsx.js?v=2.31.0'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
     await deliverFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
@@ -348,7 +348,7 @@ const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^
 export async function importActuals(file, build) {
   let rows;
   try {
-    const X = await import('./xlsx.js?v=2.30.0');
+    const X = await import('./xlsx.js?v=2.31.0');
     rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
   } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
   rows = rows.filter(r => r && r.some(v => v !== '' && v != null));
