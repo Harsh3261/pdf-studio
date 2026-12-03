@@ -41,12 +41,13 @@ async function run(mobile) {
   const tag = mobile ? '[phone touch]' : '[desktop]';
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, acceptDownloads: true, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
+  await ctx.addInitScript(() => { addEventListener('DOMContentLoaded', () => { const t = document.querySelector('#toast'); if (t) new MutationObserver(() => { if (t.textContent.trim()) window.__lastToast = t.textContent.trim(); }).observe(t, { childList: true, characterData: true, subtree: true }); }); }); // (a message fades and its text goes: keep the last one)
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   const tap = async (sel) => { const e = await p.waitForSelector(sel, { state: 'visible', timeout: 10000 }); await e.scrollIntoViewIfNeeded(); if (mobile) await e.tap(); else await e.click(); await p.waitForTimeout(120); };
   const tool = async (t) => { await p.click('.tab[data-tab="sign"]'); if (mobile) { if (await p.isHidden('#tray')) await p.click('.tab[data-tab="sign"]'); await tap(`#tray .tool[data-t="${t}"]`); } else await tap(`#toolstrip .tool[data-t="${t}"]`); };
   const modalPick = async (re, ms = 4000) => { const ok2 = await p.waitForFunction(() => !document.querySelector('#modal').hidden, null, { timeout: ms }).then(() => true).catch(() => false); if (!ok2) return false; for (const bt of await p.$$('#modalActions button')) if (re.test(await bt.textContent())) { await bt.click(); await p.waitForTimeout(150); return true; } return false; };
   const fill = async (sel, v) => { await p.fill(sel, v); await p.dispatchEvent(sel, 'input'); };
-  const open = async (f) => { await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.evaluate(() => { document.querySelector('#toast').textContent = ''; }); await p.setInputFiles('#fileOpen', f); await modalPick(/Open as new/, 1500); await p.waitForFunction((n) => window.__pdfstudio.S.fileName === n, f.split('/').pop()); await p.waitForTimeout(1500); return (await p.textContent('#toast')).trim(); };
+  const open = async (f) => { await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.evaluate(() => { document.querySelector('#toast').textContent = ''; window.__lastToast = ''; }); await p.setInputFiles('#fileOpen', f); await modalPick(/Open as new/, 1500); await p.waitForFunction((n) => window.__pdfstudio.S.fileName === n, f.split('/').pop()); await p.waitForTimeout(1500); return (await p.textContent('#toast')).trim(); };
   // sign; returns the saved path (and the toast)
   const sign = async (name, { file, pass, create, reason, keep = /Not now/ } = {}) => {
     await tool('@certsign'); await p.waitForSelector('#sheet[data-kind="certsign"]');
@@ -65,9 +66,9 @@ async function run(mobile) {
     await modalPick(/Sign the changed copy/, 1500);
     await modalPick(keep, 3000);
     if (mobile) await modalPick(/Download/, 8000);
-    const d = await dl; if (!d) return { toast: (await p.textContent('#toast')).trim() };
+    const d = await dl; if (!d) return { toast: await p.evaluate(() => window.__lastToast || '') };
     const f = `${OUT}/${name}`; await d.saveAs(f); await p.waitForTimeout(400);
-    return { f, toast: (await p.textContent('#toast')).trim(), name: d.suggestedFilename() };
+    return { f, toast: await p.evaluate(() => window.__lastToast || ''), name: d.suggestedFilename() };
   };
   await p.goto(BASE); await p.waitForSelector('.tile');
   await open(`${OUT}/doc.pdf`);
