@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.39.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.39.1';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -43,7 +43,7 @@ export function fontOptions(sel, value) {
     sel.replaceChildren();
     for (const [g, label] of FONT_GROUPS) {
       const og = document.createElement('optgroup'); og.label = label;
-      const ks = Object.keys(FAMILIES).filter(k => FAMILIES[k].group === g).sort((a, b) => (FAMILIES[a].woff ? 1 : 0) - (FAMILIES[b].woff ? 1 : 0) || FAMILIES[a].label.localeCompare(FAMILIES[b].label));
+      const ks = Object.keys(FAMILIES).filter(k => FAMILIES[k].group === g && (g !== 'doc' || k === v || S.pages.some(p => p.src === FAMILIES[k].src))) // (the open document's own fonts only).sort((a, b) => (FAMILIES[a].woff ? 1 : 0) - (FAMILIES[b].woff ? 1 : 0) || FAMILIES[a].label.localeCompare(FAMILIES[b].label));
       for (const k of ks) { const o = document.createElement('option'); o.value = k; o.textContent = FAMILIES[k].label; og.append(o); }
       if (g === 'user' && addFont) { const o = document.createElement('option'); o.value = ADD_FONT; o.textContent = '＋ Add a font…'; og.append(o); }
       if (og.children.length) sel.append(og);
