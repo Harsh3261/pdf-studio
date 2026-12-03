@@ -1,12 +1,13 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.36.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.36.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.36.0';
-import * as SH from './shapes.js?v=2.36.0';
-import * as UserFonts from './userfonts.js?v=2.36.0';
-import * as DocFonts from './docfonts.js?v=2.36.0';
-import * as Marks from './marks.js?v=2.36.0';
-import * as DocInfo from './docinfo.js?v=2.36.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.36.1';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.36.1';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.36.1';
+import * as SH from './shapes.js?v=2.36.1';
+import * as UserFonts from './userfonts.js?v=2.36.1';
+import * as DocFonts from './docfonts.js?v=2.36.1';
+import * as Marks from './marks.js?v=2.36.1';
+import * as DocInfo from './docinfo.js?v=2.36.1';
+import * as IsirData from './isirdata.js?v=2.36.1';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -508,7 +509,7 @@ export async function buildPdf(opts = {}) {
 
   progress('Writing edits…');
   const fonts = new Map(), imgCache = new Map(); fonts.warn = warn;
-  const redactions = [];
+  const redactions = [], balloonPages = [];
   for (let i = 0; i < final.length; i++) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
@@ -526,7 +527,12 @@ export async function buildPdf(opts = {}) {
       const words = gone.length ? e.ocr.words.filter(w => !inside(w)) : e.ocr.words;
       if (words.length) { wrapExisting(base, page); await drawOcrText(base, page, { ...e.ocr, words }, fonts); }
     }
-    const objs = hf.length ? [...printObjs(e), ...hf] : printObjs(e);
+    // balloons drawn by an earlier save of this file are live again here: their old drawing goes
+    if (srcById(e.src)?.balloonsLive) { try { IsirData.stripOld(base, page); } catch (err) { warn('Balloons from the earlier save could not be replaced: ' + err.message); } }
+    const objs0 = hf.length ? [...printObjs(e), ...hf] : printObjs(e);
+    // ISIR balloons last, together, in their own optional-content group (and their data kept for reopening)
+    const bal = objs0.filter(o => o.type === 'marker' && o.balloon), objs = objs0.filter(o => !(o.type === 'marker' && o.balloon));
+    if (bal.length) balloonPages.push({ i, page, bal });
     if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
     if (!objs.length) continue;
     const needContent = objs.some(o => !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
@@ -540,6 +546,19 @@ export async function buildPdf(opts = {}) {
       }
       await drawContent(base, page, o, fonts, imgCache);
     }
+  }
+  // the balloons: drawn on top of everything else on their page, in one group per file
+  // (a file whose balloons were not brought back here – Batch, say – keeps its drawn balloons and their data as they are)
+  if (balloonPages.length || S.sources.some(x => x.balloonsLive)) {
+    const ocState = {};
+    for (const { page, bal } of balloonPages) {
+      const ocg = IsirData.ensureOCG(base, ocState); IsirData.pageProp(base, page, ocg);
+      wrapExisting(base, page);
+      page.pushOperators(PL.PDFOperator.of(PL.PDFOperatorNames.BeginMarkedContentSequence, [N('OC'), N(IsirData.PROP)]));
+      for (const o of bal) await drawContent(base, page, o, fonts, imgCache);
+      page.pushOperators(PL.endMarkedContent());
+    }
+    IsirData.writeData(base, balloonPages.map(({ i, bal }) => ({ i, objs: bal.map(IsirData.clean) })));
   }
   // "Flatten comments" also covers comments that were already in the opened file (not only the ones added here)
   if (flattenAnnots) for (const { page } of final) { try { flattenExistingAnnots(base, page); } catch (err) { warn('Some existing comments could not be flattened: ' + err.message); } }

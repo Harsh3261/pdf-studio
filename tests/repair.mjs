@@ -39,6 +39,31 @@ if (!fs.existsSync(`${OUT}/lo.pdf`)) {
   for (let i = 1; i <= 3; i++) { const p = d.addPage([612, 792]); p.drawText(`Packed page ${i}`, { x: 72, y: 700, size: 18, font: F }); }
   const b = Buffer.from(await d.save({ useObjectStreams: true })); fs.writeFileSync(`${OUT}/ostm.pdf`, b); fs.writeFileSync(`${OUT}/ostm-trunc.pdf`, b.subarray(0, b.length - 150));
 }
+{ // pdfTeX without object streams (fonts written last), cut at 80 % – the repaired copy must save (2.36.1)
+  if (!fs.existsSync(`${OUT}/tex.pdf`)) {
+    fs.writeFileSync(`${OUT}/tex.tex`, '\\pdfobjcompresslevel=0 \\pdfminorversion=4\n\\documentclass[twocolumn]{article}\\usepackage{lipsum}\\title{Trace-based Just-in-Time Type Specialization}\\author{Test}\\begin{document}\\maketitle\\section{Intro}\\lipsum[1-40]\\section{End}\\lipsum[41-80]\\end{document}\n');
+    sh('pdflatex', ['-interaction=batchmode', '-output-directory', OUT, `${OUT}/tex.tex`], { timeout: 120000 });
+  }
+  const b = fs.readFileSync(`${OUT}/tex.pdf`); fs.writeFileSync(`${OUT}/tex-trunc.pdf`, b.subarray(0, Math.floor(b.length * 0.8)));
+}
+sh('python3', ['-c', `
+from reportlab.pdfgen import canvas
+from PIL import Image
+import random
+random.seed(4)
+im = Image.new('RGB', (400, 300)); px = im.load()
+for x in range(400):
+    for y in range(300): px[x, y] = (random.randrange(256), x % 256, y % 256)
+im.save('${OUT}/noise.jpg', quality=60)
+c = canvas.Canvas('${OUT}/rl.pdf', pageCompression=1)
+for i in range(6):
+    c.setFont('Helvetica', 12); c.drawString(72, 760, f'Report page {i+1}')
+    for k in range(30): c.drawString(72, 740 - k * 14, f'Measurement {k}: 25.0{k} mm on page {i+1}')
+    c.drawImage('${OUT}/noise.jpg', 72, 100, 200, 150); c.showPage()
+c.save()
+b = open('${OUT}/rl.pdf', 'rb').read(); i = b.rfind(b'xref'); bb = b[:i] + b'xref\\n0 9\\nGARBAGE GARBAGE\\n' + b[i+40:]
+open('${OUT}/rl-cut.pdf', 'wb').write(bb[:int(len(bb) * 0.95)])
+`]);
 const pdfjsFails = (f) => /Error|Couldn't/i.test(sh('pdfinfo', [f]).stderr);
 const CASES = [
   ['prefix.pdf', 6, 'junk in front', null, (t) => /Line 20 of page 6/.test(t)],
@@ -48,6 +73,8 @@ const CASES = [
   ['notrailer.pdf', 6, 'trailer gone', /cut short|rebuilt/, (t) => /Line 20 of page 6/.test(t)],
   ['lo-trunc.pdf', +(/Pages:\s+(\d+)/.exec(sh('pdfinfo', [`${OUT}/lo.pdf`]).stdout)?.[1] || 0), 'LibreOffice file cut short', /page list was lost/, (t) => /Supplier audit/.test(t) && /Finding 40/.test(t)],
   ['ostm-trunc.pdf', 3, 'object-stream file cut short', /cut short/, (t) => /Packed page 1/.test(t) && /Packed page 3/.test(t)],
+  ['tex-trunc.pdf', +(/Pages:\s+(\d+)/.exec(sh('pdfinfo', [`${OUT}/tex.pdf`]).stdout)?.[1] || 0), 'pdfTeX file cut short, its fonts lost', /standard font/, (t) => /Trace-based Just-in-Time/.test(t)],
+  ['rl-cut.pdf', 6, 'ReportLab file with pictures, xref broken and cut short, last pages’ text lost', /cut short/, (t) => /Report page 1/.test(t) && /Measurement 29/.test(t)],
 ];
 
 async function run(mobile) {

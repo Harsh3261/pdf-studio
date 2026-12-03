@@ -1,8 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.36.0';
-import { drawMarks } from './marks.js?v=2.36.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.36.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.36.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.36.1';
+import { drawMarks } from './marks.js?v=2.36.1';
+import * as IsirData from './isirdata.js?v=2.36.1';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.36.1';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.36.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -66,7 +67,8 @@ class PageView {
     const key = this.renderKey();
     if (this.entry.src) {
       await syncStorage(this.entry);
-      this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE });
+      const src = srcById(this.entry.src), oc = src?.balloonsLive ? await IsirData.ocConfig(src) : null; // saved balloons are live objects here: their drawn copies stay hidden
+      this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE, ...(oc ? { optionalContentConfigPromise: Promise.resolve(oc) } : {}) });
       try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') { freeCanvas(c); return; } console.warn(e); }
       this.task = null;
     }
@@ -106,6 +108,22 @@ class PageView {
     setHitPad((COARSE ? 14 : 6) / V.zoom);
     svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
     for (const o of this.entry.objs) drawObj(o, this.g);
+    for (const a of this.foreign || []) {
+      if (S.delAnnots[this.entry.src + '|' + a.id]) continue;
+      const c = a.color && a.color.length >= 3 ? `rgb(${a.color[0]},${a.color[1]},${a.color[2]})` : (a.subtype === 'Text' ? '#ffd400' : '#000'), r = a.rect;
+      if (a.subtype === 'Text') {
+        // the note icon (pdf.js keeps it 22 pt square at the top-left of its box)
+        const x = r[0], y = r[3] - 20, gI = svgEl('g', { class: 'fx-note', 'pointer-events': 'none' }, this.g);
+        svgEl('path', { d: `M${x + 1} ${y + 19}h18v-13h-9l-5 -4v4h-4z`, fill: c, stroke: '#5a4a00', 'stroke-width': 0.8 }, gI);
+        for (const k of [0, 1, 2]) svgEl('path', { d: `M${x + 4} ${y + 15.5 - k * 3}h12`, stroke: '#5a4a00', 'stroke-width': 0.8 }, gI);
+        if (a.contentsObj?.str) svgEl('title', {}, gI).textContent = a.contentsObj.str;
+      } else {
+        const w = a.borderStyle?.width || 1; // no border given: the PDF default is 1 pt (pdf.js then draws nothing)
+        const h = w / 2, at = { fill: 'none', stroke: c, 'stroke-width': w, 'pointer-events': 'none', class: 'fx-shape' };
+        if (a.subtype === 'Square') svgEl('rect', { x: r[0] + h, y: r[1] + h, width: r[2] - r[0] - w, height: r[3] - r[1] - w, ...at }, this.g);
+        else svgEl('ellipse', { cx: (r[0] + r[2]) / 2, cy: (r[1] + r[3]) / 2, rx: (r[2] - r[0] - w) / 2, ry: (r[3] - r[1] - w) / 2, ...at }, this.g);
+      }
+    }
     drawMarks(this.g, this.entry, idx, this.meta, drawObj); // header & footer, watermark (not selectable)
     // search hits
     for (let i = 0; i < V.hits.length; i++) {
@@ -149,6 +167,10 @@ class PageView {
     const annots = await pageAnnots(this.entry);
     const src = this.entry.src;
     this.forms.innerHTML = '';
+    // other apps' sticky notes, boxes and ellipses saved without a look of their own: pdf.js leaves them to an HTML
+    // layer (or draws nothing), so they are drawn with the page's overlay instead
+    const foreign = annots.filter(a => !a.hasAppearance && !a.hidden && !a.noView && ['Text', 'Square', 'Circle'].includes(a.subtype) && a.rect);
+    if (foreign.length || this.foreign?.length) { this.foreign = foreign; this.drawOverlay(); }
     const interactive = ['hand', 'select', 'fill'].includes(V.tool);
     this.forms.classList.toggle('off', !interactive);
     this.forms.classList.toggle('hand', V.tool === 'hand'); // links follow only with Pan (other tools work over them)
