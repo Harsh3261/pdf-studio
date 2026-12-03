@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.39.7');
+@import url('fonts.css?v=2.39.8');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -154,6 +154,7 @@ body.kb #tabs, body.kb #toolstrip, body.kb #tray, body.kb #zoomPill { display: n
 
 /* sheet */
 #sheet { position: absolute; left: 0; right: 0; bottom: var(--kb); max-height: min(78%, calc(100% - var(--kb) - 30px)); display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--line2); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px rgba(0,0,0,.5); z-index: 20; }
+#sheet.over { position: fixed; z-index: 260; }
 #sheet.compact { max-height: min(46%, calc(100% - var(--kb) - 10px)); }
 .sheet-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 16px; position: relative; flex: none; }
 .sheet-head h2 { font-size: 16px; margin: 0; flex: 1; }

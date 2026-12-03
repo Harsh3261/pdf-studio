@@ -115,14 +115,17 @@ async function run(mobile) {
   // (a phone with sharing shows Save to Files / Download first; otherwise it downloads straight away)
   const dlP = p.waitForEvent('download', { timeout: 60000 });
   await tap('#cmp [data-act="cmp-report"]');
-  const first = await Promise.race([dlP.then(() => 'dl'), p.waitForSelector('#modal:not([hidden]) #modalActions button:has-text("Download")', { timeout: 60000 }).then(() => 'modal')]);
-  if (first === 'modal') await p.click('#modalActions button:has-text("Download")');
+  const first = await Promise.race([dlP.then(() => 'dl'), p.waitForSelector('#modal:not([hidden]) #modalActions button:has-text("Download"), #sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 60000 }).then(() => 'modal')]);
+  if (first === 'modal') await p.click((await p.isVisible('#sheet[data-kind="file-save"] [data-act="save-download"]')) ? '#sheet[data-kind="file-save"] [data-act="save-download"]' : '#modalActions button:has-text("Download")');
   const dl = await dlP;
   const rep = `${OUT}/report-${mobile ? 't' : 'd'}.pdf`; await dl.saveAs(rep);
   ok(dl.suggestedFilename() === 'new - comparison.pdf', `${tag} report file name: ${dl.suggestedFilename()}`);
   const rt = sh('pdftotext', ['-layout', rep, '-']).stdout.replace(/\s+/g, ' '), rinfo = sh('pdfinfo', [rep]).stdout, rimg = sh('pdfimages', ['-list', rep]).stdout.split('\n').slice(2).filter(Boolean).length;
   ok(/Comparison report/.test(rt) && /Older version: old\.pdf \(3 pages\)/.test(rt) && /Newer version: new\.pdf \(4 pages\)/.test(rt) && WANT.every(w => rt.includes(w)) && /Newer page 2 \(added\)/.test(rt), `${tag} report text lists the files, summary and every change`);
   ok(/Pages:\s+4/.test(rinfo) && rimg === 3 && /No syntax or stream encoding errors/.test(sh('qpdf', ['--check', rep]).stdout) && !(sh('pdftoppm', ['-r', '30', '-png', rep, `${OUT}/rep`]).stderr || '').trim(), `${tag} report: 4 pages (summary + one overlay per changed page, ${rimg} pictures), clean`);
+  // (2.39.8: the report is offered in the Save sheet, over the comparison; it stays open until closed)
+  ok(await p.isVisible('#sheet[data-kind="file-save"]'), `${tag} the report's Save sheet shows over the comparison`);
+  await p.click('#sheetClose'); await p.waitForTimeout(200);
   // add as comments to this (newer) PDF, save, undo
   await tap('#cmp [data-act="cmp-mark"]'); await p.waitForTimeout(300);
   const objs = await p.evaluate(() => window.__pdfstudio.S.pages.map(e => e.objs.filter(o => o.compare).map(o => o.type + ':' + (o.selText || o.text))));

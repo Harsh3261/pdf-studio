@@ -139,7 +139,8 @@ async function run(mobile) {
   let file = `${OUT}/isir-${mobile ? 't' : 'd'}.pdf`;
   const dl = p.waitForEvent('download', { timeout: 40000 });
   await tap('#sheet [data-act="isir-export"]');
-  const modalBtn = await p.waitForSelector('.modal .btn:has-text("Download"), .modal button:has-text("Download")', { timeout: 30000 }).catch(() => null);
+  const modalBtn = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null);
+  ok(!!modalBtn && /ISIR report/.test(await p.textContent('#sheetTitle')), `${tag} 2.39.8: the ISIR PDF is offered in the Save sheet (“${await p.textContent('#sheetTitle')}”)`);
   if (modalBtn) await modalBtn.click();
   const d = await dl; await d.saveAs(file);
   ok(/ISIR\.pdf$/.test(d.suggestedFilename()), `${tag} file named … - ISIR.pdf (${d.suggestedFilename()})`);

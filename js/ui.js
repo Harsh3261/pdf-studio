@@ -1,8 +1,8 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.39.7';
-import { icon } from './icons.js?v=2.39.7';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.39.8';
+import { icon } from './icons.js?v=2.39.8';
 
-let sheetClose = null;
+let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
   closeSheet(true);
   const sh = $('#sheet');
@@ -10,6 +10,8 @@ export function openSheet(title, build, opts = {}) {
   const body = $('#sheetBody'); body.innerHTML = ''; body.scrollTop = 0;
   sh.classList.toggle('compact', !!opts.compact);
   sh.dataset.kind = opts.kind || '';
+  // over: shown above a full-screen view (the comparison), which covers the app the sheet normally lives in
+  if (opts.over) { sheetHome ??= [sh.parentNode, sh.nextSibling]; document.body.append(sh); sh.classList.add('over'); }
   sh.hidden = false; document.body.classList.add('sheet-open');
   sheetClose = opts.onClose || null;
   build(body);
@@ -18,6 +20,7 @@ export function openSheet(title, build, opts = {}) {
 export function closeSheet(silent) {
   const sh = $('#sheet'); if (sh.hidden) return;
   sh.hidden = true; document.body.classList.remove('sheet-open');
+  if (sh.classList.contains('over')) { sh.classList.remove('over'); if (sheetHome) sheetHome[0].insertBefore(sh, sheetHome[1]); }
   const f = sheetClose; sheetClose = null;
   if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur();
   if (f) f(silent);

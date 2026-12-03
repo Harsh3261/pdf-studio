@@ -90,7 +90,7 @@ async function run(mobile) {
   ok(off.every(([, d]) => d < 24), `${tag} layout close to LibreOffice's (max offset per word: ${off.map(([t, d]) => t + ' ' + d.toFixed(0)).join(', ')} pt)`);
 
   // PDF → Word (the converted document, as it is now)
-  const [dw] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), (async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('word')); const bt = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 30000 : 3000 }).catch(() => null); if (bt) await bt.click(); })()]);
+  const [dw] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), (async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('word')); const bt = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null); if (bt) await bt.click(); })()]);
   const docx = `${OUT}/back-${mobile ? 't' : 'd'}.docx`; await dw.saveAs(docx);
   ok(/\.docx$/.test(dw.suggestedFilename()), `${tag} Save as Word gives ${dw.suggestedFilename()}`);
   const info = JSON.parse(py(`
@@ -116,7 +116,7 @@ print(json.dumps({'ps': ps, 'bold': bold, 'tbl': tbl, 'pics': pics, 'brk': brk, 
   // a picture-only page comes over as its picture
   await p.evaluate(() => { window.__pdfstudio.S.dirty = false; });
   await p.setInputFiles('#fileOpen', `${OUT}/scan.pdf`); await pickModal(/Open as new/); await p.waitForFunction(() => window.__pdfstudio.S.fileName === 'scan.pdf'); await p.waitForTimeout(600);
-  const [d2] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), (async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('word')); const bt = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 30000 : 3000 }).catch(() => null); if (bt) await bt.click(); })()]);
+  const [d2] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), (async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('word')); const bt = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null); if (bt) await bt.click(); })()]);
   const sd = `${OUT}/scan-${mobile ? 't' : 'd'}.docx`; await d2.saveAs(sd);
   const si = JSON.parse(py(`import docx,json;d=docx.Document('${sd}');print(json.dumps({'pics':len(d.inline_shapes),'w':[round(s.width.pt) for s in d.inline_shapes],'t':'\\n'.join(p.text for p in d.paragraphs)}))`) || '{}');
   ok(si.pics === 1 && Math.abs(si.w[0] - 612) < 2 && /Inspection notes on page two/.test(si.t), `${tag} a scanned page comes over as its picture (${si.pics}, ${si.w} pt wide); the text page as text`);
