@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.39.8';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.39.8';
-import * as SH from './shapes.js?v=2.39.8';
-import * as Measure from './measure.js?v=2.39.8';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.40.0';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.40.0';
+import * as SH from './shapes.js?v=2.40.0';
+import * as Measure from './measure.js?v=2.40.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -93,22 +93,33 @@ export function ensureDefs(svg) {
   svgEl('line', { x1: 0, y1: 0, x2: 0, y2: 8, stroke: 'rgba(220,40,40,.55)', 'stroke-width': 3 }, p);
 }
 
+// for each laid-out line: does a paragraph end there (an explicit line break, or the text's end)? Those lines are not
+// stretched when the text is justified.
+export function paraEnds(o) {
+  const out = [], paras = (o.text || '').split('\n');
+  for (const p of paras) { const n = layoutLines({ ...o, text: p }).length || 1; for (let k = 0; k < n; k++) out.push(k === n - 1); }
+  return out;
+}
 function textGroup(o, g) {
   const f = frame(o.rect, o.rot || 0);
   const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
   if (o.spans) { // rich text: one <text> per line, a <tspan> per bold/italic segment (real faces, no synthesis)
     layoutRich(o).forEach((L, i) => {
-      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : 0, y: ASC * o.size + i * o.size * LINE, fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre' }, tg);
+      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : 0, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre' }, tg);
       for (const sg of L.segs) { const cf = cssFont({ ...o, bold: sg.b, italic: sg.i }); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style }, t); ts.textContent = sg.t; }
     });
     if (!o.text && o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: 'rgba(124,108,255,.06)', stroke: '#8b7bff', 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg); }
     return tg;
   }
-  const lines = layoutLines(o);
+  const lines = layoutLines(o), ends = o.align === 'justify' ? paraEnds(o) : null;
   const cf = cssFont(o);
   lines.forEach((ln, i) => {
+    // justified: the gaps between words widened so the line reaches the box's right edge (not the paragraph's last line)
+    const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
+    const jw = ends && !ends[i] && /\S\s+\S/.test(ln) ? (f.W - 1 - ind - measure(ln, o)) / (ln.trim().split(/\s+/).length - 1) : 0;
     const t = svgEl('text', {
-      x: o.align === 'center' ? Math.max(0, (f.W - measure(ln, o)) / 2) : 0, y: ASC * o.size + i * o.size * LINE, fill: o.color, 'font-size': o.size, 'font-family': `"${cf.family}"`,
+      x: o.align === 'center' ? Math.max(0, (f.W - measure(ln, o)) / 2) : ind, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'font-family': `"${cf.family}"`,
+      ...(jw > 0 ? { 'word-spacing': jw } : {}),
       'font-weight': cf.weight, 'font-style': cf.style, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre',
       ...(o.outline ? { stroke: o.outline, 'stroke-width': o.size * 0.06, 'stroke-linejoin': 'round' } : {}),
     }, tg);
@@ -121,8 +132,14 @@ function textGroup(o, g) {
   return tg;
 }
 
+export function drawCovers(objs, g) {
+  const out = new Set();
+  for (const o of objs) if (o.type === 'textedit' && o.cover && !(isInert(o) && o.id !== S.editingId)) { svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor, class: 'te-cover', style: 'pointer-events:none' }, g); out.add(o.id); }
+  return out;
+}
 // Draw one object into SVG group g (already in user space). Returns its root element.
-export function drawObj(o, g, entry) {
+export function drawObj(o, g, entry, covered) {
+  if (covered?.has(o.id)) o = { ...o, coverDrawn: true };
   const root = svgEl('g', { 'data-id': o.id, class: 'obj obj-' + o.type }, g);
   CUR = { id: o.id, root, anchor: g.querySelector?.(':scope > .pads-end') || null };
   const op = o.opacity ?? 1;
@@ -177,7 +194,11 @@ export function drawObj(o, g, entry) {
       break;
     }
     case 'textedit':
-      svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);
+      // a paragraph opened but left as it was changes nothing: the PDF's own text shows (covered only while typing)
+      if (isInert(o) && o.id !== S.editingId) { hitRect(o.rect, root); break; }
+      // the covers of all edited lines are drawn first, under every text (drawCovers): a line moved down onto the place
+      // of the next one must not be hidden by that one's cover
+      if (!o.coverDrawn) svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);
     // fallthrough
     case 'text':
       if (o.id !== S.editingId) textGroup(o, root);
@@ -252,6 +273,7 @@ export function reflowPage(entry, print = false) {
 }
 // The objects as they print: blank optional texts collapse (the screen keeps their tap-to-fill box).
 export function printObjs(entry) {
+  if (entry.objs.some(isInert)) entry = { ...entry, objs: entry.objs.filter(o => !isInert(o)) }; // (nothing to draw)
   const hangs = entry.objs.some(o => o.below && entry.objs.some(t => t.id === o.below && t.type === 'text' && t.keepEmpty && !(t.text || '').trim()));
   if (!hangs) return entry.objs;
   const c = { objs: entry.objs.map(o => structuredClone(o)) };
