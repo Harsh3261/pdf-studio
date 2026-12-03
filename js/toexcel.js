@@ -2,10 +2,10 @@
 // pieces of a line set apart (table cells, label … value) go into columns found from where the page's multi-part
 // rows line up – so tables land cell for cell. Numbers become real numbers (1,250.50 → 1250.5; (3.20) → −3.2;
 // 12.5 % → 12.5; $1,200 → 1200), bold lines stay bold. Pictures, drawings and colours are not carried over.
-import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.36.0';
-import { linesFromContent } from './state.js?v=2.36.0';
-import { identifyFont } from './fontid.js?v=2.36.0';
-import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.36.0';
+import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.36.1';
+import { linesFromContent } from './state.js?v=2.36.1';
+import { identifyFont } from './fontid.js?v=2.36.1';
+import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.36.1';
 
 // a cell's text → a number when it is one
 export function cellValue(t) {
@@ -32,6 +32,14 @@ function splitLine(L) {
   }
   // a list's bullet or number belongs with its text
   for (let i = parts.length - 2; i >= 0; i--) if (/^\s*([•▪◦‣\-–*\uF0B7\uF0A7]|\d{1,2}[.)]|[a-zA-Z][.)])\s*$/.test(parts[i].str)) { parts[i].str = parts[i].str.trim() + ' ' + parts[i + 1].str; parts[i].x1 = parts[i + 1].x1; parts.splice(i + 1, 1); }
+  // "Inspector: Harsh Patel" → a label cell and a value cell (a short label ending in a colon; not times, not prose)
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const pt = parts[i], m = /^([^:]{1,32}?):\s+(\S.*)$/.exec(pt.str.trim());
+    if (!m || /^\d+$/.test(m[1].trim()) || m[1].trim().split(/\s+/).length > 4 || m[2].length > 60 || m[2].trim().split(/\s+/).length > 6 || /\.\s|[a-z]\.$/.test(m[2])) continue; // a sentence stays whole
+    const n = pt.str.length, k = pt.str.indexOf(m[2], m[1].length);
+    const xs = pt.x0 + (pt.x1 - pt.x0) * k / n;
+    parts.splice(i, 1, { ...pt, str: m[1].trim() + ':', x1: pt.x0 + (pt.x1 - pt.x0) * (m[1].length + 1) / n, kv: 'label' }, { ...pt, str: m[2], x0: xs, kv: 'value' });
+  }
   return parts;
 }
 export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
@@ -57,7 +65,7 @@ export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
       // columns: where the pieces of multi-part rows (table rows, label … value) overlap, across the page; a row
       // with a piece as wide as a paragraph line is text, not a table row, and does not count
       const PW = page.view[2] - page.view[0];
-      const tableish = rows.filter(r => r.segs.length > 1 && r.segs.every(s => s.x1 - s.x0 < PW * 0.4));
+      const tableish = rows.filter(r => r.segs.length > 1 && r.segs.every(s => s.x1 - s.x0 < PW * 0.4 && !s.kv)); // (label: value pairs place themselves)
       const build = (rs) => { const sp = rs.flatMap(r => r.segs.map(s => [s.x0, s.x1])).sort((a, b) => a[0] - b[0]); const cs = []; for (const [a, b] of sp) { const c = cs[cs.length - 1]; if (c && a <= c[1] + 2) c[1] = Math.max(c[1], b); else cs.push([a, b]); } return cs; };
       // rows of three or more pieces set the columns; two-piece rows (label … value) join them unless a piece
       // would bridge two columns
@@ -81,8 +89,11 @@ export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
         if (prevY != null && prevY - r.y > r.size * 2.6) out.push([]);
         prevY = r.y;
         const row = [];
+        let lastK = -1;
         for (const sg of r.segs) {
-          const k = colOf(sg, r.segs.length === 1); const v = cellValue(fixSym(sg.str)), b = bold(sg.fontName);
+          // a value after its "Label:" goes in the next column (labels of different lengths still line up)
+          const k = sg.kv === 'value' ? lastK + 1 : sg.kv === 'label' ? Math.max(colOf(sg, true), lastK + 1) : Math.max(colOf(sg, r.segs.length === 1), lastK + 1 > 0 && r.segs.some(x => x.kv) ? lastK + 1 : 0);
+          lastK = k; while (widths.length <= k) widths.push(6); const v = cellValue(fixSym(sg.str)), b = bold(sg.fontName);
           const prev = row[k];
           if (prev != null && prev !== '') { const pv = typeof prev === 'object' ? prev.v : prev; row[k] = { v: String(pv) + ' ' + fixSym(sg.str), s: b ? S_BOLD : 0 }; }
           else if (typeof v === 'number' && /%\s*\)?$/.test(sg.str.trim())) row[k] = { v: v / 100, s: /[.,]\d/.test(sg.str) ? 11 : 10 }; // 12.5 % → 0.125 shown 12.50 %

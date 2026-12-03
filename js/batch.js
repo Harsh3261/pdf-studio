@@ -2,11 +2,11 @@
 // watermark, page numbers, password, PDF → Word, PDF → Excel, Word → PDF. Damaged files are repaired on the way;
 // a file that cannot be done is listed with the reason and the rest carry on. The results come back as one ZIP
 // (or the file itself when there is only one).
-import { el, readFile, makeZip, baseName, fmtBytes } from './lib.js?v=2.36.0';
-import { S, addSource, newEntry } from './state.js?v=2.36.0';
-import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=2.36.0';
-import { icon } from './icons.js?v=2.36.0';
-import { startDoc } from './app.js?v=2.36.0';
+import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch } from './lib.js?v=2.36.1';
+import { S, addSource, newEntry } from './state.js?v=2.36.1';
+import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=2.36.1';
+import { icon } from './icons.js?v=2.36.1';
+import { startDoc } from './app.js?v=2.36.1';
 
 export const JOBS = [
   ['compress', 'Compress', 'Make each PDF smaller (pictures re-saved).'],
@@ -58,7 +58,7 @@ async function doOne(f, step) {
   const bytes = await readFile(f), base = f.name.replace(/\.(pdf|docx)$/i, '') || baseName(f.name);
   if (job === 'topdf') {
     if (!isDocx(f)) throw new Error('not a Word file (.docx)');
-    const W = await import('./word.js?v=2.36.0'); const r = await W.docxToPdf(bytes, { onProgress: step });
+    const W = await import('./word.js?v=2.36.1'); const r = await W.docxToPdf(bytes, { onProgress: step });
     return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}` };
   }
   if (!isPdf(f)) throw new Error('not a PDF');
@@ -69,22 +69,22 @@ async function doOne(f, step) {
   catch (e) {
     if (e?.name === 'PasswordException' || /password|destroy/i.test(e?.message || '')) throw new Error('it is password-protected');
     step('Repairing…');
-    const { repairPdf } = await import('./repair.js?v=2.36.0');
+    const { repairPdf } = await import('./repair.js?v=2.36.1');
     const r = await repairPdf(bytes).catch((x) => { throw new Error(/not a PDF/.test(x.message) ? 'not a PDF' : 'damaged beyond repair'); });
     src = await addSource(r.bytes, f.name, null); repaired = ' (repaired)';
   }
   if (src.encrypted === true) throw new Error('it is password-protected');
   for (let i = 0; i < src.count; i++) S.pages.push(newEntry(src.id, i));
-  const Marks = await import('./marks.js?v=2.36.0'), { buildPdf } = await import('./save.js?v=2.36.0');
+  const Marks = await import('./marks.js?v=2.36.1'), { buildPdf } = await import('./save.js?v=2.36.1');
   if (job === 'watermark') S.marks = { wm: { ...Marks.WM_DEF(), text: opts.text || 'CONFIDENTIAL' } };
   if (job === 'pagenum') S.marks = { hf: Marks.HF_DEF() };
   const built = await buildPdf({ compress: job === 'compress' ? opts.preset : null, progress: step });
   const out = built.bytes;
   if (job === 'compress') return { name: base + '.pdf', bytes: out, mime: 'application/pdf', note: `${fmtBytes(bytes.length)} → ${fmtBytes(out.length)}${repaired}` };
   if (job === 'watermark' || job === 'pagenum') return { name: base + '.pdf', bytes: out, mime: 'application/pdf', note: `${src.count} page${src.count > 1 ? 's' : ''}${repaired}` };
-  if (job === 'protect') { const Q = await import('./qpdf.js?v=2.36.0'); const r = await Q.protectPdf(out, { open: opts.password }); return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: 'protected' + repaired }; }
-  if (job === 'word') { const W = await import('./word.js?v=2.36.0'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
-  if (job === 'excel') { const X = await import('./toexcel.js?v=2.36.0'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
+  if (job === 'protect') { const Q = await import('./qpdf.js?v=2.36.1'); const r = await Q.protectPdf(out, { open: opts.password }); return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: 'protected' + repaired }; }
+  if (job === 'word') { const W = await import('./word.js?v=2.36.1'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
+  if (job === 'excel') { const X = await import('./toexcel.js?v=2.36.1'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
   throw new Error('unknown job');
 }
 async function runBatch(prog) {
@@ -116,7 +116,13 @@ async function runBatch(prog) {
   } finally { running = false; if (run) run.disabled = false; }
   if (!outs.length) { toast(`Nothing could be done: ${fails.join('; ')}`, true); return; }
   const summary = `${label}: ${outs.length} of ${files.length} file${files.length > 1 ? 's' : ''} done${fails.length ? ` – not done: ${fails.join('; ')}` : ''}.`;
-  if (outs.length === 1) await deliverFile(outs[0].bytes, outs[0].name, outs[0].mime, summary);
-  else { const zip = makeZip(outs.map(o => ({ name: o.name, bytes: o.bytes }))); await deliverFile(new Uint8Array(await zip.arrayBuffer()), `PDF Studio - ${job} - ${outs.length} files.zip`, 'application/zip', summary); }
-  toast(summary, !!fails.length);
+  let res;
+  if (outs.length === 1) res = { bytes: outs[0].bytes, name: outs[0].name, mime: outs[0].mime };
+  else { const zip = makeZip(outs.map(o => ({ name: o.name, bytes: o.bytes }))); res = { bytes: new Uint8Array(await zip.arrayBuffer()), name: `PDF Studio - ${job} - ${outs.length} files.zip`, mime: 'application/zip' }; }
+  // the result stays in the panel with its own button: some browsers block a download that no tap started
+  document.querySelector('.batch-result')?.remove();
+  const again = el('div', { class: 'row batch-result' }, el('button', { type: 'button', class: 'btn primary', 'data-act': 'batch-download', text: `Download ${res.name} (${fmtBytes(res.bytes.length)})`, onclick: () => deliverFile(res.bytes, res.name, res.mime, summary) }));
+  prog.after(again);
+  await deliverFile(res.bytes, res.name, res.mime, summary);
+  toast(summary + (isIOS || isTouch ? '' : ' If the download did not start, use the Download button in the panel.'), !!fails.length);
 }

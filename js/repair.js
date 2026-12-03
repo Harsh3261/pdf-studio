@@ -2,8 +2,8 @@
 // cleaned of anything stuck in front of it (a mail or web header), then rebuilt with qpdf, which reconstructs a
 // broken or missing cross-reference table and trailer and keeps every object it can still read. If that still gives
 // no pages, the pages that pdf.js can still draw are kept as pictures (said so plainly). Nothing leaves the device.
-import { pdfjsLib, PDFJS_OPTS, PL } from './lib.js?v=2.36.0';
-import { runQpdf } from './qpdf.js?v=2.36.0';
+import { pdfjsLib, PDFJS_OPTS, PL } from './lib.js?v=2.36.1';
+import { runQpdf } from './qpdf.js?v=2.36.1';
 
 const enc = new TextEncoder();
 function indexOf(hay, needle, from = 0, to = hay.length) {
@@ -31,7 +31,7 @@ async function reconstruct(b) {
   while ((m = re.exec(s))) { const at = m.index + (/\d/.test(m[0][0]) ? 0 : 1); starts.push({ num: +m[1], gen: +m[2], at, body: m.index + m[0].length }); }
   for (let i = 0; i < starts.length; i++) {
     const o = starts[i], end = s.indexOf('endobj', o.body), next = starts[i + 1]?.at ?? s.length;
-    objs.set(o.num, { gen: o.gen, at: o.at, body: s.slice(o.body, end > 0 && end < next ? end : next), whole: end > 0 && end < next });
+    objs.set(o.num, { gen: o.gen, at: o.at, body: s.slice(o.body, end > 0 && end < next ? end : next), whole: end > 0 && end < next, endAt: end > 0 && end < next ? end + 6 : 0 });
   }
   // objects packed in object streams (Word, pdf-lib, most modern files)
   const packed = new Map();
@@ -47,28 +47,64 @@ async function reconstruct(b) {
     const hdr = t.slice(0, first).trim().split(/\s+/).map(Number);
     for (let k = 0; k < n; k++) { const on = hdr[k * 2], off = first + hdr[k * 2 + 1], nx = k + 1 < n ? first + hdr[k * 2 + 3] : t.length; if (!objs.has(on) && !packed.has(on) && isFinite(on)) packed.set(on, t.slice(off, nx).trim()); }
   }
+  // an object cut off by the end of the file (or by the next object) is gone: what pointed to it gets nothing
+  for (const [num, o] of [...objs]) if (!o.whole) objs.delete(num);
   const all = new Map([...[...objs].map(([k, v]) => [k, v.body]), ...packed]);
   if (!all.size) return null;
   let max = Math.max(...all.keys());
   const refOk = (v, key) => { const r = new RegExp('\\/' + key + '\\s+(\\d+)\\s+\\d+\\s+R').exec(v); return r && all.has(+r[1]) ? +r[1] : null; };
   const cat = [...all].find(([, v]) => /\/Type\s*\/Catalog\b/.test(v) && refOk(v, 'Pages') != null && /\/Kids/.test(all.get(refOk(v, 'Pages'))));
-  let tail = '\n', root, note = '';
-  const add = [];
-  for (const [num, body] of packed) add.push([num, body]);
+  let root, note = '';
+  const patched = new Map(); // num → new body (written after the original bytes; the table points at the new copy)
+  const dictOf = (body) => { const i = body.search(/\bstream\b/); return i < 0 ? [body, ''] : [body.slice(0, i), body.slice(i)]; };
+  let pagesNum = null;
   if (cat) root = cat[0];
   else {
-    const pages = [...all].filter(([, v]) => /\/Type\s*\/Page(?![a-zA-Z])/.test(v)).map(([n]) => n).sort((a, c) => a - c);
+    const pages = [...all].filter(([, v]) => /\/Type\s*\/Page(?![a-zA-Z])/.test(dictOf(v)[0])).map(([n]) => n).sort((a, c) => a - c);
     if (!pages.length) return null;
     const mb = [...all.values()].map(v => /\/MediaBox\s*\[([^\]]+)\]/.exec(v)?.[1]).find(Boolean) || '0 0 612 792';
-    const P = ++max, C = ++max;
-    add.push([P, `<< /Type /Pages /Kids [${pages.map(n => n + ' 0 R').join(' ')}] /Count ${pages.length} /MediaBox [${mb}] >>`], [C, `<< /Type /Catalog /Pages ${P} 0 R >>`]);
+    const P = ++max, C = ++max; pagesNum = P;
+    patched.set(P, `<< /Type /Pages /Kids [${pages.map(n => n + ' 0 R').join(' ')}] /Count ${pages.length} /MediaBox [${mb}] >>`); patched.set(C, `<< /Type /Catalog /Pages ${P} 0 R >>`);
+    for (const n of pages) { const [d, rest] = dictOf(patched.get(n) ?? all.get(n)); patched.set(n, (/\/Parent\s+\d+\s+\d+\s+R/.test(d) ? d.replace(/\/Parent\s+\d+\s+\d+\s+R/, `/Parent ${P} 0 R`) : d.replace(/<</, `<< /Parent ${P} 0 R`)) + rest); }
     root = C; note = `its page list was lost and has been rebuilt from the ${pages.length} page${pages.length > 1 ? 's' : ''} still in the file`;
   }
+  // references to objects that are gone: dropped from page lists, emptied elsewhere (a writer must not meet them)
+  let dropped = 0, subFont = null, fontsLost = 0;
+  const has = (n) => all.has(n) || patched.has(n);
+  for (const num of [...new Set([...all.keys(), ...patched.keys()])]) {
+    const body = patched.get(num) ?? all.get(num); let [d, rest] = dictOf(body); const d0 = d;
+    if (!/\d+\s+\d+\s+R\b/.test(d)) continue;
+    // a stream whose /Length is an object that is gone: measure it
+    d = d.replace(/\/Length\s+(\d+)\s+\d+\s+R/, (m, n) => { if (has(+n)) return m; const e = rest.indexOf('endstream'); let a2 = 6; if (rest[a2] === '\r') a2++; if (rest[a2] === '\n') a2++; return `/Length ${Math.max(0, (e < 0 ? rest.length : e) - a2)}`; });
+    d = d.replace(/\/Kids\s*\[([^\]]*)\]/, (m, inner) => { const kids = [...inner.matchAll(/(\d+)\s+(\d+)\s+R/g)]; const keep = kids.filter(k => has(+k[1])); if (keep.length === kids.length) return m; dropped += kids.length - keep.length; return `/Kids [${keep.map(k => `${k[1]} ${k[2]} R`).join(' ')}]`; });
+    // a font that is gone: its text is kept readable in a standard font (as the viewer showed it), not dropped
+    const fontArea = (() => { const i = d.search(/\/Font\s*<</); if (i < 0) return null; let k = d.indexOf('<<', i), dep = 0; for (let j = k; j < d.length; j++) { if (d.startsWith('<<', j)) { dep++; j++; } else if (d.startsWith('>>', j)) { dep--; j++; if (!dep) return [k, j]; } } return [k, d.length]; })();
+    d = d.replace(/(\/[^\s\/<>\[\]()]+)\s+(\d+)\s+(\d+)\s+R\b/g, (m, key, n, g, off) => {
+      if (has(+n)) return m;
+      const inFonts = fontArea && off > fontArea[0] && off < fontArea[1];
+      if (inFonts || (/^\/(F\d|TT\d|T1_|C2_|R\d+$)/.test(key) && /\/F\d|\/TT\d|\/T1_/.test(key))) { if (!subFont) { subFont = ++max; patched.set(subFont, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'); } fontsLost++; return `${key} ${subFont} 0 R`; }
+      return m;
+    });
+    d = d.replace(/(\d+)\s+(\d+)\s+R\b/g, (m, n) => has(+n) ? m : 'null');
+    d = d.replace(/\/[^\s\/<>\[\]()]+\s+null(?=[\s\/>\]])/g, '');
+    if (d !== d0) {
+      // a page list that lost pages counts again
+      if (/\/Type\s*\/Pages\b/.test(d)) { const k = (/\/Kids\s*\[([^\]]*)\]/.exec(d)?.[1].match(/\d+\s+\d+\s+R/g) || []).length; if (k && [...(/\/Kids\s*\[([^\]]*)\]/.exec(d)[1].matchAll(/(\d+)\s+\d+\s+R/g))].every(x => /\/Type\s*\/Page(?![a-zA-Z])/.test(dictOf(patched.get(+x[1]) ?? all.get(+x[1]) ?? '')[0]))) d = d.replace(/\/Count\s+\d+/, `/Count ${k}`); }
+      patched.set(num, d + rest);
+    }
+  }
+  void pagesNum; void dropped;
+  if (fontsLost) note = [note, 'some of its fonts were in the missing part, so that text is shown in a standard font'].filter(Boolean).join('; ');
+  for (const [num, body] of packed) if (!patched.has(num)) patched.set(num, body);
+  const add = [...patched];
   const info = [...all].find(([, v]) => /\/Producer|\/Creator|\/Title/.test(v) && !/\/Type/.test(v))?.[0];
   // write: original bytes, then the added objects, then the new table
+  // the original bytes up to the end of the last whole object (a cut-off object at the end would swallow what follows)
+  const keepTo = Math.max(0, ...[...objs.values()].map(v => v.endAt)) || b.length;
+  b = b.subarray(0, keepTo);
   const offsets = new Map([...objs].map(([k, v]) => [k, { at: v.at, gen: v.gen }]));
-  let pos = b.length; tail = '';
-  for (const [num, body] of add) { const chunk = `\n${num} 0 obj\n${body}\nendobj\n`; offsets.set(num, { at: pos + 1, gen: 0 }); tail += chunk; pos += chunk.length; }
+  let pos = b.length, tail = '';
+  for (const [num, body] of add) { const g = objs.get(num)?.gen ?? 0, chunk = `\n${num} ${g} obj\n${body}\nendobj\n`; offsets.set(num, { at: pos + 1, gen: g }); tail += chunk; pos += chunk.length; }
   const xrefAt = b.length + latin1Len(tail);
   const size = max + 1;
   let x = `xref\n0 ${size}\n0000000000 65535 f\r\n`;
