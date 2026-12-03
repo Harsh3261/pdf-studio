@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.40.0';
-import { S, emit } from './state.js?v=2.40.0';
-import { toast } from './ui.js?v=2.40.0';
-import { icon } from './icons.js?v=2.40.0';
-import { showEmpty, updateChrome } from './app.js?v=2.40.0';
-import { scrollToPage } from './viewer.js?v=2.40.0';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.40.0';
-import * as Report from './report.js?v=2.40.0';
-import * as Ocr from './ocr.js?v=2.40.0';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.40.1';
+import { S, emit } from './state.js?v=2.40.1';
+import { toast } from './ui.js?v=2.40.1';
+import { icon } from './icons.js?v=2.40.1';
+import { showEmpty, updateChrome } from './app.js?v=2.40.1';
+import { scrollToPage } from './viewer.js?v=2.40.1';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.40.1';
+import * as Report from './report.js?v=2.40.1';
+import * as Ocr from './ocr.js?v=2.40.1';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -301,7 +301,7 @@ function showReview() {
   const pic = el('div', { class: 'cam-review-pic' });
   const render = () => {
     if (p.photo) { pic.replaceChildren(el('img', { src: p.url, alt: 'The photo just taken' })); return; }
-    reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scale: 2 }); // (black & white at twice the size: smooth edges; kept as is when the page is kept)
+    try { reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scale: 2 }); } catch (e) { if (!(e instanceof RangeError)) throw e; reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen); } // (no memory for twice the size: the photo's own) // (black & white at twice the size: smooth edges; kept as is when the page is kept)
     const cv = el('canvas', { 'aria-label': 'The page just captured, straightened and cleaned' }); cv.width = reviewEnhanced.width; cv.height = reviewEnhanced.height; cv.getContext('2d').putImageData(reviewEnhanced, 0, 0);
     for (const old of pic.querySelectorAll('canvas')) freeCanvas(old);
     pic.replaceChildren(cv);
