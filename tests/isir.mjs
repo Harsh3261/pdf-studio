@@ -69,6 +69,21 @@ async function run(mobile) {
   await fill('#sheet [data-spec="desc"]', 'Thread M12x1.5 go/no-go'); await tap('#sheet [data-kind="attr"]');
   await p.selectOption('#sheet [data-sample="0"]', 'OK');
   ok(/PASS/.test(await p.textContent('[data-isir="verdict"]')), `${tag} pass / fail check: OK passes`);
+  // 2.25: the balloon's look – a see-through ring, colours; "Use for all"; the next balloon starts with it
+  await p.evaluate(() => { document.querySelector('#sheet .isir-look').open = true; });
+  await tap('#sheet [data-preset="Blue ring"]');
+  const lk = await p.evaluate(() => window.__pdfstudio.S.pages.flatMap(e => e.objs).filter(o => o.balloon).map(o => [o.n, o.color, o.edge, o.ink]));
+  ok(JSON.stringify(lk[2]) === JSON.stringify([3, null, '#1d4ed8', '#1d4ed8']) && lk[0][1] === '#d62828', `${tag} Blue ring: balloon 3 is a see-through blue ring; the others unchanged (${JSON.stringify(lk)})`);
+  const ring = await p.evaluate(() => { const c = [...document.querySelectorAll('.page svg circle')].find(c => c.getAttribute('stroke') === '#1d4ed8'); return c && c.getAttribute('fill'); });
+  ok(ring === 'none', `${tag} on the page it is drawn as a ring (fill ${ring})`);
+  await tap('#sheet [data-look="all"]'); await p.waitForTimeout(150);
+  const lk2 = await p.evaluate(() => window.__pdfstudio.S.pages.flatMap(e => e.objs).filter(o => o.balloon).map(o => o.edge));
+  ok(lk2.every(c => c === '#1d4ed8'), `${tag} Use for all balloons → every balloon blue ring`);
+  await tap('#sheet .isir-lrow:has-text("Fill") .sw[data-c="#f59e0b"]');
+  const lk3 = await p.evaluate(() => window.__pdfstudio.S.pages.flatMap(e => e.objs).filter(o => o.balloon).map(o => o.color));
+  ok(lk3.every(c => c === '#f59e0b'), `${tag} a fill colour picked with "all" on goes to every balloon`);
+  await tap('#sheet .isir-lrow:has-text("Fill") .sw.none'); await p.waitForTimeout(100);
+  ok(await p.evaluate(() => localStorage.getItem('pdfstudio.balloonLook')) === JSON.stringify({ color: null, edge: '#1d4ed8', ink: '#1d4ed8' }), `${tag} the look is remembered for the next balloons`);
   await done();
   let bl = await balloons();
   ok(JSON.stringify(bl.map(x => [x.pi, x.n])) === '[[0,1],[0,2],[1,3]]', `${tag} balloons numbered 1, 2 on page 1 and 3 on page 2`);
@@ -136,6 +151,10 @@ async function run(mobile) {
   ok(/Bore diameter.*25\.00 ± 0\.05 mm.*24\.95.*25\.05.*25\.01.*24\.97.*25\.05.*PASS/.test(t), `${tag} row 1 with spec, limits, values, PASS`);
   ok(/Overall length.*99\.5.*100\.5.*101.*FAIL/.test(t), `${tag} row 2 FAIL`);
   ok(/Thread M12x1\.5.*Pass \/ fail check.*OK.*PASS/.test(t), `${tag} row 3 attribute PASS`);
+  {
+    const png = `${OUT}/p1-${mobile ? 't' : 'd'}`; spawnSync('pdftoppm', ['-r', '100', '-f', '1', '-l', '1', '-png', '-singlefile', file, png]);
+    const blue = +spawnSync('python3', ['-c', `from PIL import Image\nim=Image.open('${png}.png').convert('RGB')\nprint(sum(1 for p in im.getdata() if p[2]>150 and p[0]<90 and p[1]<120))`], { encoding: 'utf8' }).stdout.trim();
+    ok(blue > 20, `${tag} saved drawing page shows the blue rings (${blue} blue pixels)`); }
   ok(/\b1\b/.test(text(file, 1)) && /\b3\b/.test(text(file, 2)), `${tag} balloon numbers are on the drawing pages`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();

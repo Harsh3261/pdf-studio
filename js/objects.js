@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.24.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.24.0';
-import * as SH from './shapes.js?v=2.24.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.25.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.25.0';
+import * as SH from './shapes.js?v=2.25.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -23,7 +23,9 @@ export function objBBox(o) {
 export function translateObj(o, dx, dy) {
   const mv = (a) => a.map((v, i) => v + (i % 2 ? dy : dx));
   if (o.rect) o.rect = mv(o.rect);
-  if (o.cover) o.cover = mv(o.cover);
+  // an edited line's cover stays on the old line wherever the new text is moved (else the old words show beside it)
+  if (o.cover && o.type !== 'textedit') o.cover = mv(o.cover);
+  if (o.type === 'textedit') o.place = null; // placed by hand now
   if (o.quads) o.quads = o.quads.map(mv);
   if (o.paths) o.paths = o.paths.map(mv);
   if (o.pts) o.pts = mv(o.pts);
@@ -41,7 +43,13 @@ export function transformObj(o, s, tx, ty) {
 export function fitText(o) { // keep top-left anchor, recompute box from content
   const f = frame(o.rect, o.rot || 0);
   const { W, H } = textBoxSize(o);
-  o.rect = rectFromAnchor(f.ax, f.ay, W, H, o.rot || 0);
+  let ax = f.ax;
+  // an edited line lined up on the old one: its start (as typed), its centre (a centred title) or its end
+  if (o.type === 'textedit' && o.line && !(o.rot || 0) && (o.place === 'center' || o.place === 'end' || o.place === 'start')) {
+    const [x0, x1] = o.line, w = W - 1;
+    ax = o.place === 'center' ? (x0 + x1) / 2 - w / 2 : o.place === 'end' ? x1 - w : x0;
+  }
+  o.rect = rectFromAnchor(ax, f.ay, W, H, o.rot || 0);
 }
 export function resizeObj(o, r) {
   r = normRect(r);
@@ -192,7 +200,7 @@ export function drawObj(o, g) {
       const f = frame(o.rect, o.rot || 0);
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, root);
       const d = Math.min(f.W, f.H), r = d / 2;
-      svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color, stroke: o.edge || '#ffffff', 'stroke-width': 1.5 }, tg);
+      svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color || 'none', stroke: o.edge || '#ffffff', 'stroke-width': 1.5 }, tg);
       const fs = markerFont(o.n, d);
       const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
       t.textContent = String(o.n);

@@ -1,24 +1,24 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.24.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.24.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.24.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.24.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.24.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.24.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.24.0';
-import * as Basics from './basics.js?v=2.24.0';
-import * as Recent from './recent.js?v=2.24.0';
-import * as Ocr from './ocr.js?v=2.24.0';
-import * as Isir from './isir.js?v=2.24.0';
-import * as UserFonts from './userfonts.js?v=2.24.0';
-import * as Compare from './compare.js?v=2.24.0';
-import * as Marks from './marks.js?v=2.24.0';
-import * as DocInfo from './docinfo.js?v=2.24.0';
-import { icon } from './icons.js?v=2.24.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.24.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.24.0';
-import { startScan } from './scan.js?v=2.24.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.24.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.25.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.25.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.25.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.25.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.25.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.25.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.25.0';
+import * as Basics from './basics.js?v=2.25.0';
+import * as Recent from './recent.js?v=2.25.0';
+import * as Ocr from './ocr.js?v=2.25.0';
+import * as Isir from './isir.js?v=2.25.0';
+import * as UserFonts from './userfonts.js?v=2.25.0';
+import * as Compare from './compare.js?v=2.25.0';
+import * as Marks from './marks.js?v=2.25.0';
+import * as DocInfo from './docinfo.js?v=2.25.0';
+import { icon } from './icons.js?v=2.25.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.25.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.25.0';
+import { startScan } from './scan.js?v=2.25.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.25.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -295,7 +295,13 @@ export function editLine(pv, L) {
   const o = { type: 'textedit', lineId: L.id, orig: L.str, text: L.str, family, bold, italic, size: +L.size.toFixed(2), color: ink, coverColor: cover, rot, cover: (() => { const r = padRect(L.rect, Math.max(0.6, L.size * 0.06)), h = rot % 180 ? 0 : Math.max(0.8, L.size * 0.12), v = rot % 180 ? Math.max(0.8, L.size * 0.12) : 0; return [r[0] - h, r[1] - v, r[2] + h, r[3] + v]; })(), // a little past the ends: italic overhang and side bearings don't peek out rect: [ax, ay, ax + 1, ay + 1],
     srcFont: L.ocr ? { kind: 'scan', pdfName: '', short: `Scan · ${Math.round(L.size)} pt`, note: `Scanned text, about ${Math.round(L.size)} pt – retyped in ${FAMILIES.sans.name} over the picture. Pick a closer font or size if it looks different.` }
       : { kind: id.kind, pdfName: id.pdfName, short: shortFont(id, L.size), note: describeFont(id, L.size) } };
+  if (rot === 0) { // remember the old line's ends: the new text lines up on it (a centred title stays centred as it grows)
+    o.line = [L.x, L.x + L.w];
+    let mid = null; try { const v = effView(e, pv.meta); mid = (v[0] + v[2]) / 2; if (Math.abs((L.x + L.x + L.w) / 2 - mid) > (v[2] - v[0]) * 0.02 || L.x - v[0] < (v[2] - v[0]) * 0.12) mid = null; } catch { }
+    o.place = mid != null ? 'center' : 'start';
+  }
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
+  if (o.place) fitText(o);
   addObj(e, o);
   openText(o, pv, true);
   toast(o.srcFont.note, id.kind === 'unknown'); // tapping existing text names its font and size
