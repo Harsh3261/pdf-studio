@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.39.4';
-import { S, emit } from './state.js?v=2.39.4';
-import { toast } from './ui.js?v=2.39.4';
-import { icon } from './icons.js?v=2.39.4';
-import { showEmpty, updateChrome } from './app.js?v=2.39.4';
-import { scrollToPage } from './viewer.js?v=2.39.4';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.39.4';
-import * as Report from './report.js?v=2.39.4';
-import * as Ocr from './ocr.js?v=2.39.4';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.39.5';
+import { S, emit } from './state.js?v=2.39.5';
+import { toast } from './ui.js?v=2.39.5';
+import { icon } from './icons.js?v=2.39.5';
+import { showEmpty, updateChrome } from './app.js?v=2.39.5';
+import { scrollToPage } from './viewer.js?v=2.39.5';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.39.5';
+import * as Report from './report.js?v=2.39.5';
+import * as Ocr from './ocr.js?v=2.39.5';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -255,14 +255,14 @@ async function capture(how, sig, warn) {
         try { q = orderQuad(refineQuad(mid, q.map(([x, y]) => [x * km, y * km])).map(([x, y]) => [x / km, y / km])); } catch { }
       } else q = [[0, 0], [W, 0], [W, H], [0, H]];
       c.lastQuad = q;
-      const [ow, oh] = outSize(q, 2200, W, H), flat = warp(full, q, ow, oh);
+      const [ow, oh] = outSize(q, 2200, W, H), { flat, angle } = straighten(full, q, ow, oh);
       // the check step keeps the picture (long side ≤ 2400) so the corners can be moved and the page straightened again
       let src = null;
       if (c.review) { const ks = Math.min(1, 2400 / Math.max(W, H)); src = document.createElement('canvas'); src.width = Math.round(W * ks); src.height = Math.round(H * ks); src.getContext('2d').drawImage(c.big, 0, 0, src.width, src.height); src = { canvas: src, k: ks, quad: q.map(([x, y]) => [x * ks, y * ks]) }; }
       freeCanvas(c.big); c.big = null;
       if (!cam) return;
       if (!sig && found) { const [img, k] = frameTo(c.det ??= document.createElement('canvas'), DETECT); sig = signature(img, q.map(([x, y]) => [x * k, y * k])); }
-      c.pending = { flat, found, sig: sig || null, src };
+      c.pending = { flat, found, sig: sig || null, src, angle };
     }
     // a shutter tap while the page had a problem: say so too
     if (!warn && how === 'hand' && c.prob && performance.now() - c.prob.t < 800) warn = c.prob.msg;
@@ -310,7 +310,7 @@ function showReview() {
   const n = c.pages.length + 1, what = p.photo ? `Photo ${n}` : `Page ${n}`;
   const modes = p.photo ? null : el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); render(); } })));
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
-    el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}` }),
+    el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}${!p.photo && p.angle ? ` – text levelled ${Math.abs(p.angle).toFixed(1)}°` : ''}` }),
     p.warn ? el('div', { class: 'cam-review-warn', 'data-cam': 'warn', text: `${p.warn.split(' – ')[0]}: check it can be read, or Retake.` }) : null,
     pic, modes,
     el('div', { class: 'cam-row cam-review-acts' },
@@ -352,9 +352,9 @@ export function openAdjust(box, rerender) {
     if (ok.classList.contains('off')) { toast('Those corners don’t make a page – move them onto the page’s corners.', true); return; }
     try {
       const img = S0.canvas.getContext('2d').getImageData(0, 0, W, H), qq = orderQuad(q.map(pt => pt.slice()));
-      const [ow, oh] = outSize(qq, 2200, W / S0.k, H / S0.k), flat = warp(img, qq, ow, oh);
-      p.flat = flat; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
-      close(); rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners`;
+      const [ow, oh] = outSize(qq, 2200, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
+      p.flat = flat; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
+      close(); rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
       box.querySelector('[data-act="cam-review-keep"]').focus({ preventScroll: true });
     } catch (e) { toast('The page could not be straightened: ' + (e.message || e), true); }
   } });
