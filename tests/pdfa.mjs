@@ -1,0 +1,229 @@
+// PDF/A-2b (2.38). node tests/pdfa.mjs [base]
+// Export → Save as PDF/A on: a file set in the standard fonts that are not embedded (Helvetica, Times-Bold, Courier,
+// Helvetica-Oblique) with a link, a script run on opening and an attached file; the same with comments and a form
+// field added here; a Word file (LibreOffice, fonts embedded); a Photo Report made here. Each copy is then checked
+// OUTSIDE the app against the main PDF/A-2b rules (pikepdf / fontTools / Pillow ImageCms / qpdf / poppler):
+// header and binary line, ID, no encryption, an sRGB output intent whose ICC profile loads (v2, display, RGB), XMP
+// (unfiltered) saying part 2 / conformance B and agreeing with the document information, every font embedded and
+// every simple TrueType font's widths equal to its embedded program's, no JavaScript / attachments / extra actions,
+// comments printable and visible with their own appearance, no CMYK, no interpolation; it looks the same (pixels)
+// and reads the same (pdftotext). A CMYK file and a symbol font that is not embedded are refused with the reason.
+// (veraPDF itself cannot be installed in this workspace; this is the "main rules" check the app promises.)
+import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
+const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
+const BASE = process.argv[2] || 'http://localhost:8080/';
+const OUT = '/tmp/pdfatest'; fs.mkdirSync(OUT, { recursive: true });
+const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + m); };
+const sh = (c, a, o = {}) => spawnSync(c, a, { encoding: 'utf8', ...o });
+let r = sh('python3', ['-c', `
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import letter
+import pikepdf
+c=canvas.Canvas('${OUT}/std.pdf',pagesize=letter); c.setTitle('Inspection plan'); c.setAuthor('H. Test')
+c.setFont('Helvetica',12); c.drawString(72,720,'Helvetica: Bore \\u00d825.00 \\u00b10.02 mm \\u2013 \\u201cquoted\\u201d caf\\u00e9')
+c.setFont('Times-Bold',14); c.drawString(72,690,'Times Bold heading')
+c.setFont('Courier',10); c.drawString(72,660,'Courier: M12x1.5-6g')
+c.setFont('Helvetica-Oblique',11); c.drawString(72,630,'Helvetica Oblique note')
+for i in range(20): c.setFont('Helvetica',10); c.drawString(72,600-i*14,f'Line {i+1}: measured 25.0{i%10} mm, within tolerance')
+c.setFillColorRGB(0.8,0.1,0.1); c.rect(400,560,100,40,fill=1)
+c.linkURL('https://example.com',(72,620,200,640)); c.save()
+p=pikepdf.open('${OUT}/std.pdf')
+p.Root.OpenAction=p.make_indirect(pikepdf.Dictionary(S=pikepdf.Name.JavaScript, JS=pikepdf.String('app.alert(1)')))
+p.attachments['notes.txt']=pikepdf.AttachedFileSpec(p, b'hello', mime_type='text/plain'); p.save('${OUT}/stdjs.pdf')
+c=canvas.Canvas('${OUT}/cmyk.pdf'); c.setFillColorCMYK(0,1,1,0); c.rect(72,600,100,100,fill=1); c.setFont('Helvetica',12); c.drawString(72,560,'CMYK red'); c.save()
+c=canvas.Canvas('${OUT}/sym.pdf'); c.setFont('ZapfDingbats',14); c.drawString(72,700,'4 5 6'); c.save()
+from docx import Document
+d=Document(); d.add_heading('Supplier audit',1); d.add_paragraph('Findings were documented and closed. Bore \\u00d825 checked.')
+t=d.add_table(rows=3,cols=3); t.style='Table Grid'
+for i in range(3):
+    for j in range(3): t.cell(i,j).text=f'R{i}C{j}'
+d.save('${OUT}/audit.docx')
+from PIL import Image
+Image.new('RGB',(800,600),(120,160,200)).save('${OUT}/photo.jpg')
+# an old-style file: its page content LZW-compressed (PDF/A does not allow LZW)
+def lzw(data):
+    d={bytes([i]):i for i in range(256)}; nxt=258; bits=9; out=0; nb=0; res=bytearray()
+    def emit(code):
+        nonlocal out, nb
+        out=(out<<bits)|code; nb+=bits
+        while nb>=8: nb-=8; res.append((out>>nb)&255)
+    emit(256); w=b''
+    for ch in data:
+        c=bytes([ch]); wc=w+c
+        if wc in d: w=wc; continue
+        emit(d[w]); d[wc]=nxt; nxt+=1
+        if nxt+1 > (1<<bits) and bits<12: bits+=1
+        if nxt>=4094: emit(256); d={bytes([i]):i for i in range(256)}; nxt=258; bits=9
+        w=c
+    if w: emit(d[w])
+    emit(257)
+    if nb: res.append((out<<(8-nb))&255)
+    return bytes(res)
+pz=pikepdf.new(); pg=pz.add_blank_page(page_size=(612,792))
+font=pz.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font,Subtype=pikepdf.Name.Type1,BaseFont=pikepdf.Name.Helvetica,Encoding=pikepdf.Name.WinAnsiEncoding))
+pg.Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
+content=b'BT /F1 18 Tf 72 700 Td (LZW compressed page text) Tj ET'
+st=pikepdf.Stream(pz, lzw(content)); st.Filter=pikepdf.Name.LZWDecode
+pg.Contents=pz.make_indirect(st); pz.save('${OUT}/lzw.pdf', compress_streams=False)
+`]);
+if (r.status) { console.log(r.stderr); process.exit(1); }
+sh('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', OUT, `${OUT}/audit.docx`], { timeout: 120000 });
+
+// the outside check (Python): prints JSON {ok: [...], bad: [...]}
+const CHECK = `
+import sys, json, re, io, xml.etree.ElementTree as ET
+import pikepdf
+from fontTools.ttLib import TTFont
+from PIL import ImageCms
+f=sys.argv[1]; ok=[]; bad=[]
+def c(cond, what): (ok if cond else bad).append(what)
+raw=open(f,'rb').read()
+c(re.match(rb'%PDF-1\\.[0-7]\\r?\\n%[\\x80-\\xff]{4}', raw) is not None, 'header + binary line')
+p=pikepdf.open(f)
+c(not p.is_encrypted, 'not encrypted')
+c('/ID' in p.trailer and len(p.trailer.ID)==2, 'trailer ID')
+oi=p.Root.get('/OutputIntents')
+prof=None
+try:
+    o=oi[0]; prof=ImageCms.ImageCmsProfile(io.BytesIO(o.DestOutputProfile.read_bytes())); hdr=o.DestOutputProfile.read_bytes()[:40]
+    c(str(o.S)=='/GTS_PDFA1' and hdr[12:16]==b'mntr' and hdr[16:20]==b'RGB ' and hdr[8]<=4 and int(o.DestOutputProfile.N)==3, 'sRGB output intent, ICC profile loads (display, RGB, v%d)' % hdr[8])
+except Exception as e: c(False, 'output intent: %s' % e)
+md=p.Root.get('/Metadata')
+c(md is not None and '/Filter' not in md, 'XMP metadata stream, not filtered')
+x=md.read_bytes().decode('utf-8') if md is not None else ''
+ns={'rdf':'http://www.w3.org/1999/02/22-rdf-syntax-ns#','pdfaid':'http://www.aiim.org/pdfa/ns/id/','dc':'http://purl.org/dc/elements/1.1/','pdf':'http://ns.adobe.com/pdf/1.3/','xmp':'http://ns.adobe.com/xap/1.0/'}
+root=ET.fromstring(x[x.index('<x:xmpmeta'):x.index('</x:xmpmeta>')+12])
+def one(path):
+    e=root.find('.//'+path, ns); return e.text if e is not None else None
+c(one('pdfaid:part')=='2' and one('pdfaid:conformance')=='B', 'pdfaid part 2, conformance B')
+info=p.trailer.Info
+tt=one('dc:title/rdf:Alt/rdf:li'); c(str(info.get('/Title',''))==(tt or ''), 'Title = dc:title (%s)' % tt)
+c(str(info.get('/Producer',''))==(one('pdf:Producer') or ''), 'Producer = pdf:Producer')
+cd=str(info.get('/CreationDate','')); xc=one('xmp:CreateDate') or ''
+c(cd[2:14]==re.sub(r'[-:T]','',xc)[:12], 'CreationDate = xmp:CreateDate')
+win=[ord(bytes([i]).decode('cp1252','replace')) if i>=32 else 0 for i in range(256)]
+fonts=0; emb=True; wbad=[]
+seen=set()
+for obj in p.objects:
+    if not isinstance(obj, pikepdf.Dictionary): continue
+    t=obj.get('/Type'); st=obj.get('/Subtype')
+    if t=='/Font' and st!='/Type3':
+        fonts+=1
+        fd=obj.get('/FontDescriptor') if st!='/Type0' else obj.DescendantFonts[0].get('/FontDescriptor')
+        if fd is None or not any(k in fd for k in ('/FontFile','/FontFile2','/FontFile3')): emb=False; continue
+        if st=='/TrueType' and '/FontFile2' in fd and '/Widths' in obj:
+            tf=TTFont(io.BytesIO(fd.FontFile2.read_bytes())); cmap=tf.getBestCmap(); hm=tf['hmtx'].metrics; upm=tf['head'].unitsPerEm
+            uni=list(win); e=obj.get('/Encoding')
+            if isinstance(e, pikepdf.Dictionary) and '/Differences' in e:
+                from fontTools import agl
+                code=0
+                for v in e.Differences:
+                    if isinstance(v,int): code=v
+                    else: uni[code]=agl.AGL2UV.get(str(v)[1:],0); code+=1
+            fc=int(obj.FirstChar); W=[float(w) for w in obj.Widths]
+            for i,w in enumerate(W):
+                u=uni[fc+i]
+                if w and u and u in cmap and abs(hm[cmap[u]][0]*1000/upm - w) > 1: wbad.append((str(obj.BaseFont), fc+i, w))
+c(emb and fonts>0, 'every font embedded (%d)' % fonts)
+c(not wbad, 'simple TrueType widths match their embedded fonts %s' % wbad[:3])
+txt=raw.decode('latin-1')
+c('/JavaScript' not in txt and '/JS ' not in txt and '/JS(' not in txt, 'no JavaScript')
+c('/EmbeddedFiles' not in txt and '/EmbeddedFile' not in txt, 'no attached files')
+c('/DeviceCMYK' not in txt, 'no CMYK')
+c('/Interpolate true' not in txt, 'no image interpolation')
+c('/AA' not in txt, 'no additional actions')
+c('/LZWDecode' not in txt and '/FFilter' not in txt, 'no LZW, no external streams')
+aok=True; na=0
+for pg in p.pages:
+    for a in pg.get('/Annots', []):
+        na+=1
+        if a.get('/Subtype')=='/Popup': continue
+        fl=int(a.get('/F',0))
+        if not fl & 4 or fl & (1|2|32|256): aok=False
+        if a.get('/Subtype')!='/Link' and ('/AP' not in a or '/N' not in a.AP): aok=False
+        if '/AP' in a and set(a.AP.keys())-{'/N'}: aok=False
+c(aok, 'annotations printable, visible, with appearances (%d)' % na)
+print(json.dumps({'ok':ok,'bad':bad}))
+`;
+fs.writeFileSync(`${OUT}/check.py`, CHECK);
+const outside = (f) => { const x = sh('python3', [`${OUT}/check.py`, f]); try { return JSON.parse(x.stdout); } catch { return { ok: [], bad: ['checker failed: ' + x.stderr.slice(-300)] }; } };
+const pixDiff = (a, b) => { sh('pdftoppm', ['-r', '50', '-png', a, `${OUT}/pa`]); sh('pdftoppm', ['-r', '50', '-png', b, `${OUT}/pb`]); return +sh('python3', ['-c', `
+from PIL import Image, ImageChops, ImageStat
+import glob
+A=sorted(glob.glob('${OUT}/pa-*.png')); B=sorted(glob.glob('${OUT}/pb-*.png'))
+if len(A)!=len(B): print(999)
+else: print(max(ImageStat.Stat(ImageChops.difference(Image.open(a).convert('L'), Image.open(b).convert('L'))).mean[0] for a,b in zip(A,B)))
+import os
+for g in A+B: os.remove(g)`]).stdout.trim(); };
+const words = (f) => sh('pdftotext', [f, '-']).stdout.replace(/\s+/g, ' ').trim();
+
+async function run(mobile) {
+  const tag = mobile ? '[phone touch]' : '[desktop]';
+  const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const ctx = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, acceptDownloads: true, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const tap = async (sel) => { const e = await p.waitForSelector(sel, { state: 'visible', timeout: 10000 }); await e.scrollIntoViewIfNeeded(); if (mobile) await e.tap(); else await e.click(); await p.waitForTimeout(150); };
+  const tool = async (tab, t) => { await p.click(`.tab[data-tab="${tab}"]`); if (mobile) { if (await p.isHidden('#tray')) await p.click(`.tab[data-tab="${tab}"]`); await tap(`#tray .tool[data-t="${t}"]`); } else await tap(`#toolstrip .tool[data-t="${t}"]`); };
+  const open = async (f, n) => { await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', f); await p.waitForFunction((n) => window.__pdfstudio.S.pages.length >= n, n, { timeout: 30000 }); await p.waitForTimeout(700); };
+  const pdfa = async (name) => {
+    if (await p.evaluate(() => document.body.classList.contains('report-mode'))) { await tap('#reportbar .rb[data-t="@pdf"]'); await tap('#sheet details.more summary'); await tap('#sheet [data-act="save-pdfa"]'); } // Photo Report: Make PDF → More options
+    else await tool('export', '@pdfa');
+    await p.waitForSelector('#sheet[data-kind="pdfa"]:not([hidden])');
+    const dlP = p.waitForEvent('download', { timeout: 90000 }).catch(() => null);
+    await tap('#sheet [data-act="pdfa-make"]');
+    const first = await Promise.race([dlP, p.waitForSelector('#modalActions button:has-text("Download"), #sheet[data-kind="pdfa-no"]:not([hidden])', { timeout: 90000 }).catch(() => null)]);
+    if (await p.isVisible('#sheet[data-kind="pdfa-no"]')) return { refused: (await p.$$eval('#sheet .pdfa-why li', l => l.map(x => x.textContent))) };
+    let d = first && first.saveAs ? first : null;
+    if (!d) { const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#modalActions button:has-text("Download")')]); d = d2; }
+    const f = `${OUT}/${name}`; await d.saveAs(f); await p.waitForTimeout(300);
+    return { f, name: d.suggestedFilename(), toast: (await p.textContent('#toast')).trim() };
+  };
+  const report = (what, res) => { const x = outside(res.f); ok(!x.bad.length && x.ok.length >= 18, `${tag} ${what}: outside check ${x.ok.length}/${x.ok.length + x.bad.length} rules${x.bad.length ? ' – FAILED: ' + x.bad.join('; ') : ''}`); ok(sh('qpdf', ['--check', res.f]).status === 0, `${tag} ${what}: qpdf --check passes`); };
+
+  // 1) standard fonts, link, script, attachment
+  await open(`${OUT}/stdjs.pdf`, 1);
+  let res = await pdfa(`std-${mobile ? 't' : 'd'}.pdf`);
+  ok(res.f && /\(PDF-A\)\.pdf$/.test(res.name) && /Converted to PDF\/A-2b; checked against the main rules \(\d+ checks passed\)/.test(res.toast), `${tag} “${res.name}” – “${(res.toast || '').slice(0, 90)}…”`);
+  ok(/Helvetica → LiberationSans/.test(res.toast) && /Times-Bold → LiberationSerif-Bold/.test(res.toast) && /Courier → LiberationMono/.test(res.toast) && /script run on opening/.test(res.toast) && /attached files/.test(res.toast), `${tag} it lists the font twins and what it took out`);
+  report('standard fonts', res);
+  const d1 = pixDiff(`${OUT}/std.pdf`, res.f);
+  ok(d1 < 3, `${tag} it looks the same as before (mean pixel difference ${d1.toFixed(2)} / 255)`);
+  ok(words(res.f) === words(`${OUT}/std.pdf`), `${tag} it reads the same (pdftotext: “${words(res.f).slice(0, 60)}…”)`);
+  // 2) with comments and a form field added here (flattened)
+  await open(`${OUT}/std.pdf`, 1);
+  await p.evaluate(() => { const { S } = window.__pdfstudio; S.pages[0].objs.push({ id: 'n1', type: 'note', rect: [450, 700, 470, 720], color: '#ffd84d', text: 'Check the bore' }, { id: 's1', type: 'shape', sub: 'rect', rect: [70, 712, 300, 735], color: '#e5383b', width: 2, opacity: 1, fill: null }, { id: 'f1', type: 'field', sub: 'text', rect: [300, 300, 450, 320], name: 'Inspector', options: [] }); window.__pdfstudio.viewer.redrawAll(); });
+  res = await pdfa(`ann-${mobile ? 't' : 'd'}.pdf`);
+  report('comments + form field (flattened)', res);
+  const af = sh('python3', ['-c', `import pikepdf; p=pikepdf.open('${res.f}'); print(len(p.pages[0].get('/Annots',[])), '/AcroForm' in p.Root)`]).stdout.trim();
+  ok(/^\d+ False$/.test(af), `${tag} the form is flattened (no AcroForm left; annotations left: ${af.split(' ')[0]})`);
+  // 3) a Word file (fonts embedded already)
+  await open(`${OUT}/audit.pdf`, 1);
+  res = await pdfa(`audit-${mobile ? 't' : 'd'}.pdf`);
+  report('LibreOffice file', res);
+  ok(pixDiff(`${OUT}/audit.pdf`, res.f) < 1.5, `${tag} the Word file looks the same`);
+  // 4) a Photo Report made here
+  await p.goto(BASE); await p.waitForSelector('.tile[data-tile="report"]'); await tap('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'PDF/A report');
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), tap('#sheet [data-act="first-photo"]')]);
+  await fc.setFiles(`${OUT}/photo.jpg`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2, null, { timeout: 15000 }); await p.waitForTimeout(600);
+  await p.evaluate(() => { const { S } = window.__pdfstudio; S.pages[1].objs.find(o => o.description).text = 'Bore surface after honing'; });
+  res = await pdfa(`report-${mobile ? 't' : 'd'}.pdf`);
+  report('Photo Report', res);
+  ok(/PDF\/A report/.test(words(res.f)) && /Bore surface after honing/.test(words(res.f)), `${tag} the report's text is all there`);
+  // 4b) LZW-compressed content is unpacked and packed again with Flate
+  await open(`${OUT}/lzw.pdf`, 1);
+  res = await pdfa(`lzw-${mobile ? 't' : 'd'}.pdf`);
+  report('LZW-compressed file', res);
+  ok(/LZW compressed page text/.test(words(res.f)), `${tag} the LZW page's text is still there`);
+  // 5) refused, with the reason
+  await open(`${OUT}/cmyk.pdf`, 1);
+  res = await pdfa('x.pdf');
+  ok(res.refused && /CMYK/.test(res.refused.join(' ')), `${tag} CMYK file refused: “${(res.refused || []).join(' ').slice(0, 80)}…”`);
+  await p.click('#sheet .btn.primary').catch(() => { });
+  await open(`${OUT}/sym.pdf`, 1);
+  res = await pdfa('y.pdf');
+  ok(res.refused && /ZapfDingbats/.test(res.refused.join(' ')), `${tag} a symbol font that is not embedded: refused – “${(res.refused || []).join(' ').slice(0, 90)}”`);
+  ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
+  await b.close();
+}
+await run(false); await run(true);
+const fl = results.filter(x => !x).length; console.log(`\npdfa: ${results.length - fl}/${results.length} passed`); process.exit(fl ? 1 : 0);
