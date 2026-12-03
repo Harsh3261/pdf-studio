@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.34.0');
+@import url('fonts.css?v=2.35.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -64,6 +64,17 @@ button { cursor: pointer; }
 .ovl .handle { pointer-events: all; fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: nwse-resize; touch-action: none; }
 .ovl .sel-box { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .ovl .hit-any { fill: rgba(255, 214, 0, .38); mix-blend-mode: multiply; }
+.ovl .ff-prop { fill: none; stroke: #8a8fa3; stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ovl .ff-prop.on { fill: rgba(0, 168, 107, .16); stroke: #00a86b; }
+.ovl .ff-prop.cur { stroke: #ff7a00; stroke-width: 3; stroke-dasharray: none; }
+.ff-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.ff-row { display: flex; gap: 6px; align-items: center; padding: 4px; border-radius: 10px; }
+.ff-row.cur { background: rgba(255, 122, 0, .14); }
+.ff-row .ff-on { width: 22px; height: 22px; flex: none; }
+.ff-row .ff-name { flex: 1; min-width: 0; }
+.ff-row .ff-type { flex: none; width: 122px; }
+.ff-row .field { font-size: 15px; padding-left: 10px; padding-right: 6px; }
+.ff-row .ff-show { flex: none; }
 .ovl .hit-cur { fill: rgba(255, 120, 0, .55); mix-blend-mode: multiply; }
 .pnum { position: absolute; right: -2px; bottom: -22px; font: 11px var(--mono); color: var(--dim); }
 .forms { position: absolute; inset: 0; pointer-events: none; }
