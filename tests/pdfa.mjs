@@ -65,6 +65,16 @@ pg.Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
 content=b'BT /F1 18 Tf 72 700 Td (LZW compressed page text) Tj ET'
 st=pikepdf.Stream(pz, lzw(content)); st.Filter=pikepdf.Name.LZWDecode
 pg.Contents=pz.make_indirect(st); pz.save('${OUT}/lzw.pdf', compress_streams=False)
+# a file that already has a filled-in form (two fields), a sticky note with no flags, a highlight and a link
+from reportlab.lib.colors import white
+c=canvas.Canvas('${OUT}/formfile.pdf',pagesize=letter); c.setFont('Helvetica',12); c.drawString(72,720,'Name:'); c.drawString(72,680,'Date:')
+c.acroForm.textfield(name='name',value='Harsh Patel',x=130,y=712,width=200,height=20,fontName='Helvetica',fontSize=11)
+c.acroForm.textfield(name='date',value='2026-12-03',x=130,y=672,width=120,height=20,fontName='Helvetica-Bold',fontSize=11)
+c.drawString(72,600,'Highlighted words here'); c.linkURL('https://example.com',(72,560,200,580)); c.drawString(72,565,'a link'); c.save()
+pf=pikepdf.open('${OUT}/formfile.pdf', allow_overwriting_input=True); pg=pf.pages[0]
+note=pf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Annot,Subtype=pikepdf.Name.Text,Rect=[400,700,420,720],Contents=pikepdf.String('Check this'),C=[1,0.8,0]))
+hl=pf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Annot,Subtype=pikepdf.Name.Highlight,Rect=[70,595,230,615],QuadPoints=[70,615,230,615,70,595,230,595],C=[1,1,0]))
+pg.Annots.append(note); pg.Annots.append(hl); pf.save('${OUT}/formfile.pdf')
 # Differences names: one shown (onesuperior), one never shown (an unknown name); a font set directly in the page's
 # resources (not an object of its own); pictures asking to be smoothed, as objects and inline in the page text
 pd=pikepdf.new(); pg=pd.add_blank_page(page_size=(612,792))
@@ -252,6 +262,13 @@ async function run(mobile) {
   res = await pdfa(`lzw-${mobile ? 't' : 'd'}.pdf`);
   report('LZW-compressed file', res);
   ok(/LZW compressed page text/.test(words(res.f)), `${tag} the LZW page's text is still there`);
+  // 4d) a file that arrives with its own filled form, a sticky note without flags, a highlight and a link
+  await open(`${OUT}/formfile.pdf`, 1);
+  res = await pdfa(`formfile-${mobile ? 't' : 'd'}.pdf`);
+  report('a file with its own form and comments', res);
+  const ff = sh('python3', ['-c', `import pikepdf; p=pikepdf.open('${res.f}'); print('/AcroForm' in p.Root, sorted(str(a.Subtype) for a in p.pages[0].get('/Annots',[])))`]).stdout.trim();
+  ok(/^False \[('\/Link')?\]$/.test(ff), `${tag} its form and comments are flattened into the page; only the link stays a link (${ff})`);
+  ok(/Harsh Patel/.test(words(res.f)) && /2026-12-03/.test(words(res.f)), `${tag} the filled-in values are in the page text`);
   // 4c) the font names in an encoding that are never drawn do not matter; a font set inside the page's resources; smoothed pictures
   await open(`${OUT}/diffs.pdf`, 1);
   res = await pdfa(`diffs-${mobile ? 't' : 'd'}.pdf`);
