@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.38.0');
+@import url('fonts.css?v=2.39.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -380,6 +380,9 @@ body.desc-open #propbar { display: none !important; }
 .cam-video { object-fit: contain; background: #000; } /* the whole camera picture: what you see is what is captured */
 .cam-ovl { pointer-events: none; overflow: visible; }
 .cam-poly { fill: rgba(47, 140, 255, .18); stroke: #2f8cff; stroke-width: 3px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.cam[data-state="warn"] .cam-poly { fill: rgba(255, 176, 0, .16); stroke: #ffb000; }
+.cam[data-state="warn"] .cam-dot { stroke: #ffb000; }
+.cam-review-warn { color: #ffd37a; font-weight: 600; text-align: center; padding: 2px 12px 6px; }
 .cam[data-state="still"] .cam-poly { fill: rgba(46, 204, 113, .2); stroke: #2ecc71; }
 .cam[data-state="done"] .cam-poly { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .75); stroke-dasharray: 9 7; }
 .cam-dot { fill: #fff; stroke: #2f8cff; stroke-width: 2px; vector-effect: non-scaling-stroke; }
