@@ -1,7 +1,7 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.27.0';
-import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure } from './state.js?v=2.27.0';
-import * as SH from './shapes.js?v=2.27.0';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.28.0';
+import { ASC, LINE, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.28.0';
+import * as SH from './shapes.js?v=2.28.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -201,9 +201,9 @@ export function drawObj(o, g) {
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, root);
       const d = Math.min(f.W, f.H), r = d / 2;
       svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color || 'none', stroke: o.edge || '#ffffff', 'stroke-width': 1.5 }, tg);
-      const fs = markerFont(o.n, d);
+      const lab = o.balloon ? bLabel(o) : String(o.n), fs = markerFont(lab, d);
       const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
-      t.textContent = String(o.n);
+      t.textContent = lab;
       hitRect(o.rect, root);
       break;
     }
@@ -230,7 +230,7 @@ export function drawObj(o, g) {
   }
   return root;
 }
-export const markerFont = (n, d) => d * (String(n).length > 2 ? 0.42 : String(n).length > 1 ? 0.5 : 0.6);
+export const markerFont = (n, d) => d * (String(n).length > 3 ? 0.32 : String(n).length > 2 ? 0.42 : String(n).length > 1 ? 0.5 : 0.6);
 const mc = document.createElement('canvas').getContext('2d');
 export function stampTextWidth(label, fs) { mc.font = `700 100px "Arimo"`; return mc.measureText(label).width / 100 * fs; }
 

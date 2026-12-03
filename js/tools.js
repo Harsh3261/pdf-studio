@@ -1,11 +1,11 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.27.0';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook } from './state.js?v=2.27.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.28.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.28.0';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.27.0';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.27.0';
-import * as SH from './shapes.js?v=2.27.0';
+import { V, viewFor, redraw } from './viewer.js?v=2.28.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.28.0';
+import * as SH from './shapes.js?v=2.28.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -279,8 +279,17 @@ export async function placeAt(pv, t, x, y, rot) {
   if (t === 'date') { addObj(entry, makeText(x, y, rot, P.text, today())); H.toolDone?.(); return; }
   if (t === 'note') { const o = addObj(entry, { type: 'note', rect: rectFromAnchor(x, y, 20, 20, rot), rot, text: '', color: P.note.color }); H.openNote?.(o, pv, true); H.toolDone?.(); return; }
   if (t === 'balloon') { // ISIR balloon: numbered across the whole document, then its spec sheet opens
-    const n = Math.max(0, ...S.pages.flatMap(e => e.objs.filter(o => o.balloon).map(o => o.n))) + 1, d = 22;
-    const o = addObj(entry, { type: 'marker', balloon: true, n, rect: centeredRect(x, y, d, d, rot), rot, ...balloonLook(), spec: { desc: '', kind: 'tol', nom: '', plus: '', minus: '', unit: 'mm' }, actual: [] }, true);
+    const all = S.pages.flatMap(e => e.objs.filter(o => o.balloon)), max = Math.max(0, ...all.filter(o => !o.free).map(o => o.n)), d = 22;
+    let n = max + 1, sub = '', label = '';
+    if (balloonNext.mode === 'sub') { // 3 → 3a, 3b … (the parent: the one chosen, else the last placed number)
+      const par = all.find(o => o.id === balloonNext.parent && !o.free) || all.filter(o => !o.free).sort((a, b) => b.n - a.n || String(b.sub || '').localeCompare(String(a.sub || '')))[0];
+      if (par) { n = par.n; const used = new Set(all.filter(o => o.n === n && !o.free).map(o => o.sub || '')); let i = 0; while (used.has(subLetter(i))) i++; sub = subLetter(i); balloonNext.parent = par.id; }
+    } else if (balloonNext.mode === 'custom' && balloonNext.custom.trim()) {
+      // your own label: outside the numbering (never renumbered); listed by its leading number, else after the numbers
+      label = balloonNext.custom.trim(); const lead = /^(\d+)/.exec(label); n = lead ? +lead[1] : 1e6 + all.filter(o => o.free).length;
+      balloonNext.custom = nextLabel(label); H.renderProps?.();
+    }
+    const o = addObj(entry, { type: 'marker', balloon: true, n, ...(sub ? { sub } : {}), ...(label ? { label, free: true } : {}), rect: centeredRect(x, y, d, d, rot), rot, ...balloonLook(), spec: { desc: '', kind: 'tol', nom: '', plus: '', minus: '', unit: 'mm' }, actual: [] }, true);
     H.openBalloon?.(o, pv); return;
   }
   if (t === 'marker') {
@@ -319,7 +328,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.27.0');
+  const { pageAnnots } = await import('./state.js?v=2.28.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }

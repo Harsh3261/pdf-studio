@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.27.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.28.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -368,3 +368,18 @@ export function resetCaches() { metaCache.clear(); textCache.clear(); annCache.c
 export const BALLOON_DEF = { color: '#d62828', edge: '#ffffff', ink: '#ffffff' };
 export function balloonLook() { try { const v = JSON.parse(localStorage.getItem('pdfstudio.balloonLook') || 'null'); if (v && 'color' in v && v.edge && v.ink) return { color: v.color, edge: v.edge, ink: v.ink }; } catch { } return { ...BALLOON_DEF }; }
 export function setBalloonLook(l) { try { localStorage.setItem('pdfstudio.balloonLook', JSON.stringify({ color: l.color ?? null, edge: l.edge, ink: l.ink })); } catch { } }
+
+// a balloon's label: typed by you (A1, 12b …), or its number with a sub-letter (3, 3a, 3b …)
+export const bLabel = (o) => (o.label ? String(o.label) : String(o.n) + (o.sub || ''));
+// what the Balloon tool puts down next: a new number, a sub-balloon (3a, 3b …) of the last one, or your own label
+export const balloonNext = { mode: 'next', parent: null, custom: '' };
+// "1a" → "1b", "A9" → "A10", "Z" → "AA", anything else → itself + "-2"
+export function nextLabel(s) {
+  s = String(s || ''); let m;
+  if ((m = /^(.*?)(\d+)$/.exec(s))) return m[1] + (+m[2] + 1);
+  if ((m = /^(.*?)([a-y])$/.exec(s))) return m[1] + String.fromCharCode(m[2].charCodeAt(0) + 1);
+  if ((m = /^(.*?)([A-Y])$/.exec(s))) return m[1] + String.fromCharCode(m[2].charCodeAt(0) + 1);
+  if ((m = /^(.*?)z$/.exec(s))) return m[1] + 'aa'; if ((m = /^(.*?)Z$/.exec(s))) return m[1] + 'AA';
+  return s ? s + '-2' : '1';
+}
+export const subLetter = (i) => { let s = ''; i++; while (i > 0) { i--; s = String.fromCharCode(97 + (i % 26)) + s; i = Math.floor(i / 26); } return s; };
