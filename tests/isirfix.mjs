@@ -38,7 +38,7 @@ const CASES = [
   ['58-62 HRC', 310, 253, { kind: 'minmax', min: '58', max: '62', unit: 'HRC' }],
   ['25 +0.1/0', 305, 203, { kind: 'tol', nom: '25', plus: '0.1', minus: '0' }],
   ['Ø30 (general tolerance)', 305, 153, { kind: 'tol', nom: '30', plus: '' }],
-  ['Chrome 0.025 min', 560, 503, { kind: 'minmax', min: '0.025', max: '' }],
+  ['Chrome 0.025 min', 560, 503, { kind: 'minmax', min: '0.025', max: '', desc: '0.025 min' }],
   ['Ra 3.2 MAX', 525, 453, { kind: 'minmax', min: '', max: '3.2', unit: 'µm' }],
 ];
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });

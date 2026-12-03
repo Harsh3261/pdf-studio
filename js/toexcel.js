@@ -2,10 +2,10 @@
 // pieces of a line set apart (table cells, label … value) go into columns found from where the page's multi-part
 // rows line up – so tables land cell for cell. Numbers become real numbers (1,250.50 → 1250.5; (3.20) → −3.2;
 // 12.5 % → 12.5; $1,200 → 1200), bold lines stay bold. Pictures, drawings and colours are not carried over.
-import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.39.0';
-import { linesFromContent } from './state.js?v=2.39.0';
-import { identifyFont } from './fontid.js?v=2.39.0';
-import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.39.0';
+import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.39.1';
+import { linesFromContent } from './state.js?v=2.39.1';
+import { identifyFont } from './fontid.js?v=2.39.1';
+import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.39.1';
 
 // a cell's text → a number when it is one
 export function cellValue(t) {
@@ -34,11 +34,21 @@ function splitLine(L) {
   for (let i = parts.length - 2; i >= 0; i--) if (/^\s*([•▪◦‣\-–*\uF0B7\uF0A7]|\d{1,2}[.)]|[a-zA-Z][.)])\s*$/.test(parts[i].str)) { parts[i].str = parts[i].str.trim() + ' ' + parts[i + 1].str; parts[i].x1 = parts[i + 1].x1; parts.splice(i + 1, 1); }
   // "Inspector: Harsh Patel" → a label cell and a value cell (a short label ending in a colon; not times, not prose)
   for (let i = parts.length - 1; i >= 0; i--) {
-    const pt = parts[i], m = /^([^:]{1,32}?):\s+(\S.*)$/.exec(pt.str.trim());
-    if (!m || /^\d+$/.test(m[1].trim()) || m[1].trim().split(/\s+/).length > 4 || m[2].length > 60 || m[2].trim().split(/\s+/).length > 6 || /\.\s|[a-z]\.$/.test(m[2])) continue; // a sentence stays whole
-    const n = pt.str.length, k = pt.str.indexOf(m[2], m[1].length);
-    const xs = pt.x0 + (pt.x1 - pt.x0) * k / n;
-    parts.splice(i, 1, { ...pt, str: m[1].trim() + ':', x1: pt.x0 + (pt.x1 - pt.x0) * (m[1].length + 1) / n, kv: 'label' }, { ...pt, str: m[2], x0: xs, kv: 'value' });
+    const pt = parts[i], raw = pt.str.trim(), m = /^([^:]{1,60}?):\s+(\S.*)$/.exec(raw);
+    if (!m || /^\d+$/.test(m[1].trim()) || m[2].length > 60 || m[2].trim().split(/\s+/).length > 6 || /\.\s|[a-z]\.$/.test(m[2])) continue; // a sentence stays whole
+    // a long run before the colon ("Part no. 007 Lot 42 Inspector: …"): the label is its last capitalised word(s),
+    // the rest keeps a cell of its own
+    let pre = '', lab = m[1].trim();
+    const words = lab.split(/\s+/);
+    if (words.length > 4) {
+      let k = words.length; while (k > 0 && words.length - k < 3 && /^\p{Lu}/u.test(words[k - 1])) k--;
+      if (k === words.length || k === 0 || /[.!?]$/.test(words[k - 1]) && words.slice(0, k).join(' ').split(/\s+/).length > 8) continue;
+      pre = words.slice(0, k).join(' '); lab = words.slice(k).join(' ');
+    }
+    const n = pt.str.length, at = (t, from = 0) => pt.str.indexOf(t, from), w = pt.x1 - pt.x0;
+    const li = pre ? at(lab, at(pre) + pre.length) : at(lab), vi = at(m[2], li + lab.length);
+    const X = (ch) => pt.x0 + w * ch / n;
+    parts.splice(i, 1, ...(pre ? [{ ...pt, str: pre, x1: X(at(pre) + pre.length), kv: 'pre' }] : []), { ...pt, str: lab + ':', x0: X(Math.max(0, li)), x1: X(li + lab.length + 1), kv: 'label' }, { ...pt, str: m[2], x0: X(vi), kv: 'value' });
   }
   return parts;
 }
@@ -92,7 +102,7 @@ export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
         let lastK = -1;
         for (const sg of r.segs) {
           // a value after its "Label:" goes in the next column (labels of different lengths still line up)
-          const k = sg.kv === 'value' ? lastK + 1 : sg.kv === 'label' ? Math.max(colOf(sg, true), lastK + 1) : Math.max(colOf(sg, r.segs.length === 1), lastK + 1 > 0 && r.segs.some(x => x.kv) ? lastK + 1 : 0);
+          const k = sg.kv === 'value' ? lastK + 1 : sg.kv === 'label' ? Math.max(colOf(sg, true), lastK + 1) : sg.kv === 'pre' ? Math.max(colOf(sg, true), lastK + 1) : Math.max(colOf(sg, r.segs.length === 1), lastK + 1 > 0 && r.segs.some(x => x.kv) ? lastK + 1 : 0);
           lastK = k; while (widths.length <= k) widths.push(6); const v = cellValue(fixSym(sg.str)), b = bold(sg.fontName);
           const prev = row[k];
           if (prev != null && prev !== '') { const pv = typeof prev === 'object' ? prev.v : prev; row[k] = { v: String(pv) + ' ' + fixSym(sg.str), s: b ? S_BOLD : 0 }; }

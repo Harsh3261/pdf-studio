@@ -2,8 +2,8 @@
 // cleaned of anything stuck in front of it (a mail or web header), then rebuilt with qpdf, which reconstructs a
 // broken or missing cross-reference table and trailer and keeps every object it can still read. If that still gives
 // no pages, the pages that pdf.js can still draw are kept as pictures (said so plainly). Nothing leaves the device.
-import { pdfjsLib, PDFJS_OPTS, PL } from './lib.js?v=2.39.0';
-import { runQpdf } from './qpdf.js?v=2.39.0';
+import { pdfjsLib, PDFJS_OPTS, PL } from './lib.js?v=2.39.1';
+import { runQpdf } from './qpdf.js?v=2.39.1';
 
 const enc = new TextEncoder();
 function indexOf(hay, needle, from = 0, to = hay.length) {
@@ -69,11 +69,13 @@ async function reconstruct(b) {
     root = C; note = `its page list was lost and has been rebuilt from the ${pages.length} page${pages.length > 1 ? 's' : ''} still in the file`;
   }
   // references to objects that are gone: dropped from page lists, emptied elsewhere (a writer must not meet them)
-  let dropped = 0, subFont = null, fontsLost = 0;
+  let dropped = 0, subFont = null, fontsLost = 0, blankPages = 0;
   const has = (n) => all.has(n) || patched.has(n);
   for (const num of [...new Set([...all.keys(), ...patched.keys()])]) {
     const body = patched.get(num) ?? all.get(num); let [d, rest] = dictOf(body); const d0 = d;
     if (!/\d+\s+\d+\s+R\b/.test(d)) continue;
+    // a page whose drawing was in the missing part comes back blank: counted, so the note can say so
+    if (/\/Type\s*\/Page(?![a-zA-Z])/.test(d)) { const cm = /\/Contents\s*(\[[^\]]*\]|\d+\s+\d+\s+R)/.exec(d); if (cm) { const refs = [...cm[1].matchAll(/(\d+)\s+\d+\s+R/g)].map(x => +x[1]); if (refs.length && refs.every(n => !has(n))) blankPages++; } }
     // a stream whose /Length is an object that is gone: measure it
     d = d.replace(/\/Length\s+(\d+)\s+\d+\s+R/, (m, n) => { if (has(+n)) return m; const e = rest.indexOf('endstream'); let a2 = 6; if (rest[a2] === '\r') a2++; if (rest[a2] === '\n') a2++; return `/Length ${Math.max(0, (e < 0 ? rest.length : e) - a2)}`; });
     d = d.replace(/\/Kids\s*\[([^\]]*)\]/, (m, inner) => { const kids = [...inner.matchAll(/(\d+)\s+(\d+)\s+R/g)]; const keep = kids.filter(k => has(+k[1])); if (keep.length === kids.length) return m; dropped += kids.length - keep.length; return `/Kids [${keep.map(k => `${k[1]} ${k[2]} R`).join(' ')}]`; });
@@ -112,7 +114,7 @@ async function reconstruct(b) {
   x += `trailer\n<< /Size ${size} /Root ${root} 0 R${info ? ` /Info ${info} 0 R` : ''} >>\nstartxref\n${xrefAt}\n%%EOF\n`;
   const t2 = tail + x, out = new Uint8Array(b.length + latin1Len(t2));
   out.set(b); for (let i = 0; i < t2.length; i++) out[b.length + i] = t2.charCodeAt(i) & 255;
-  return { bytes: out, note, packed: packed.size };
+  return { bytes: out, note, packed: packed.size, blank: blankPages };
 }
 const latin1Len = (s) => s.length;
 const plOk = async (bytes) => { try { await PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false }); return true; } catch { return false; } };
@@ -146,16 +148,17 @@ export async function repairPdf(bytes, { onProgress } = {}) {
   };
   // our own map of the file first (qpdf's own recovery is not reliable in its WebAssembly build), then qpdf tidies it
   const rec = await reconstruct(b);
-  let r = { err: 'no objects' };
+  let r = { err: 'no objects' }, blank = 0;
   if (rec) {
     r = await rebuild(rec.bytes);
     if (r.err) { const after = await probe(rec.bytes); after.pdf?.destroy(); if (after.pages && after.ok >= (before.ok || 0) && await plOk(rec.bytes)) r = { q: { bytes: rec.bytes, warnings: '' }, after }; }
     if (!r.err && rec.note) notes.push(rec.note);
+    if (!r.err) blank = rec.blank || 0;
   }
   if (r.err) r = await rebuild(b);
   if (!r.err) {
     const w = sayWarnings(r.q.warnings); if (w) notes.push(w);
-    return { bytes: r.q.bytes, how: 'qpdf', pages: r.after.pages, lost: r.after.bad || [], note: notes.join('; ') };
+    return { bytes: r.q.bytes, how: 'qpdf', pages: r.after.pages, lost: r.after.bad || [], blank, note: notes.join('; ') };
   }
   // 4. last resort: the pages pdf.js can still draw, as pictures
   if (!before.pages) throw new Error(before.error?.message || 'no pages could be recovered');

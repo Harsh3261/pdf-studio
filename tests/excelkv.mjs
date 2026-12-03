@@ -8,7 +8,7 @@ const py = (code) => spawnSync('python3', ['-c', code], { encoding: 'utf8', cwd:
 let r = py(`
 from reportlab.pdfgen import canvas
 c=canvas.Canvas('kv.pdf'); c.setFont('Helvetica',11)
-for i,t in enumerate(['Inspection summary','Inspector: Harsh Patel','Date: 2026-12-03','Part number: AT582278','Quantity: 25','Note: parts were cleaned. Then they were inspected at receiving.','Start 10:30 shift']):
+for i,t in enumerate(['Inspection summary','Inspector: Harsh Patel','Date: 2026-12-03','Part number: AT582278','Quantity: 25','Note: parts were cleaned. Then they were inspected at receiving.','Start 10:30 shift','Part no. 007 Lot 42 Inspector: Harsh Patel']):
     c.drawString(72,760-i*18,t)
 c.save()`);
 if (r.status) { console.log(r.stderr); process.exit(1); }
@@ -25,6 +25,8 @@ const rows = JSON.parse(r.stdout || '[]'), find = (k) => rows.find(x => String(x
 ok(JSON.stringify(find('Inspector')) === '["Inspector:","Harsh Patel"]', `“Inspector: Harsh Patel” → ${JSON.stringify(find('Inspector'))}`);
 ok(JSON.stringify(find('Part number')) === '["Part number:","AT582278"]' && JSON.stringify(find('Quantity')) === '["Quantity:",25]', `“Part number: AT582278”, “Quantity: 25” (a number) → ${JSON.stringify(find('Part number'))} ${JSON.stringify(find('Quantity'))}`);
 ok(find('Note')?.length === 1 && find('Start')?.length === 1, `a sentence (“Note: … .”) and a time (10:30) stay whole`);
+const multi = rows.find(x => String(x[0]).startsWith('Part no. 007'));
+ok(JSON.stringify(multi) === '["Part no. 007 Lot 42","Inspector:","Harsh Patel"]', `“Part no. 007 Lot 42 Inspector: Harsh Patel” → ${JSON.stringify(multi)}`);
 ok(!errs.length, `no page errors ${errs.join(' | ')}`);
 await b.close();
 const fl = results.filter(x => !x).length; console.log(`\nexcelkv: ${results.length - fl}/${results.length} passed`); process.exit(fl ? 1 : 0);
