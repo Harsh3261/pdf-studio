@@ -2,27 +2,30 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.38.0';
-import { S, emit } from './state.js?v=2.38.0';
-import { toast } from './ui.js?v=2.38.0';
-import { icon } from './icons.js?v=2.38.0';
-import { showEmpty, updateChrome } from './app.js?v=2.38.0';
-import { scrollToPage } from './viewer.js?v=2.38.0';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES, enhance } from './scan.js?v=2.38.0';
-import * as Report from './report.js?v=2.38.0';
-import * as Ocr from './ocr.js?v=2.38.0';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.39.0';
+import { S, emit } from './state.js?v=2.39.0';
+import { toast } from './ui.js?v=2.39.0';
+import { icon } from './icons.js?v=2.39.0';
+import { showEmpty, updateChrome } from './app.js?v=2.39.0';
+import { scrollToPage } from './viewer.js?v=2.39.0';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.39.0';
+import * as Report from './report.js?v=2.39.0';
+import * as Ocr from './ocr.js?v=2.39.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
 const STILL_TOL = 0.02; // …moving no corner more than this share of the frame diagonal
 const MIN_AREA = 0.1;   // the page must fill at least this share of the frame
 const SAME = 0.86;      // pages whose thumbnails correlate above this are "the same page" (no second automatic capture)
+// capture checks (2.39): an automatic capture waits for a page that is in focus, lit, free of glare and big enough to
+// read; if the problem stays while the page is held still this long, it is taken anyway, with a warning
+const SMALL_AREA = 0.18, DARK = 55, GLARE = 0.005, OVER = 0.5, BLUR = 0.32, GIVE_UP = 3;
 
 export const liveSupported = () => !!navigator.mediaDevices?.getUserMedia && window.isSecureContext !== false;
 let cam = null;
 export function liveState() { // for the tests
   if (!cam) return null;
-  return { shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
+  return { shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
 }
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -143,7 +146,7 @@ export function closeLive() {
   stopStream(); cam = null;
   if (c.pending?.url) URL.revokeObjectURL(c.pending.url); dropSrc(c.pending); c.pending = null;
   document.removeEventListener('keydown', c.onKey); document.removeEventListener('visibilitychange', c.onVis);
-  freeCanvas(c.det); freeCanvas(c.big);
+  freeCanvas(c.det); freeCanvas(c.big); freeCanvas(c.shc);
   c.root.remove();
   const n = c.pages.length;
   if (n && c.photo) { toast(`${n} photo${n > 1 ? 's' : ''} added to the report.`); return; }
@@ -192,21 +195,45 @@ function update(q, img, qSmall, now) {
   c.lost = null;
   // display: follow quickly, but without jitter
   c.shown = c.shown && maxMove(c.shown, q) < diag * 0.08 ? c.shown.map((p, i) => [p[0] + (q[i][0] - p[0]) * 0.6, p[1] + (q[i][1] - p[1]) * 0.6]) : q.map(p => [...p]);
-  c.hist.push({ t: now, q }); while (c.hist.length && now - c.hist[0].t > STILL_MS * 2) c.hist.shift();
+  c.hist.push({ t: now, q }); while (c.hist.length && now - c.hist[0].t > STILL_MS * (GIVE_UP + 1)) c.hist.shift();
   let since = now; for (let i = c.hist.length - 1; i >= 0 && maxMove(c.hist[i].q, q) < diag * STILL_TOL; i--) since = c.hist[i].t;
   const still = now - since;
   const edge = q.some(([x, y]) => x < c.vw * 0.01 || y < c.vh * 0.01 || x > c.vw * 0.99 || y > c.vh * 0.99);
   if (edge) { draw(c.shown, 'found'); progress(0); c.hint('Move back a little – the whole page should be in view'); return; }
-  if (!c.auto) { draw(c.shown, 'found'); progress(0); c.hint('Page found – tap the button to capture'); return; }
+  const prob = still > 250 ? quality(q, img, qSmall, now) : null; c.prob = prob && { msg: prob, t: now };
+  if (!c.auto) { draw(c.shown, prob ? 'warn' : 'found'); progress(0); c.hint(prob ? prob + ' (or tap the button to capture now)' : 'Page found – tap the button to capture'); return; }
   const sig = still > STILL_MS * 0.5 ? signature(img, qSmall) : null;
   if (sig && samePage(sig, c.lastSig)) { draw(c.shown, 'done'); progress(0); c.hint(`Page ${c.pages.length} captured – show the next page`); return; }
+  if (prob) {
+    // waiting for a better picture; held still long enough, it is taken anyway (and said so)
+    draw(c.shown, 'warn'); progress(Math.min(1, still / (STILL_MS * GIVE_UP)) * 0.5);
+    if (still >= STILL_MS * GIVE_UP && sig) { capture('auto', sig, prob); return; }
+    c.hint(prob); return;
+  }
   draw(c.shown, still > 150 ? 'still' : 'found');
   progress(Math.min(1, still / STILL_MS));
   if (still >= STILL_MS && sig) { capture('auto', sig); return; }
   c.hint(still > 150 ? 'Hold still…' : 'Page found – hold still');
 }
 
-async function capture(how, sig) {
+// what would make this page hard to read, in a few words – or null
+function quality(q, img, qSmall, now) {
+  const c = cam;
+  if (quadArea(q) < SMALL_AREA * c.vw * c.vh) return 'Move closer – the page is small in the picture';
+  let L; try { L = lightOf(warp(img, qSmall, 80, 104)); } catch { L = null; }
+  if (L && L.mean < DARK) return 'Too dark – turn on a light';
+  if (L && L.over > OVER) return 'Too bright – move out of direct light';
+  if (L && L.glare > GLARE) return 'Glare on the page – tilt the phone a little';
+  // focus: from a sharper copy of the frame, every few frames (it costs more than the rest)
+  if (!c.sharpAt || now - c.sharpAt > 280) {
+    c.sharpAt = now;
+    try { c.shc ??= document.createElement('canvas'); const [big, k] = frameTo(c.shc, 1000); c.sharp = sharpness(warp(big, q.map(([x, y]) => [x * k, y * k]), 400, 518)); } catch { c.sharp = null; }
+  }
+  if (c.sharp != null && c.sharp < BLUR) return 'Out of focus – hold steady';
+  return null;
+}
+export const qualityLimits = { SMALL_AREA, DARK, GLARE, OVER, BLUR, GIVE_UP };
+async function capture(how, sig, warn) {
   const c = cam; if (!c || c.busy || !c.stream || c.pending) return;
   c.busy = true; c.root.classList.add('flash'); setTimeout(() => c.root.classList.remove('flash'), 220);
   c.hint(c.photo ? 'Taking the photo…' : how === 'auto' ? 'Captured – straightening…' : 'Straightening…'); progress(1);
@@ -237,8 +264,12 @@ async function capture(how, sig) {
       if (!sig && found) { const [img, k] = frameTo(c.det ??= document.createElement('canvas'), DETECT); sig = signature(img, q.map(([x, y]) => [x * k, y * k])); }
       c.pending = { flat, found, sig: sig || null, src };
     }
+    // a shutter tap while the page had a problem: say so too
+    if (!warn && how === 'hand' && c.prob && performance.now() - c.prob.t < 800) warn = c.prob.msg;
+    if (c.pending) c.pending.warn = warn || null;
     if (c.review) { reviewing = true; showReview(); return; }
     await keepPending();
+    if (warn) { const n = c.pages.length; toast(`Page ${n} was taken with a problem: ${warn.split(' – ')[0].toLowerCase()}. Retake it if it is hard to read.`, true); c.hint(`Page ${n} added – ${warn.split(' – ')[0].toLowerCase()}: Retake if it is hard to read`); }
   } catch (e) { console.warn(e); c.pending = null; c.hint(''); toast('That page could not be captured: ' + (e.message || e), true); }
   finally { c.busy = false; c.hist = []; progress(0); if (!reviewing) schedule(250); }
 }
@@ -280,6 +311,7 @@ function showReview() {
   const modes = p.photo ? null : el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); render(); } })));
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
     el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}` }),
+    p.warn ? el('div', { class: 'cam-review-warn', 'data-cam': 'warn', text: `${p.warn.split(' – ')[0]}: check it can be read, or Retake.` }) : null,
     pic, modes,
     el('div', { class: 'cam-row cam-review-acts' },
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-retake', html: icon('undo') + '<span>Retake</span>', onclick: () => reviewAct('retake') }),
