@@ -3,6 +3,8 @@
 //    lines, a shaded box with text): Grayscale keeps the pencil visible with white paper (in the shadow too); Black &
 //    white keeps the pencil and thin lines black, the shaded box clean (not blotchy), no specks, no shadow turned
 //    black; compared with 2.38's output on the same picture.
+// 1b) Black & white on a soft-focus, noisy phone photo of small print (2.39.2): letters solid (not hollow), edges
+//    smooth (outline length against the true letters'), no specks on the paper, the shadowed corner included.
 // 2) A black & white page is saved as a 1-bit picture (pikepdf), much smaller than the same page as JPEG.
 // 3) The live camera waits for a readable page: out of focus, glare, too dark, too small → no automatic capture, the
 //    reason on screen and the outline amber; a good page → captured; a page that stays blurry while held still is
@@ -45,8 +47,8 @@ import numpy as np, json
 from PIL import Image
 M=np.load('${OUT}/masks.npz'); a=np.asarray(Image.open('${f}').convert('L')).astype(float); b=a<128
 print(json.dumps({'mean':{k:round(float(a[M[k]].mean()),1) for k in ['print','pencil','thin','boxinside','greyboxtext','blank','shadowpaper']},'black':{k:round(float(b[M[k]].mean())*100,2) for k in ['print','pencil','thin','boxinside','greyboxtext','blank','shadowpaper']},'specks':int(b[M['blank']].sum())}))`]).stdout);
-async function cleaned(p, mode) {
-  const png = await p.evaluate(async ([mode, src]) => { const S = await import('./js/scan.js?v=' + window.__pdfstudio.version); const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const t = performance.now(); const r = S.enhance(g.getImageData(0, 0, c.width, c.height), mode, 0.5, 0.5); const ms = performance.now() - t; g.putImageData(r, 0, 0); return [c.toDataURL('image/png'), ms]; }, [mode, SRC]);
+async function cleaned(p, mode, src = SRC) {
+  const png = await p.evaluate(async ([mode, src]) => { const S = await import('./js/scan.js?v=' + window.__pdfstudio.version); const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const t = performance.now(); const r = S.enhance(g.getImageData(0, 0, c.width, c.height), mode, 0.5, 0.5); const ms = performance.now() - t; g.putImageData(r, 0, 0); return [c.toDataURL('image/png'), ms]; }, [mode, src]);
   return png;
 }
 
@@ -67,6 +69,37 @@ async function cleaned(p, mode) {
   ok(w.black.boxinside <= 10, `Black & white: the shaded box comes out clean, not blotchy (${w.black.boxinside}% of its inside black)`);
   ok(w.specks === 0 && w.black.shadowpaper < 1, `Black & white: no specks on blank paper (${w.specks}), shadow not turned black (${w.black.shadowpaper}% of shadowed paper)`);
   ok(g.ms < 6000 && w.ms < 6000, `clean-up time on a 1700×2200 page: grayscale ${Math.round(g.ms)} ms, black & white ${Math.round(w.ms)} ms (desktop Chrome)`);
+  // ---------- 1b) a soft-focus, noisy photo of small print ----------
+  sh('python3', ['-c', `
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+W,H=1700,2200; rng=np.random.default_rng(5)
+F=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',22); F2=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf',22)
+m=Image.new('L',(W,H),0); g=ImageDraw.Draw(m)
+for i in range(24): g.text((120,200+i*76),'Bore diameter 25.000 mm measured at receiving, lot %d'%i,fill=255,font=F if i%2 else F2)
+tl=np.asarray(m).astype(float)/255; np.save('${OUT}/soft-truth.npy',tl>0.5)
+yy,xx=np.mgrid[0:H,0:W]; light=1.0-0.38*np.clip((xx/W+yy/H-1.0)*1.6,0,1)
+im=Image.fromarray(np.clip(228.0*light*(1-tl*0.85),0,255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5))
+a=np.asarray(im).astype(float)+rng.normal(0,9,(H,W))
+Image.fromarray(np.clip(np.stack([a,a*0.98,a*0.94],-1),0,255).astype(np.uint8)).save('${OUT}/soft.jpg',quality=85)`]);
+  const SOFT = 'data:image/jpeg;base64,' + fs.readFileSync(`${OUT}/soft.jpg`).toString('base64');
+  const softScore = (f) => JSON.parse(sh('python3', ['-c', `
+import numpy as np, json
+from PIL import Image
+from scipy import ndimage as nd
+t=np.load('${OUT}/soft-truth.npy'); b=np.asarray(Image.open('${f}').convert('L'))<128
+reg=nd.binary_dilation(t,iterations=6); bb=b&reg; core=nd.binary_erosion(t,iterations=1)
+per=lambda x: int((x[:,1:]!=x[:,:-1]).sum()+(x[1:,:]!=x[:-1,:]).sum())
+print(json.dumps({'core':round(float(b[core].mean()*100),1),'edge':round(per(bb)/per(t),2),'specks':int(nd.label(b&~reg)[1]),'weight':round(float(bb.sum()/t.sum()),2)}))`]).stdout);
+  await p.goto(BASE); await p.waitForSelector('.tile');
+  const [spng] = await cleaned(p, 'bw', SOFT); fs.writeFileSync(`${OUT}/soft-bw.png`, Buffer.from(spng.split(',')[1], 'base64'));
+  const sw = softScore(`${OUT}/soft-bw.png`);
+  let so = null; if (OLD) { await p.goto(OLD); await p.waitForSelector('.tile'); const [opng] = await cleaned(p, 'bw', SOFT); fs.writeFileSync(`${OUT}/soft-old.png`, Buffer.from(opng.split(',')[1], 'base64')); so = softScore(`${OUT}/soft-old.png`); await p.goto(BASE); await p.waitForSelector('.tile'); }
+  const sc = (k) => so ? ` (before: ${so[k]})` : '';
+  ok(sw.core >= 99, `Soft-focus photo, black & white: letters solid, not hollow – ${sw.core}% of their insides black${sc('core')}`);
+  ok(sw.edge <= 1.0, `Soft-focus photo: smooth edges – outline ${sw.edge}× the true letters' (ragged edges make it longer)${sc('edge')}`);
+  ok(sw.specks === 0, `Soft-focus photo: no specks on the paper, shadowed corner included (${sw.specks})${sc('specks')}`);
+  ok(sw.weight <= 2.6, `Soft-focus photo: letters not swollen into blobs (ink ${sw.weight}× the true letters')${sc('weight')}`);
   // ---------- 2) a black & white page is written as a 1-bit picture ----------
   await p.goto(BASE); await p.waitForSelector('.tile');
   const sizes = {};

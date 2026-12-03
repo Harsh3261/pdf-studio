@@ -1,4 +1,4 @@
-// Satureday's sweep: every placing tool on Blank PDF and Photos-to-PDF pages, mouse + touch.
+// Sweep: every placing tool on Blank PDF and Photos-to-PDF pages, mouse + touch.
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || 'http://localhost:8080/';
 const results = [];

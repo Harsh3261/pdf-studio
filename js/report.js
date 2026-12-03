@@ -1,16 +1,16 @@
 // Photo Report: its own section. Flow: title → add photo → mark it → description under it → add page → make PDF.
-import { $, el, uid, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.39.1';
-import * as Live from './livescan.js?v=2.39.1';
+import { $, el, uid, rectFromAnchor, baseName, isTouch } from './lib.js?v=2.39.2';
+import * as Live from './livescan.js?v=2.39.2';
 // Camera: the live camera, with a check after each photo (Retake / Keep & take another / Done)
 const camera = () => { if (Live.liveSupported()) Live.openLive({ photo: true }); else $('#fileReport').click(); };
-import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.39.1';
-import { V, viewFor, scrollToPage } from './viewer.js?v=2.39.1';
-import { reflowPage } from './objects.js?v=2.39.1';
-import { P, saveProps } from './tools.js?v=2.39.1';
-import { icon } from './icons.js?v=2.39.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.1';
-import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.39.1';
-import { openSave, commitInline, descFollow } from './panels.js?v=2.39.1';
+import { S, emit, checkpoint, textBoxSize } from './state.js?v=2.39.2';
+import { V, viewFor, scrollToPage } from './viewer.js?v=2.39.2';
+import { reflowPage } from './objects.js?v=2.39.2';
+import { P, saveProps } from './tools.js?v=2.39.2';
+import { icon } from './icons.js?v=2.39.2';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.2';
+import { fileToAsset, startDoc, showEmpty, setTool, updateChrome } from './app.js?v=2.39.2';
+import { openSave, commitInline, descFollow } from './panels.js?v=2.39.2';
 
 const PAGE = [612, 792]; // Letter
 const M = 36;
