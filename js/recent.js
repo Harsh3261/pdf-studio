@@ -1,8 +1,8 @@
 // Recent files: the last PDFs opened or saved, kept on this device only (in the browser's own storage), so they reopen
 // with one tap. The copy is the file as it was opened or saved – unsaved changes are not kept. Remove one, clear all, or
 // turn the list off (that also deletes it).
-import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=2.25.0';
-import { icon } from './icons.js?v=2.25.0';
+import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=2.26.0';
+import { icon } from './icons.js?v=2.26.0';
 
 const MAX = 8, MAX_FILE = 60e6, MAX_TOTAL = 200e6, OFF = 'pdfstudio.recent.off';
 export const recentOn = () => { try { return localStorage.getItem(OFF) !== '1'; } catch { return true; } };
@@ -13,7 +13,10 @@ export async function get(id) { return tx('readonly', st => req(st.get(id))); }
 export async function remove(id) { await tx('readwrite', st => req(st.delete(id))); }
 export async function clear() { await tx('readwrite', st => req(st.clear())); }
 // remember a PDF (bytes) under its name; newest first, at most MAX files / MAX_TOTAL bytes
-export async function remember(bytes, name, pages, pdf) {
+// one at a time, and the start screen waits for the last one (else the file just opened could be missing from it)
+let chain = Promise.resolve();
+export function remember(...a) { chain = chain.then(() => rememberNow(...a)); return chain; }
+async function rememberNow(bytes, name, pages, pdf) {
   if (!recentOn() || !bytes || bytes.length > MAX_FILE || !/\.pdf$/i.test(name)) return;
   try {
     let thumb = '';
@@ -45,6 +48,7 @@ export async function render(open) {
     box.replaceChildren(el('p', { class: 'recent-off' }, el('span', { text: 'Recent files are off. ' }), el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-on', text: 'Turn on', onclick: () => { try { localStorage.removeItem(OFF); } catch { } render(open); } })));
     return;
   }
+  await Promise.race([chain, new Promise(r => setTimeout(r, 3000))]);
   const items = await list();
   if (!items.length && failed) { box.hidden = false; box.replaceChildren(el('p', { class: 'recent-off', text: 'Recent files cannot be kept in this browser mode (private browsing, or storage is full).' })); return; }
   box.hidden = !items.length; if (!items.length) { box.replaceChildren(); return; }

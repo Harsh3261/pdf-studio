@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.25.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.26.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -34,7 +34,7 @@ for (const [k, [label, fallback, slug, has = [1, 1, 1, 1], group]] of Object.ent
 }
 // Font menu: grouped, alphabetical inside each group (the three base families first). "Your fonts" (files you added)
 // come first, with "＋ Add a font…" – picking that opens the Your fonts window instead of changing the font.
-export const FONT_GROUPS = [['user', 'Your fonts'], ['sans', 'Sans serif'], ['serif', 'Serif'], ['mono', 'Monospaced'], ['hand', 'Handwriting & script']];
+export const FONT_GROUPS = [['doc', 'This PDF’s fonts'], ['user', 'Your fonts'], ['sans', 'Sans serif'], ['serif', 'Serif'], ['mono', 'Monospaced'], ['hand', 'Handwriting & script']];
 export const ADD_FONT = '__add-font';
 let addFont = null;
 export function setAddFont(fn) { addFont = fn; }
