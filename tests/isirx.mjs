@@ -103,7 +103,8 @@ wb.save('${OUT}/cmm.xlsx')`]);
   await done();
   await p.evaluate(() => window.__pdfstudio.Panels.action('isir')); await p.waitForSelector('#sheet[data-kind="isir"]');
   const dl = p.waitForEvent('download', { timeout: 40000 }); await tap('#sheet [data-act="isir-xlsx"]');
-  const mb = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 20000 : 3000 }).catch(() => null); if (mb) await mb.click();
+  const mb = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null);
+  ok(!!mb, `${tag} 2.39.8: the ISIR workbook is offered in the Save sheet (“${mb ? await p.inputValue('#sheet input[aria-label="File name"]') + await p.textContent('#sheet .ext') : 'not shown'}”)`); if (mb) await mb.click();
   const f = `${OUT}/isir-${mobile ? 't' : 'd'}.xlsx`; await (await dl).saveAs(f);
   const info = JSON.parse(sh('python3', ['-c', `
 import openpyxl, json

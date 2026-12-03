@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip } from './lib.js?v=2.39.7';
-import { identifyFont } from './fontid.js?v=2.39.7';
-import { textRunsFor } from './save.js?v=2.39.7';
+import { PL, fontkit, makeZip } from './lib.js?v=2.39.8';
+import { identifyFont } from './fontid.js?v=2.39.8';
+import { textRunsFor } from './save.js?v=2.39.8';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -466,7 +466,7 @@ async function imageOf(page, id) {
 }
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.39.7');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.39.8');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = [1, 0, 0, 1, 0, 0]; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -489,8 +489,8 @@ async function pageGraphics(page) {
 const SYM = { 0xF0B7: '•', 0xF0A7: '▪', 0xF0D8: '➢', 0xF0FC: '✓', 0xF0A8: '□', 0xF076: '❖', 0xF0E0: '→', 0xF06E: '■', 0xF071: '❑', 0xF0B2: '◇' };
 const fixSym = (t) => t.replace(/[\uF000-\uF0FF]/g, (c) => SYM[c.charCodeAt(0)] || '•');
 export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.39.7');
-  const { linesFromContent } = await import('./state.js?v=2.39.7');
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.39.8');
+  const { linesFromContent } = await import('./state.js?v=2.39.8');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const media = [], warnings = [], body = [];
   let first = { w: 612, h: 792 }, tables = 0;
