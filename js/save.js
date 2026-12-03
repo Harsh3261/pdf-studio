@@ -1,12 +1,12 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.33.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.33.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.33.0';
-import * as SH from './shapes.js?v=2.33.0';
-import * as UserFonts from './userfonts.js?v=2.33.0';
-import * as DocFonts from './docfonts.js?v=2.33.0';
-import * as Marks from './marks.js?v=2.33.0';
-import * as DocInfo from './docinfo.js?v=2.33.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.34.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.34.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.34.0';
+import * as SH from './shapes.js?v=2.34.0';
+import * as UserFonts from './userfonts.js?v=2.34.0';
+import * as DocFonts from './docfonts.js?v=2.34.0';
+import * as Marks from './marks.js?v=2.34.0';
+import * as DocInfo from './docinfo.js?v=2.34.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -449,6 +449,7 @@ export async function buildPdf(opts = {}) {
   const warnings = [];
   const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
   if (!S.pages.length) throw new SaveError('There are no pages to save.');
+  if (S.sources.some(s => s.sigs?.length)) warn('This PDF was digitally signed: the copy saved here is rewritten, so its earlier signatures will show as broken. To keep them valid, sign the unchanged file (Fill & Sign → Sign digitally) instead of saving a changed copy.');
   const usedSrc = [...new Set(S.pages.filter(p => p.src).map(p => p.src))];
   for (const id of usedSrc) {
     const s = srcById(id);
