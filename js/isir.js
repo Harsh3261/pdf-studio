@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.29.0';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel } from './state.js?v=2.29.0';
-import { redrawAll, V } from './viewer.js?v=2.29.0';
-import { select } from './tools.js?v=2.29.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.29.0';
-import { icon } from './icons.js?v=2.29.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.30.0';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.30.0';
+import { redrawAll, V } from './viewer.js?v=2.30.0';
+import { select } from './tools.js?v=2.30.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.30.0';
+import { icon } from './icons.js?v=2.30.0';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -69,9 +69,97 @@ export function specText(sp) {
 }
 const RES = { pass: 'PASS', fail: 'FAIL', open: '—', ref: 'REF' };
 
+// ---------- the dimension under a balloon, read from the drawing's text ----------
+const NUM = '[-+]?(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)';
+const n2 = (v) => v == null ? null : +String(v).replace(',', '.');
+const clean = (v) => String(v).replace(',', '.').replace(/^\+/, '');
+// "Ø25.00 ±0.05", "25 +0.1/-0.05", "24.95-25.05", "(40)", "M12x1.5-6H", "45° ±1°", "2X R3" → a spec (or null)
+export function parseDim(raw) {
+  let t = String(raw || '').replace(/[−–—]/g, '-').replace(/\+\/-|\+-(?=\s*\d)/g, '±').replace(/\s+/g, ' ').trim();
+  if (!t || !/\d/.test(t)) return null;
+  const unit = /\b(in|inch)\b|"/.test(t) ? 'in' : /°/.test(t) ? '°' : /\bmm\b/.test(t) ? 'mm' : /(^|[\s±+\-/Ø(])\.\d/.test(t) ? 'in' : null; // .500, ±.005: inch drawings
+  const desc = t.replace(/\s*(mm|in|inch)\b/g, '').trim();
+  // threads: a pass / fail check
+  if (/\bM\d+(?:[.,]\d+)?(?:\s*[xX×]\s*\d+(?:[.,]\d+)?)?|\d+\/\d+-\d+\s*UN|\bUN[CFEFS]\b|\bNPT\b|\bG\s?\d\/\d/.test(t)) return { desc, kind: 'attr' };
+  let m;
+  // reference: (40) or 40 REF
+  if ((m = new RegExp('^\\(\\s*[ØR⌀]?\\s*(' + NUM + ')\\s*\\)$').exec(t.replace(/^\d+\s*[xX]\s*/, ''))) || (m = new RegExp('(' + NUM + ')\\s*REF\\b', 'i').exec(t))) return { desc, kind: 'ref', nom: clean(m[1]), unit };
+  const body = t.replace(/^\d+\s*[xX×]\s*/, '').replace(/^(Ø|⌀|DIA\.?|R|SR|SØ|CR)\s*/i, '');
+  // nominal ± tol
+  if ((m = new RegExp('^(' + NUM + ')\\s*°?\\s*±\\s*(' + NUM + ')').exec(body))) return { desc, kind: 'tol', nom: clean(m[1]), plus: clean(m[2]), minus: '', unit };
+  // nominal +a / -b (stacked or in a row; a zero side written 0)
+  if ((m = new RegExp('^(' + NUM + ')\\s*°?\\s*(\\+\\s*' + NUM + '|0(?:[.,]0*)?)\\s*/?\\s*(-\\s*' + NUM + '|0(?:[.,]0*)?)').exec(body))) {
+    const a = n2(m[2].replace(/\s/g, '')), b = n2(m[3].replace(/\s/g, ''));
+    return { desc, kind: 'tol', nom: clean(m[1]), plus: String(Math.abs(a)), minus: String(Math.abs(b)), unit };
+  }
+  if ((m = new RegExp('^(' + NUM + ')\\s*°?\\s*(-\\s*' + NUM + ')\\s*/?\\s*(\\+\\s*' + NUM + ')').exec(body))) {
+    return { desc, kind: 'tol', nom: clean(m[1]), plus: String(Math.abs(n2(m[3].replace(/\s/g, '')))), minus: String(Math.abs(n2(m[2].replace(/\s/g, '')))), unit };
+  }
+  // limits: 24.95-25.05, 24.95 / 25.05 (the smaller first, close together)
+  if ((m = new RegExp('^(' + NUM + ')\\s*[-/]\\s*(' + NUM + ')$').exec(body))) { const lo = n2(m[1]), hi = n2(m[2]); if (hi > lo && (hi - lo) < Math.max(1, Math.abs(lo) * 0.2)) return { desc, kind: 'minmax', min: clean(m[1]), max: clean(m[2]), unit }; }
+  // an ISO fit (Ø8 H7): its limits come from the fit tables – the nominal now, the limits typed
+  if ((m = new RegExp('^(' + NUM + ')\\s*([A-Za-z]{1,2}\\d{1,2})$').exec(body))) return { desc, kind: 'tol', nom: clean(m[1]), plus: '', minus: '', unit, fit: m[2] };
+  // a nominal alone (the title block's general tolerance applies)
+  if ((m = new RegExp('^(' + NUM + ')\\s*°?$').exec(body))) return { desc, kind: 'tol', nom: clean(m[1]), plus: '', minus: '', unit, general: true };
+  return null;
+}
+// the text nearest a point on the page (its line, and a tolerance stacked just beside it) → { text, spec }
+export async function readDimension(entry, cx, cy) {
+  const lines = entry.src ? await textLines(entry) : (entry.ocr?.words?.length ? ocrLines(entry) : []);
+  if (!lines.length) return null;
+  // words with their boxes, in their own line's direction (dimensions are often written turned 90°)
+  const words = [];
+  for (const L of lines) {
+    if (L.angle % 90) continue;
+    const r = L.angle * Math.PI / 180, c = Math.round(Math.cos(r)), sn = Math.round(Math.sin(r));
+    for (const it of L.items || [{ str: L.str, x: L.x, w: L.w }]) {
+      // items run along the line from its start; for a turned line their x is measured along it
+      const along0 = L.angle ? (it.x - L.x) : (it.x - L.x);
+      const parts = it.str.split(/(\s+)/); let u = along0; const per = it.w / Math.max(1, it.str.length);
+      for (const p of parts) { if (p.trim()) words.push({ t: p, u0: u, u1: u + p.length * per, L, c, sn, size: L.size, ang: L.angle }); u += p.length * per; }
+    }
+  }
+  // a point in a line's own frame: u along the text from its start, v up from its baseline
+  const local = (L, c, sn, px, py) => { const dx = px - L.x, dy = py - L.y; return [dx * c + dy * sn, -dx * sn + dy * c]; };
+  const dist = (w) => { const [u, v] = local(w.L, w.c, w.sn, cx, cy); const du = u < w.u0 ? w.u0 - u : u > w.u1 ? u - w.u1 : 0; return Math.hypot(du, v - w.size * 0.35); };
+  const near = words.filter(w => /\d/.test(w.t) && dist(w) < Math.max(36, w.size * 3)).sort((a, b) => dist(a) - dist(b));
+  if (!near.length) return null;
+  let w0 = near[0];
+  // where a word sits in w0's frame
+  const inW0 = (w) => { const [u, v] = local(w0.L, w0.c, w0.sn, w.L.x + w.u0 * w.c, w.L.y + w.u0 * w.sn); return { u0: u, u1: u + (w.u1 - w.u0), v }; };
+  // landed on a stacked tolerance (+0.05 over -0.02 in small type)? the dimension is the number before it
+  if (/^[+\-−±]/.test(w0.t)) {
+    const nom = words.filter(w => w !== w0 && w.ang === w0.ang && /\d/.test(w.t) && !/^[+\-−±]/.test(w.t)).map(w => ({ w, p: inW0(w) }))
+      .filter(({ w, p }) => p.u1 <= w0.u0 + 2 && w0.u0 - p.u1 < w0.size * 2.5 && Math.abs(p.v) < Math.max(w.size, w0.size) * 1.1).sort((a, b) => b.p.u1 - a.p.u1)[0];
+    if (nom) w0 = nom.w;
+  }
+  // the run of words on its line around it (gaps under 1.2 × size), then a stacked tolerance just after it
+  const row = words.filter(w => w.ang === w0.ang).map(w => ({ w, p: inW0(w) })).filter(({ p }) => Math.abs(p.v) < w0.size * 0.3).sort((a, b) => a.p.u0 - b.p.u0);
+  let i = row.findIndex(x => x.w === w0), a = i, b = i;
+  while (a > 0 && row[a].p.u0 - row[a - 1].p.u1 < w0.size * 1.2 && !/^[A-Za-z]{4,}$/.test(row[a - 1].w.t)) a--;
+  while (b < row.length - 1 && row[b + 1].p.u0 - row[b].p.u1 < w0.size * 1.2 && !/^[A-Za-z]{4,}$/.test(row[b + 1].w.t)) b++;
+  let text = row.slice(a, b + 1).map(x => x.w.t).join(' ');
+  const right = row[b].p.u1;
+  const stack = words.filter(w => w.L !== w0.L && w.ang === w0.ang && /^[+\-−±]?\s*\d|^0$/.test(w.t)).map(w => ({ w, p: inW0(w) }))
+    .filter(({ p }) => p.u0 >= right - 2 && p.u0 - right < w0.size * 1.5 && Math.abs(p.v) < w0.size * 1.1)
+    .sort((x, y) => y.p.v - x.p.v); // upper first (+), then lower (−)
+  if (stack.length >= 2 && !/±|\+\s*\d/.test(text)) text += ' ' + stack.slice(0, 2).map(x => x.w.t).join(' / ');
+  return { text, spec: parseDim(text) };
+}
+
 // ---------- one balloon's sheet ----------
-export function openBalloon(o) {
+export function openBalloon(o, fromDrawing) {
   let saved = false;
+  // a new balloon: read the dimension it was put on, and fill its spec (if nothing was typed yet)
+  if (fromDrawing && !o.spec.desc && !o.spec.nom) {
+    const e = S.pages.find(p => p.objs.includes(o)), c = [(o.rect[0] + o.rect[2]) / 2, (o.rect[1] + o.rect[3]) / 2];
+    readDimension(e, c[0], c[1]).then((d) => {
+      if (!d?.spec || saved || o.spec.desc || o.spec.nom || !$('#sheet[data-kind="balloon"]') || $('#sheet').hidden || $('#sheetTitle').textContent !== `Balloon ${bLabel(o)}`) return;
+      const { general, ...sp } = d.spec; if (!sp.unit) delete sp.unit;
+      const { fit, ...sp2 } = sp; Object.assign(o.spec, sp2); o.fromDrawing = d.text; o.generalTol = !!general; o.fitNote = fit || '';
+      openBalloon(o);
+    }).catch(() => { });
+  }
   const touch = () => { if (!saved) { checkpoint(); saved = true; } S.dirty = true; };
   openSheet(`Balloon ${bLabel(o)}`, (b) => {
     const sp = o.spec;
@@ -134,7 +222,8 @@ export function openBalloon(o) {
     const lab = el('input', { class: 'field isir-label', value: o.label || '', placeholder: auto, 'aria-label': 'Balloon label', 'data-spec': 'label', autocomplete: 'off', autocapitalize: 'off', maxlength: 8 });
     lab.addEventListener('input', () => { touch(); const v = lab.value.trim(); if (v && v !== auto) o.label = v; else delete o.label; const t = $('#sheetTitle'); if (t) t.textContent = `Balloon ${bLabel(o)}`; paintLook(); upd(); emit('objs', S.pages.find(e => e.objs.includes(o))?.key); });
     const labRow = el('div', { class: 'isir-lrow' }, el('span', { text: 'Label' }), lab, el('span', { class: 'hint', text: 'e.g. 3a, A1 – empty: ' + auto }));
-    b.append(labRow, el('div', { class: 'lbl', text: 'Characteristic' }), desc, kinds, tolBox, mmBox, refBox, lim, acts, verdict, look,
+    const fromD = o.fromDrawing ? el('p', { class: 'hint isir-from', 'data-isir': 'from-drawing', text: `Read from the drawing: “${o.fromDrawing}”${o.generalTol ? ' – no tolerance on it: type the title block’s general tolerance' : ''}${o.fitNote ? ` – fit ${o.fitNote}: type its limits from the fit table` : ''}. Check it.` }) : null;
+    b.append(labRow, el('div', { class: 'lbl', text: 'Characteristic' }), desc, fromD || '', kinds, tolBox, mmBox, refBox, lim, acts, verdict, look,
       el('div', { class: 'save-actions pm-acts' },
         el('button', { type: 'button', class: 'btn primary big', 'data-act': 'balloon-done', html: icon('check') + '<span>Done</span>', onclick: () => { closeSheet(); } }),
         el('button', { type: 'button', class: 'btn', 'data-act': 'isir-open', html: icon('list') + '<span>All balloons</span>', onclick: () => openIsir() })));
@@ -167,7 +256,11 @@ export function openIsir(build) {
     }
     b.append(el('div', { class: 'isir-sum', 'data-isir': 'summary', text: `${all.length} balloon${all.length === 1 ? '' : 's'} · ${counts.pass} pass · ${counts.fail} fail · ${counts.open} not measured${counts.ref ? ` · ${counts.ref} reference` : ''}` }),
       list, el('div', { class: 'lbl', text: 'Report header' }), head,
-      el('div', { class: 'save-actions pm-acts' }, el('button', { type: 'button', class: 'btn primary big', 'data-act': 'isir-export', html: icon('save') + '<span>Export ISIR PDF</span>', onclick: () => exportIsir(build) })));
+      el('div', { class: 'save-actions pm-acts' },
+        el('button', { type: 'button', class: 'btn primary big', 'data-act': 'isir-export', html: icon('save') + '<span>Export ISIR PDF</span>', onclick: () => exportIsir(build) }),
+        el('button', { type: 'button', class: 'btn', 'data-act': 'isir-xlsx', html: icon('list') + '<span>Export Excel</span>', onclick: () => exportIsirXlsx() }),
+        el('button', { type: 'button', class: 'btn', 'data-act': 'isir-import', html: icon('open') + '<span>Import measured values</span>', onclick: () => pickImport(build) })),
+      el('p', { class: 'hint', text: 'Import: a CMM report or spreadsheet saved as .csv or .xlsx – one row per balloon (its number or label in the first column, or under a “Balloon” / “No.” heading) and the measured values beside it.' }));
   }, { kind: 'isir' });
 }
 
@@ -213,6 +306,81 @@ export async function tableBytes(drawingBytes) {
   }
   doc.setTitle(`ISIR ${H.part || ''}`.trim()); doc.setProducer('PDF Studio');
   return doc.save();
+}
+// ---------- Excel: the table out, measured values in ----------
+function isirRows() {
+  const H = S.isir || {}, all = balloons();
+  const counts = { pass: 0, fail: 0, open: 0, ref: 0 }; for (const { o } of all) counts[result(o)]++;
+  const X = { S_HEAD: 1, S_PASS: 2, S_FAIL: 3, S_BOLD: 4 };
+  const rows = [[{ v: 'Dimensional results (ISIR)', s: X.S_BOLD }], []];
+  const hf = [['Part no.', H.part], ['Revision', H.rev], ['Drawing no.', H.drawing], ['Supplier', H.supplier], ['PO / lot', H.lot], ['Inspector', H.inspector], ['Equipment', H.equipment], ['Date', H.date]];
+  for (let i = 0; i < hf.length; i += 2) rows.push([{ v: hf[i][0], s: X.S_BOLD }, hf[i][1] || '', '', { v: hf[i + 1][0], s: X.S_BOLD }, hf[i + 1][1] || '']);
+  rows.push([], [{ v: `${all.length} characteristics · ${counts.pass} pass · ${counts.fail} fail · ${counts.open} not measured${counts.ref ? ` · ${counts.ref} reference` : ''}`, s: X.S_BOLD }], []);
+  const head = ['No.', 'Characteristic', 'Specification', 'Nominal', '+ tol', '− tol', 'Min', 'Max', 'Unit', ...Array.from({ length: SAMPLES }, (_, k) => `#${k + 1}`), 'Result', 'Page'];
+  rows.push(head.map(v => ({ v, s: X.S_HEAD })));
+  const nv = (v) => { const x = num(v); return x == null ? (v ?? '') : x; };
+  for (const { o, pi } of all) {
+    const L = limits(o.spec), r = result(o), sp = o.spec;
+    rows.push([
+      bLabel(o), sp.desc || '', specText(sp), sp.kind === 'tol' || sp.kind === 'ref' ? nv(sp.nom) : '', sp.kind === 'tol' ? nv(sp.plus) : '', sp.kind === 'tol' ? nv(sp.minus === '' ? sp.plus : sp.minus) : '',
+      L?.lo == null ? '' : +fmt(L.lo), L?.hi == null ? '' : +fmt(L.hi), sp.kind === 'attr' ? '' : sp.unit || '',
+      ...Array.from({ length: SAMPLES }, (_, k) => { const v = sp.kind === 'ref' ? '' : (o.actual?.[k] ?? ''); return judge(sp, v) === 'fail' ? { v: nv(v), s: X.S_FAIL } : nv(v); }),
+      { v: RES[r], s: r === 'fail' ? X.S_FAIL : r === 'pass' ? X.S_PASS : 0 }, pi + 1]);
+  }
+  return { rows, widths: [7, 30, 22, 10, 8, 8, 10, 10, 6, ...Array(SAMPLES).fill(9), 9, 6], freeze: 0 };
+}
+async function exportIsirXlsx() {
+  if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
+  try {
+    const { makeXlsx } = await import('./xlsx.js?v=2.30.0');
+    const sh = isirRows(), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    await deliverFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
+}
+function pickImport(build) {
+  const inp = el('input', { type: 'file', accept: '.csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true });
+  inp.addEventListener('change', async () => { const f = inp.files[0]; inp.remove(); if (f) await importActuals(f, build); });
+  document.body.append(inp); inp.click();
+}
+const LABEL_HEAD = /^(balloon|balloon\s*(no|#|number)\.?|no\.?|#|item|char(acteristic)?\s*(no|#|number)\.?|feature\s*(no|#)?|label|id|ref)$/i;
+const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^#\s*\d+$|^\d+$)/i, NOT_VALUE = /(nom|tol|min|max|dev|upper|lower|usl|lsl|limit|spec|unit|desc|name|char|feature|page|status|pass|fail|ok)/i;
+// rows of a CSV / Excel (a CMM export) → each balloon's measured values
+export async function importActuals(file, build) {
+  let rows;
+  try {
+    const X = await import('./xlsx.js?v=2.30.0');
+    rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
+  } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
+  rows = rows.filter(r => r && r.some(v => v !== '' && v != null));
+  // a heading row with a balloon column? (else: the first column is the balloon, numbers beside it are the values)
+  let hi = rows.findIndex((r, i) => i < 15 && r.some(v => LABEL_HEAD.test(String(v).trim())));
+  let labCol = 0, valCols = null;
+  if (hi >= 0) {
+    const h = rows[hi].map(v => String(v ?? '').trim());
+    labCol = h.findIndex(v => LABEL_HEAD.test(v));
+    valCols = h.map((v, i) => i !== labCol && VALUE_HEAD.test(v) && !NOT_VALUE.test(v.replace(/result/i, '')) ? i : -1).filter(i => i >= 0);
+    if (!valCols.length) valCols = null;
+  }
+  const byLabel = new Map(balloons().map(({ o }) => [bLabel(o).toLowerCase(), o]));
+  const ok = [], unknown = [];
+  let touched = false;
+  for (const r of rows.slice(hi + 1)) {
+    const lab = String(r[labCol] ?? '').trim().replace(/^balloon\s*/i, '').replace(/\.0+$/, ''); if (!lab) continue;
+    const o = byLabel.get(lab.toLowerCase()); if (!o) { if (/^\w{1,6}$/.test(lab)) unknown.push(lab); continue; }
+    const cells = (valCols || r.map((_, i) => i).filter(i => i !== labCol)).map(i => r[i]).filter(v => v !== '' && v != null);
+    const vals = o.spec.kind === 'attr'
+      ? cells.map(v => /^(ok|pass|go|yes|y|1|true|✓)$/i.test(String(v).trim()) ? 'OK' : /^(ng|fail|no.?go|no|n|0|false|✗|x)$/i.test(String(v).trim()) ? 'NG' : null).filter(Boolean)
+      : cells.filter(v => typeof v === 'number' || /^[-+]?[\d.,]+$/.test(String(v).trim())).map(v => String(v).trim().replace(',', '.'));
+    if (!vals.length) continue;
+    if (!touched) { checkpoint(); touched = true; }
+    o.actual = vals.slice(0, SAMPLES); ok.push(bLabel(o));
+  }
+  if (touched) { S.dirty = true; emit('objs'); }
+  const missing = balloons().filter(({ o }) => o.spec.kind !== 'ref' && !ok.includes(bLabel(o))).map(({ o }) => bLabel(o));
+  const msg = ok.length ? `Measured values filled for ${ok.length} balloon${ok.length > 1 ? 's' : ''} (${ok.join(', ')}).` : 'No rows matched a balloon – the first column (or a “Balloon” / “No.” column) should hold balloon numbers.';
+  toast(msg + (unknown.length ? ` Not on this drawing: ${unknown.slice(0, 8).join(', ')}${unknown.length > 8 ? '…' : ''}.` : '') + (ok.length && missing.length ? ` No values for: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}.` : ''), !ok.length);
+  openIsir(build);
+  return { ok, unknown, missing };
 }
 async function exportIsir(build) {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
