@@ -117,7 +117,8 @@ import subprocess, numpy as np
 from PIL import Image
 subprocess.run(['pdftoppm','-r','40','-png','-singlefile','${OUT}/scan-bw.pdf','${OUT}/sbw'])
 a=np.asarray(Image.open('${OUT}/sbw.png').convert('L')).astype(float); print(round(float((a<128).mean()*100),2))`]).stdout.trim();
-  ok(/^1 \/DeviceGray \d+ \d+$/.test(info) && sizes.bw < sizes.gray * 0.6, `Black & white page saved as a 1-bit picture (${info}); ${Math.round(sizes.bw / 1024)} KB vs ${Math.round(sizes.gray / 1024)} KB as grayscale JPEG`);
+  const [bwW] = info.split(' ').slice(2).map(Number);
+  ok(/^1 \/DeviceGray \d+ \d+$/.test(info) && bwW >= 1700 * 1.3 && sizes.bw < sizes.gray * 0.6, `Black & white page saved as a 1-bit picture, drawn at ${(bwW / 1700).toFixed(2)}× the photo's resolution for smoother edges (${info}); ${Math.round(sizes.bw / 1024)} KB vs ${Math.round(sizes.gray / 1024)} KB as grayscale JPEG`);
   ok(look > 1 && look < 20, `…and it renders as a page of black text on white (${look}% black at 40 dpi)`);
   await b.close();
 }

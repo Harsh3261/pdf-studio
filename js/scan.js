@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.2';
-import { S, emit, checkpoint } from './state.js?v=2.39.2';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.2';
-import { icon } from './icons.js?v=2.39.2';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.2';
-import { scrollToPage } from './viewer.js?v=2.39.2';
-import * as Live from './livescan.js?v=2.39.2';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.3';
+import { S, emit, checkpoint } from './state.js?v=2.39.3';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.3';
+import { icon } from './icons.js?v=2.39.3';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.3';
+import { scrollToPage } from './viewer.js?v=2.39.3';
+import * as Live from './livescan.js?v=2.39.3';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -180,7 +180,7 @@ export function warp(img, q, W, H) { // bilinear, inverse mapping
 // stroke's edge is put halfway between its ink and the paper right next to it, so soft-focus letters keep their weight
 // and are not hollowed out; broad grey areas (a shaded header) stay paper; how big a difference must be is set by the
 // noise measured on the page itself.
-export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
+export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   const w = img.width, h = img.height, d = new Uint8ClampedArray(img.data), out = new ImageData(d, w, h);
   if (mode === 'original') return out;
   // paper brightness map (lighting + shadows): block maxima, blurred, interpolated back
@@ -261,28 +261,47 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
   // (in brightness units: the same noise counts for more where the paper is in shadow)
   const sigA = (() => { const v = []; for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - m[i]) * B[i]); v.sort((a, b) => a - b); return 1.4826 * v[v.length >> 1]; })();
   const mn = slide(Sb, r3, false), mx = slide(Sb, r3, true), MINC0 = 0.07 + 0.05 * (1 - contrast);
-  const ink = new Uint8Array(w * h);
+  // each pixel's cut-off: ink where the smoothed brightness is below it
+  const T = new Float32Array(w * h);
   for (let i = 0; i < Sb.length; i++) {
-    const v = Sb[i];
-    const sg = sigA / B[i], lc = mx[i] - mn[i] > Math.max(MINC0, 9 * sg), half = v < mn[i] + 0.55 * (mx[i] - mn[i]);
-    if (v < dark && (!lc || half)) { ink[i] = 1; continue; } // dark: ink, unless it is the lighter inside of a letter (an e's eye)
-    if (grey[i] && cnt2[i]) continue; // inside a broad grey area: paper
-    ink[i] = lc && half && v < Math.min(m[i] * (1 - c * 0.5), m[i] - 4 * sg) ? 1 : 0;
+    const sg = sigA / B[i], lc = mx[i] - mn[i] > Math.max(MINC0, 9 * sg), half = mn[i] + 0.55 * (mx[i] - mn[i]);
+    if (!lc) T[i] = dark; // flat here: only what is dark outright
+    else if (grey[i] && cnt2[i]) T[i] = Math.min(half, dark); // inside a broad grey area: paper unless dark
+    else T[i] = Math.min(half, Math.max(dark, Math.min(m[i] * (1 - c * 0.5), m[i] - 4 * sg))); // (an e's lighter eye stays open)
+  }
+  // drawn at up to twice the photo's resolution (opts.scale): the edge is placed between pixels from the smooth
+  // brightness, so letters come out with smooth outlines instead of stair-steps; the file stays small (1 bit)
+  const k = Math.max(1, Math.min(opts.scale || 1, Math.sqrt(9e6 / (w * h)))), W = k > 1.1 ? Math.round(w * k) : w, H = k > 1.1 ? Math.round(h * k) : h;
+  const ink = new Uint8Array(W * H);
+  if (W === w) for (let i = 0; i < Sb.length; i++) ink[i] = Sb[i] < T[i] ? 1 : 0;
+  else {
+    const kx = w / W, ky = h / H;
+    for (let Y = 0; Y < H; Y++) {
+      const sy = clamp((Y + 0.5) * ky - 0.5, 0, h - 1), y0 = Math.floor(sy), y1 = Math.min(h - 1, y0 + 1), fy = sy - y0;
+      for (let X = 0; X < W; X++) {
+        const sx = clamp((X + 0.5) * kx - 0.5, 0, w - 1), x0 = Math.floor(sx), x1 = Math.min(w - 1, x0 + 1), fx = sx - x0;
+        const a = y0 * w + x0, b2 = y0 * w + x1, c2 = y1 * w + x0, d2 = y1 * w + x1;
+        const v = (Sb[a] * (1 - fx) + Sb[b2] * fx) * (1 - fy) + (Sb[c2] * (1 - fx) + Sb[d2] * fx) * fy;
+        const t = (T[a] * (1 - fx) + T[b2] * fx) * (1 - fy) + (T[c2] * (1 - fx) + T[d2] * fx) * fy;
+        ink[Y * W + X] = v < t ? 1 : 0;
+      }
+    }
   }
   // specks: a lone ink pixel (no ink neighbour) goes; a paper pixel mostly surrounded by ink (a notch in an edge) is filled
   const cl = new Uint8Array(ink);
-  for (let y = 0; y < h; y++) {
-    const up = y > 0 ? (y - 1) * w : -1, dn = y < h - 1 ? (y + 1) * w : -1, row = y * w;
-    for (let x = 0; x < w; x++) {
-      const l = x > 0, rr = x < w - 1;
+  for (let y = 0; y < H; y++) {
+    const up = y > 0 ? (y - 1) * W : -1, dn = y < H - 1 ? (y + 1) * W : -1, row = y * W;
+    for (let x = 0; x < W; x++) {
+      const l = x > 0, rr = x < W - 1;
       let n = (l ? ink[row + x - 1] : 0) + (rr ? ink[row + x + 1] : 0);
       if (up >= 0) n += ink[up + x] + (l ? ink[up + x - 1] : 0) + (rr ? ink[up + x + 1] : 0);
       if (dn >= 0) n += ink[dn + x] + (l ? ink[dn + x - 1] : 0) + (rr ? ink[dn + x + 1] : 0);
       const i = row + x; if (ink[i] && n <= 1) cl[i] = 0; else if (!ink[i] && n >= 7) cl[i] = 1;
     }
   }
-  for (let i = 0, o = 0; i < cl.length; i++, o += 4) d[o] = d[o + 1] = d[o + 2] = cl[i] ? 0 : 255;
-  return out;
+  const od = W === w ? d : new Uint8ClampedArray(W * H * 4), res = W === w ? out : new ImageData(od, W, H);
+  for (let i = 0, o = 0; i < cl.length; i++, o += 4) { od[o] = od[o + 1] = od[o + 2] = cl[i] ? 0 : 255; od[o + 3] = 255; }
+  return res;
 }
 // how sharp a page picture is: fine detail against coarser detail (blur removes the fine first). null = too little on
 // the page to judge (a nearly blank page)
@@ -389,7 +408,7 @@ function lookStage() {
 }
 // Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
-  const res = (arguments[4] && arguments[4].enhanced) || enhance(flatImg, mode, contrast, sharpen), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
+  const pre = arguments[4] && arguments[4].enhanced, res = (pre && (mode !== 'bw' || pre.width > flatImg.width) ? pre : null) || enhance(flatImg, mode, contrast, sharpen, { scale: 2 }), c = document.createElement('canvas'); c.width = res.width; c.height = res.height; c.getContext('2d').putImageData(res, 0, 0);
   const mime = mode === 'bw' ? 'image/png' : 'image/jpeg', blob = await new Promise(r => c.toBlob(r, mime, 0.85)); // black & white: loss-free, written as 1-bit when saved
   const cw = c.width, ch = c.height; freeCanvas(c);
   if (!blob) throw new Error('this device ran out of memory for the picture');
