@@ -2,11 +2,11 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.25.0';
-import { S, checkpoint, emit, onChange, setBalloonLook } from './state.js?v=2.25.0';
-import { redrawAll } from './viewer.js?v=2.25.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.25.0';
-import { icon } from './icons.js?v=2.25.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.26.0';
+import { S, checkpoint, emit, onChange, setBalloonLook } from './state.js?v=2.26.0';
+import { redrawAll } from './viewer.js?v=2.26.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.26.0';
+import { icon } from './icons.js?v=2.26.0';
 
 export const SAMPLES = 5;
 export const balloons = () => S.pages.flatMap((e, pi) => e.objs.filter(o => o.balloon).map(o => ({ o, pi }))).sort((a, b) => a.o.n - b.o.n);

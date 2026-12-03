@@ -1,11 +1,12 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.25.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.25.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.25.0';
-import * as SH from './shapes.js?v=2.25.0';
-import * as UserFonts from './userfonts.js?v=2.25.0';
-import * as Marks from './marks.js?v=2.25.0';
-import * as DocInfo from './docinfo.js?v=2.25.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.26.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.26.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.26.0';
+import * as SH from './shapes.js?v=2.26.0';
+import * as UserFonts from './userfonts.js?v=2.26.0';
+import * as DocFonts from './docfonts.js?v=2.26.0';
+import * as Marks from './marks.js?v=2.26.0';
+import * as DocInfo from './docinfo.js?v=2.26.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -109,17 +110,19 @@ async function markOps(o, res, doc, fonts) {
 const fileCache = new Map();
 async function fontFile(name, ext) {
   if (name.startsWith('user:')) return UserFonts.fileBytes(name.slice(5)); // a font you added (kept on this device)
+  if (name.startsWith('doc:')) return DocFonts.fileBytes(name.slice(4)); // the PDF's own font (this session)
   const k = name + ext;
   if (!fileCache.has(k)) fileCache.set(k, fetch(new URL(`../fonts/${name}${ext}`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name); return r.arrayBuffer(); }));
   return fileCache.get(k);
 }
 // your fonts: PostScript-outline (CFF) fonts and fonts whose licence forbids subsetting are embedded whole
-const subsetOk = (file) => !file.startsWith('user:') || UserFonts.canSubset(file.replace(/\.(woff|ttf)$/, '').slice(5));
+const subsetOk = (file) => file.startsWith('doc:') ? !DocFonts.isCff(file.replace(/\.(woff|ttf)$/, '').slice(4)) : !file.startsWith('user:') || UserFonts.canSubset(file.replace(/\.(woff|ttf)$/, '').slice(5));
 async function embedOne(doc, cache, file) {
   doc.registerFontkit(await fontkit());
   const name = file.replace(/\.(woff|ttf)$/, ''), sub = subsetOk(file);
   const font = await doc.embedFont(await fontFile(name, (file.match(/\.(woff|ttf)$/) || ['.woff'])[0]), { subset: sub });
   if (!sub && name.startsWith('user:') && UserFonts.isCff(name.slice(5))) (cache.cff ??= []).push(font);
+  if (!sub && name.startsWith('doc:') && DocFonts.isCff(name.slice(4))) (cache.cff ??= []).push(font);
   return font;
 }
 async function embedFile(doc, cache, file) {
@@ -147,7 +150,7 @@ async function fontRuns(doc, cache, o, text) {
   if (fam.woff) chain.push({ file: fam.woff[idx] + '.woff' });
   const base = fam.woff ? FAMILIES[fam.fallback] : fam;
   if (!fam.woff && isWinAnsi(text)) return [{ text, font: await doc.embedFont(fam.std[idx]) }];
-  chain.push({ file: base.ttf[idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
+  chain.push({ file: base.ttf[fam.fbIdx ?? idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
   const fonts = [];
   const pick = async (cp) => {
     for (let k = 0; k < chain.length; k++) {
