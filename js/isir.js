@@ -2,11 +2,11 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName } from './lib.js?v=2.24.0';
-import { S, checkpoint, emit, onChange } from './state.js?v=2.24.0';
-import { redrawAll } from './viewer.js?v=2.24.0';
-import { openSheet, closeSheet, toast, deliverFile } from './ui.js?v=2.24.0';
-import { icon } from './icons.js?v=2.24.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.25.0';
+import { S, checkpoint, emit, onChange, setBalloonLook } from './state.js?v=2.25.0';
+import { redrawAll } from './viewer.js?v=2.25.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.25.0';
+import { icon } from './icons.js?v=2.25.0';
 
 export const SAMPLES = 5;
 export const balloons = () => S.pages.flatMap((e, pi) => e.objs.filter(o => o.balloon).map(o => ({ o, pi }))).sort((a, b) => a.o.n - b.o.n);
@@ -106,7 +106,26 @@ export function openBalloon(o) {
       acts.querySelectorAll('[data-j]').forEach(j => { const r = judge(sp, o.actual[+j.dataset.j]); j.textContent = r ? RES[r] : ''; j.className = 'isir-j ' + (r || ''); });
       const r = result(o); verdict.textContent = `Balloon ${o.n}: ${RES[r] === '—' ? 'not measured yet' : RES[r]}`; verdict.className = 'isir-verdict ' + r;
     };
-    b.append(el('div', { class: 'lbl', text: 'Characteristic' }), desc, kinds, tolBox, mmBox, refBox, lim, acts, verdict,
+    // the balloon's look: filled disc or see-through ring, outline and number colours; kept for the next balloons
+    const PRESETS = [['Red disc', { color: '#d62828', edge: '#ffffff', ink: '#ffffff' }], ['Red ring', { color: null, edge: '#d62828', ink: '#d62828' }], ['Blue ring', { color: null, edge: '#1d4ed8', ink: '#1d4ed8' }], ['Black ring', { color: null, edge: '#111111', ink: '#111111' }]];
+    const COLS = ['#d62828', '#1d4ed8', '#15803d', '#111111', '#ffffff', '#f59e0b'];
+    const look = el('details', { class: 'isir-look' });
+    const preview = svgEl('svg', { viewBox: '0 0 30 30', width: 30, height: 30, 'aria-hidden': 'true' });
+    const pc = svgEl('circle', { cx: 15, cy: 15, r: 13, 'stroke-width': 2 }, preview), pt = svgEl('text', { x: 15, y: 20, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, 'font-family': 'Arimo' }, preview);
+    const all = el('label', { class: 'chk' }, el('input', { type: 'checkbox', 'data-look': 'all' }), el('span', { text: 'Use for all balloons' }));
+    const setLook = (patch) => {
+      touch(); Object.assign(o, patch); setBalloonLook(o);
+      if (all.firstChild.checked) for (const { o: x } of balloons()) Object.assign(x, { color: o.color, edge: o.edge, ink: o.ink });
+      paintLook(); emit('objs', S.pages.find(e => e.objs.includes(o))?.key);
+    };
+    const paintLook = () => { pc.setAttribute('fill', o.color || 'none'); pc.setAttribute('stroke', o.edge); pt.setAttribute('fill', o.ink); pt.textContent = String(o.n); };
+    const row = (label, key, none) => el('div', { class: 'isir-lrow' }, el('span', { text: label }), swatches(COLS, o[key] ?? null, (c) => setLook({ [key]: c }), none));
+    look.append(el('summary', {}, preview, el('span', { text: 'Balloon look' })),
+      el('div', { class: 'isir-presets' }, ...PRESETS.map(([l, v]) => el('button', { type: 'button', class: 'cam-chip isir-preset', 'data-preset': l, text: l, onclick: () => { setLook(v); look.querySelectorAll('.isir-lrow').forEach(r => r.remove()); look.append(row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), all); } }))),
+      row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), all);
+    all.firstChild.addEventListener('change', () => { if (all.firstChild.checked) setLook({}); });
+    paintLook();
+    b.append(el('div', { class: 'lbl', text: 'Characteristic' }), desc, kinds, tolBox, mmBox, refBox, lim, acts, verdict, look,
       el('div', { class: 'save-actions pm-acts' },
         el('button', { type: 'button', class: 'btn primary big', 'data-act': 'balloon-done', html: icon('check') + '<span>Done</span>', onclick: () => { closeSheet(); } }),
         el('button', { type: 'button', class: 'btn', 'data-act': 'isir-open', html: icon('list') + '<span>All balloons</span>', onclick: () => openIsir() })));

@@ -1,11 +1,11 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.24.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.24.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.24.0';
-import * as SH from './shapes.js?v=2.24.0';
-import * as UserFonts from './userfonts.js?v=2.24.0';
-import * as Marks from './marks.js?v=2.24.0';
-import * as DocInfo from './docinfo.js?v=2.24.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.25.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.25.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.25.0';
+import * as SH from './shapes.js?v=2.25.0';
+import * as UserFonts from './userfonts.js?v=2.25.0';
+import * as Marks from './marks.js?v=2.25.0';
+import * as DocInfo from './docinfo.js?v=2.25.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -262,8 +262,8 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const res = pageResources(page, doc.context), fk = res.font(font.ref);
     const fs = markerFont(o.n, d), label = String(o.n), tw = font.widthOfTextAtSize(label, fs);
     const cx = f.W / 2, cy = f.H / 2, rr = d / 2 - 0.75;
-    page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), fillRgb(o.color), strokeRgb(o.edge || '#ffffff'), PL.setLineWidth(1.5),
-      ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), PL.fillAndStroke(),
+    page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), ...(o.color ? [fillRgb(o.color)] : []), strokeRgb(o.edge || '#ffffff'), PL.setLineWidth(1.5),
+      ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), o.color ? PL.fillAndStroke() : PL.stroke(), // no fill: a ring (ISIR balloons over a drawing)
       fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label)), PL.endText(), PL.popGraphicsState());
     return;
   }

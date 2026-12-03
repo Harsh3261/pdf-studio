@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.24.0');
+@import url('fonts.css?v=2.25.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -601,3 +601,9 @@ body.sheet-open #scrub, body.sheet-open #scrubTip { display: none; }
 .cam-adjust .cam-review-acts { flex-wrap: wrap; }
 .cam-keep.off { opacity: .45; }
 body.inl-open #banner { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility 0s .15s; }
+.isir-look { margin: 10px 0 4px; border: 1px solid var(--line2); border-radius: 12px; padding: 6px 10px; }
+.isir-look summary { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; min-height: 36px; }
+.isir-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.isir-preset { color: var(--fg); background: var(--bg); border: 1px solid var(--line2); }
+.isir-lrow { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+.isir-lrow > span { width: 62px; color: var(--muted); font-size: 14px; }
