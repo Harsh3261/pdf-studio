@@ -3,14 +3,14 @@
 // their top or left, and checkboxes (drawn squares or ☐ characters) — and propose a field for each, named from its
 // label. Nothing is added by itself: the proposals are shown on the pages and listed, and only the ones you keep
 // become fields. Scans and photos have no drawn lines or text to read, so they are reported, not guessed at.
-import { el, uid, isPhotoPage } from './lib.js?v=2.37.0';
-import { S, checkpoint, emit, pageMeta, textLines, pageAnnots } from './state.js?v=2.37.0';
-import { V, redrawAll, scrollToPage } from './viewer.js?v=2.37.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.37.0';
+import { el, uid, isPhotoPage } from './lib.js?v=2.38.0';
+import { S, checkpoint, emit, pageMeta, textLines, pageAnnots } from './state.js?v=2.38.0';
+import { V, redrawAll, scrollToPage } from './viewer.js?v=2.38.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.38.0';
 
 // ---------- what the page draws: horizontal / vertical rules and rectangles (page space, y up) ----------
 export async function pageShapes(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.37.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.38.0');
   const ol = await page.getOperatorList();
   const PAINT = new Set([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const H = [], Vs = [], rects = [];
