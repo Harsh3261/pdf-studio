@@ -1,12 +1,12 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.32.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.32.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.32.0';
-import * as SH from './shapes.js?v=2.32.0';
-import * as UserFonts from './userfonts.js?v=2.32.0';
-import * as DocFonts from './docfonts.js?v=2.32.0';
-import * as Marks from './marks.js?v=2.32.0';
-import * as DocInfo from './docinfo.js?v=2.32.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.33.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.33.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.33.0';
+import * as SH from './shapes.js?v=2.33.0';
+import * as UserFonts from './userfonts.js?v=2.33.0';
+import * as DocFonts from './docfonts.js?v=2.33.0';
+import * as Marks from './marks.js?v=2.33.0';
+import * as DocInfo from './docinfo.js?v=2.33.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -515,7 +515,7 @@ export async function buildPdf(opts = {}) {
     // some apps ignore a CropBox alone. Content outside stays in the file, hidden (Redact removes content).
     if (e.crop) { const c = e.crop, a = [c[0], c[1], c[2] - c[0], c[3] - c[1]]; page.setMediaBox(...a); page.setCropBox(...a); page.setTrimBox(...a); page.setBleedBox(...a); page.setArtBox(...a); }
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)
-    const pm = S.marks?.hf || S.marks?.wm ? await pageMeta(e) : null;
+    const pm = S.marks?.hf || S.marks?.wm || S.marks?.ctrl ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
     if (wm?.behind) await drawWatermark(base, page, wm, fonts, true);
     if (e.ocr?.words?.length) {
