@@ -1,12 +1,12 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.27.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.27.0';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.27.0';
-import * as SH from './shapes.js?v=2.27.0';
-import * as UserFonts from './userfonts.js?v=2.27.0';
-import * as DocFonts from './docfonts.js?v=2.27.0';
-import * as Marks from './marks.js?v=2.27.0';
-import * as DocInfo from './docinfo.js?v=2.27.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.28.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.28.0';
+import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.28.0';
+import * as SH from './shapes.js?v=2.28.0';
+import * as UserFonts from './userfonts.js?v=2.28.0';
+import * as DocFonts from './docfonts.js?v=2.28.0';
+import * as Marks from './marks.js?v=2.28.0';
+import * as DocInfo from './docinfo.js?v=2.28.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -263,11 +263,11 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const f = frame(o.rect, o.rot || 0), d = Math.min(f.W, f.H);
     const font = await doc.embedFont(StandardFonts.HelveticaBold);
     const res = pageResources(page, doc.context), fk = res.font(font.ref);
-    const fs = markerFont(o.n, d), label = String(o.n), tw = font.widthOfTextAtSize(label, fs);
+    const label = o.balloon ? (o.label ? String(o.label) : String(o.n) + (o.sub || '')) : String(o.n), fs = markerFont(label, d), tw = font.widthOfTextAtSize(label.replace(/[^\x20-\x7e]/g, '?'), fs);
     const cx = f.W / 2, cy = f.H / 2, rr = d / 2 - 0.75;
     page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), ...(o.color ? [fillRgb(o.color)] : []), strokeRgb(o.edge || '#ffffff'), PL.setLineWidth(1.5),
       ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), o.color ? PL.fillAndStroke() : PL.stroke(), // no fill: a ring (ISIR balloons over a drawing)
-      fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label)), PL.endText(), PL.popGraphicsState());
+      fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label.replace(/[^\x20-\x7e]/g, '?'))), PL.endText(), PL.popGraphicsState());
     return;
   }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
