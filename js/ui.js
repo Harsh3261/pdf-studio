@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.39.3';
-import { icon } from './icons.js?v=2.39.3';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.39.4';
+import { icon } from './icons.js?v=2.39.4';
 
 let sheetClose = null;
 export function openSheet(title, build, opts = {}) {
@@ -27,10 +27,10 @@ export const sheetOpen = (kind) => !$('#sheet').hidden && (!kind || $('#sheet').
 let tt;
 export function toast(msg, err) {
   const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('on');
-  clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), err ? 5200 : 2600);
-}
+  clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); }, err ? 5200 : 2600);
+} // (once faded, its text goes too: an old message is not left on the page to be read later)
 // a message about the document just closed does not stay up over the next one
-export function clearToast() { clearTimeout(tt); $('#toast')?.classList.remove('on'); }
+export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) { t.classList.remove('on'); t.textContent = ''; } }
 export function busy(msg) { $('#busyMsg').textContent = msg || 'Working…'; $('#busy').hidden = !msg; }
 export function modal(title, body, actions) { // actions: [{label, value, primary, danger}]
   return new Promise((res) => {
@@ -118,13 +118,13 @@ export function range(label, min, max, step, value, oninput, fmt = (v) => v) {
 }
 
 // "Your file is ready" step: the tap on the button gives the share sheet the user gesture iOS requires.
-export async function deliverFile(bytes, name, mime = 'application/pdf', note = '') {
+export async function deliverFile(bytes, name, mime = 'application/pdf', note = '', { ask = false } = {}) { // ask: always offer it with its own button
   const size = bytes instanceof Blob ? bytes.size : bytes.length;
   // a computer: download straight away while the tap that asked for it still counts. After a long job (a PDF/A copy, a
   // comparison…) the browser may block or quietly drop a download nobody clicked for, so the file is offered with its
   // own Download button instead (2.39.3).
   const fresh = navigator.userActivation ? navigator.userActivation.isActive : false;
-  if (!(isIOS || (isTouch && canShareFiles())) && fresh) { download(bytes, name, mime); toast(`Downloaded ${name} (${fmtBytes(size)}).`); return 'download'; }
+  if (!ask && !(isIOS || (isTouch && canShareFiles())) && fresh) { download(bytes, name, mime); toast(`Downloaded ${name} (${fmtBytes(size)}).`); return 'download'; }
   const body = el('div', {}, el('div', { class: 'ready-name', text: name }), el('div', { class: 'ready-size', text: fmtBytes(size) + (note ? ' · ' + note : '') }),
     el('p', { class: 'ready-tip', text: isIOS ? 'Tap “Save to Files”, then choose “Save to Files” (or Mail, AirDrop…) in the share sheet.' : canShareFiles() && isTouch ? 'Choose where to save or send it.' : 'Click Download to save it.' }));
   const acts = [];
