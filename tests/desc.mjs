@@ -36,7 +36,7 @@ async function run(mobile, out) {
   const sp2 = await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).spans);
   const isB = (w) => sp2.some(x => x.b && x.t.includes(w)), isI = (w) => sp2.some(x => x.i && x.t.includes(w)), plain = (w) => sp2.some(x => !x.b && !x.i && x.t.includes(w));
   ok(pressed === 'true' && isB('Typed bold') && plain('then plain') && isI('typed italic') && plain('end.'), `${tag} B / I with no selection = typing toggle: ${JSON.stringify(sp2.slice(-5).map(x => (x.b ? 'B:' : '') + (x.i ? 'I:' : '') + x.t.trim()))}`);
-  // Satureday's case: the text is already there (all bold); Bold off + Italic on; then a TAP at the end of the text to place
+  // The reported case: the text is already there (all bold); Bold off + Italic on; then a TAP at the end of the text to place
   // the cursor (browsers drop a just-toggled style on a tap) and type → must come out italic, not bold
   const spansNow = () => p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.description).spans);
   const keepText = await spansNow();

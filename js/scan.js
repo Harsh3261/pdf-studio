@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.1';
-import { S, emit, checkpoint } from './state.js?v=2.39.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.1';
-import { icon } from './icons.js?v=2.39.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.1';
-import { scrollToPage } from './viewer.js?v=2.39.1';
-import * as Live from './livescan.js?v=2.39.1';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.39.2';
+import { S, emit, checkpoint } from './state.js?v=2.39.2';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.39.2';
+import { icon } from './icons.js?v=2.39.2';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.39.2';
+import { scrollToPage } from './viewer.js?v=2.39.2';
+import * as Live from './livescan.js?v=2.39.2';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -176,8 +176,10 @@ export function warp(img, q, W, H) { // bilinear, inverse mapping
 // All modes first divide out the paper's own brightness (lighting, shadows, curl), so the page is evenly white.
 // Grayscale (2.39): the paper grain is smoothed away without softening edges, and a curve keeps light marks (pencil,
 // faded print, light stamps) visible instead of washing them out with the paper.
-// Black & white (2.39): each pixel is judged against the paper around it (a local threshold, not one cut-off for the
-// whole page), so faint and thin marks stay and shadows do not turn black; specks left by paper texture are removed.
+// Black & white (2.39.2): decided on a lightly smoothed copy (no specks from camera noise, smooth stroke edges); a
+// stroke's edge is put halfway between its ink and the paper right next to it, so soft-focus letters keep their weight
+// and are not hollowed out; broad grey areas (a shaded header) stay paper; how big a difference must be is set by the
+// noise measured on the page itself.
 export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
   const w = img.width, h = img.height, d = new Uint8ClampedArray(img.data), out = new ImageData(d, w, h);
   if (mode === 'original') return out;
@@ -200,7 +202,8 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
   }
   // R: each pixel's brightness as a share of the paper's there (1 = paper)
   const R = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; R[i] = Math.min(1.15, L[i] / bg(x, y)); }
+  const B = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; B[i] = bg(x, y); R[i] = Math.min(1.15, L[i] / B[i]); }
   // edge-keeping smoothing: small ups and downs (paper grain, sensor noise) are flattened, real edges kept
   const bl1 = boxBlur(R, w, h, 1), S = new Float32Array(w * h);
   for (let i = 0; i < R.length; i++) { const dd = R[i] - bl1[i], t = Math.abs(dd) / 0.035; S[i] = bl1[i] + dd * (t * t / (1 + t * t)); }
@@ -212,19 +215,71 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5) {
     for (let i = 0, o = 0; i < V.length; i++, o += 4) { const v = Math.pow(clamp((V[i] - bp) / (wp - bp), 0, 1), gam); d[o] = d[o + 1] = d[o + 2] = 255 * v; }
     return out;
   }
-  // black & white: ink where a pixel is clearly darker than the paper around it, or dark outright
-  const rad = Math.max(8, Math.round(Math.min(w, h) / 24)), m = boxBlur(boxBlur(S, w, h, Math.round(rad / 2)), w, h, Math.round(rad / 2));
-  // dark marks by their own darkness; light marks (pencil, faint print) against the paper around them; mid-grey fills
-  // (a shaded table header) stay paper, so they come out clean instead of blotchy
-  const c = 0.11 - 0.06 * contrast, dark = 0.52 + 0.18 * contrast, LIGHT = 0.72; // more contrast: bolder (more counts as ink)
+  // black & white (2.39.2). The decision is made on a lightly smoothed copy, so camera noise does not turn into specks
+  // and stroke edges come out smooth instead of ragged.
+  const Sb = boxBlur(S, w, h, 1);
+  const rad = Math.max(8, Math.round(Math.min(w, h) / 24)), m = boxBlur(boxBlur(Sb, w, h, Math.round(rad / 2)), w, h, Math.round(rad / 2));
+  const c = 0.11 - 0.06 * contrast, dark = 0.52 + 0.18 * contrast, LIGHT = 0.72 + 0.06 * contrast;
+  // grey that is part of a stroke (a soft-focus letter's core, its edges) is ink; grey that fills a broad area (a
+  // shaded table header) is paper. Broad = it survives an opening (erode, then grow back) of radius r2: strokes
+  // thinner than about 2·r2 do not.
+  const r2 = Math.max(3, Math.min(24, Math.round(Math.min(w, h) / 110)));
+  const grey = new Uint8Array(w * h); for (let i = 0; i < Sb.length; i++) grey[i] = Sb[i] < LIGHT ? 1 : 0;
+  const boxCount = (src, r) => { // count of set pixels in the (2r+1)² square around each pixel
+    const tmp = new Int32Array(w * h), outc = new Int32Array(w * h);
+    for (let y = 0; y < h; y++) { let acc = 0; const row = y * w; for (let x = -r; x < w; x++) { const xa = x + r, xr = x - r - 1; if (xa < w) acc += src[row + xa]; if (xr >= 0) acc -= src[row + xr]; if (x >= 0) tmp[row + x] = acc; } }
+    for (let x = 0; x < w; x++) { let acc = 0; for (let y = -r; y < h; y++) { const ya = y + r, yr = y - r - 1; if (ya < h) acc += tmp[ya * w + x]; if (yr >= 0) acc -= tmp[yr * w + x]; if (y >= 0) outc[y * w + x] = acc; } }
+    return outc;
+  };
+  const full = (2 * r2 + 1) ** 2, cnt1 = boxCount(grey, r2), core = new Uint8Array(w * h);
+  for (let i = 0; i < core.length; i++) core[i] = cnt1[i] === full ? 1 : 0; // (the image border counts as not grey)
+  const cnt2 = boxCount(core, r2);
+  // a stroke's edge sits halfway between the ink and the paper right next to it (so soft-focus letters keep their
+  // true weight instead of growing a halo, and faint ones are not thinned)
+  const r3 = Math.max(3, Math.min(10, Math.round(Math.min(w, h) / 240)));
+  // running min / max over a (2r+1)² square, a few steps per pixel whatever r is (van Herk / Gil-Werman)
+  const slide = (src, r, isMax) => { // separable; one row (or column) at a time through a padded line
+    const k = 2 * r + 1, n = Math.max(w, h) + 2 * r, g = new Float32Array(n), q = new Float32Array(n), line = new Float32Array(n), pad = isMax ? -1e9 : 1e9;
+    const t = new Float32Array(w * h), o = new Float32Array(w * h);
+    for (let pass = 0; pass < 2; pass++) {
+      const len = pass ? h : w, count = pass ? w : h, from = pass ? t : src, to = pass ? o : t, L = len + 2 * r;
+      for (let c = 0; c < count; c++) {
+        const base = pass ? c : c * w, step = pass ? w : 1;
+        for (let i = 0; i < L; i++) { const j = i - r; line[i] = j >= 0 && j < len ? from[base + j * step] : pad; }
+        for (let s0 = 0; s0 < L; s0 += k) {
+          const e = Math.min(L, s0 + k);
+          let v = g[s0] = line[s0]; for (let i = s0 + 1; i < e; i++) { const x = line[i]; v = isMax ? (x > v ? x : v) : (x < v ? x : v); g[i] = v; }
+          v = q[e - 1] = line[e - 1]; for (let i = e - 2; i >= s0; i--) { const x = line[i]; v = isMax ? (x > v ? x : v) : (x < v ? x : v); q[i] = v; }
+        }
+        for (let j = 0; j < len; j++) { const a1 = q[j], b1 = g[j + 2 * r]; to[base + j * step] = isMax ? (a1 > b1 ? a1 : b1) : (a1 < b1 ? a1 : b1); }
+      }
+    }
+    return o;
+  };
+  // the camera's own noise, measured on this page (fine ups and downs of the smoothed copy), sets how big a
+  // difference has to be before it counts: a noisy photo needs more, a clean one keeps the faintest marks
+  // (in brightness units: the same noise counts for more where the paper is in shadow)
+  const sigA = (() => { const v = []; for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - m[i]) * B[i]); v.sort((a, b) => a - b); return 1.4826 * v[v.length >> 1]; })();
+  const mn = slide(Sb, r3, false), mx = slide(Sb, r3, true), MINC0 = 0.07 + 0.05 * (1 - contrast);
   const ink = new Uint8Array(w * h);
-  for (let i = 0; i < S.length; i++) ink[i] = S[i] < dark || (S[i] >= LIGHT && S[i] < m[i] * (1 - c)) ? 1 : 0;
-  // specks: a lone ink pixel (no ink neighbour) goes; a lone paper pixel inside ink is filled
-  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : ink[y * w + x];
+  for (let i = 0; i < Sb.length; i++) {
+    const v = Sb[i];
+    const sg = sigA / B[i], lc = mx[i] - mn[i] > Math.max(MINC0, 9 * sg), half = v < mn[i] + 0.55 * (mx[i] - mn[i]);
+    if (v < dark && (!lc || half)) { ink[i] = 1; continue; } // dark: ink, unless it is the lighter inside of a letter (an e's eye)
+    if (grey[i] && cnt2[i]) continue; // inside a broad grey area: paper
+    ink[i] = lc && half && v < Math.min(m[i] * (1 - c * 0.5), m[i] - 4 * sg) ? 1 : 0;
+  }
+  // specks: a lone ink pixel (no ink neighbour) goes; a paper pixel mostly surrounded by ink (a notch in an edge) is filled
   const cl = new Uint8Array(ink);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) n += at(x + dx, y + dy);
-    const i = y * w + x; if (ink[i] && n <= 1) cl[i] = 0; else if (!ink[i] && n >= 7) cl[i] = 1;
+  for (let y = 0; y < h; y++) {
+    const up = y > 0 ? (y - 1) * w : -1, dn = y < h - 1 ? (y + 1) * w : -1, row = y * w;
+    for (let x = 0; x < w; x++) {
+      const l = x > 0, rr = x < w - 1;
+      let n = (l ? ink[row + x - 1] : 0) + (rr ? ink[row + x + 1] : 0);
+      if (up >= 0) n += ink[up + x] + (l ? ink[up + x - 1] : 0) + (rr ? ink[up + x + 1] : 0);
+      if (dn >= 0) n += ink[dn + x] + (l ? ink[dn + x - 1] : 0) + (rr ? ink[dn + x + 1] : 0);
+      const i = row + x; if (ink[i] && n <= 1) cl[i] = 0; else if (!ink[i] && n >= 7) cl[i] = 1;
+    }
   }
   for (let i = 0, o = 0; i < cl.length; i++, o += 4) d[o] = d[o + 1] = d[o + 2] = cl[i] ? 0 : 255;
   return out;
