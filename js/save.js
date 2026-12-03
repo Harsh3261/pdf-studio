@@ -1,14 +1,14 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.39.8';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, layoutLines, layoutRich } from './state.js?v=2.39.8';
-import { objBBox, stampTextWidth, markerFont, printObjs } from './objects.js?v=2.39.8';
-import * as SH from './shapes.js?v=2.39.8';
-import * as UserFonts from './userfonts.js?v=2.39.8';
-import * as DocFonts from './docfonts.js?v=2.39.8';
-import * as Marks from './marks.js?v=2.39.8';
-import * as DocInfo from './docinfo.js?v=2.39.8';
-import * as IsirData from './isirdata.js?v=2.39.8';
-import * as Measure from './measure.js?v=2.39.8';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.40.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.40.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.40.0';
+import * as SH from './shapes.js?v=2.40.0';
+import * as UserFonts from './userfonts.js?v=2.40.0';
+import * as DocFonts from './docfonts.js?v=2.40.0';
+import * as Marks from './marks.js?v=2.40.0';
+import * as DocInfo from './docinfo.js?v=2.40.0';
+import * as IsirData from './isirdata.js?v=2.40.0';
+import * as Measure from './measure.js?v=2.40.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -273,7 +273,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     return;
   }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
-  if (o.type === 'textedit') { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
+  if (o.type === 'textedit' && !o.coverDone) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
   if (o.type === 'text' || o.type === 'textedit') {
     if (!o.text) return;
     const f = frame(o.rect, o.rot || 0);
@@ -281,7 +281,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     if (o.spans) { // rich text: each bold/italic segment drawn with that real face, positions from the shared layout
       const L = layoutRich(o);
       for (let i = 0; i < L.length; i++) {
-        const v = ASC * o.size + i * o.size * LINE, bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
+        const v = ASC * o.size + i * lineH(o), bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
         const segRuns = [];
         for (const sg of L[i].segs) segRuns.push(...await fontRuns(doc, fonts, { ...o, bold: sg.b, italic: sg.i }, sg.t));
         const total = segRuns.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0);
@@ -290,13 +290,24 @@ async function drawContent(doc, page, o, fonts, imgCache) {
       }
       return;
     }
-    const lines = layoutLines(o);
+    const lines = layoutLines(o), ends = o.align === 'justify' ? paraEnds(o) : null;
     for (let i = 0; i < lines.length; i++) {
       const ln = lines[i]; if (!ln) continue;
-      const v = ASC * o.size + i * o.size * LINE;
+      const v = ASC * o.size + i * lineH(o);
       const bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
+      // justified (not a paragraph's last line): each word placed on its own, the gaps widened to fill the width
+      if (ends && !ends[i] && /\S\s+\S/.test(ln) && !o.outline) {
+        const words = ln.trim().split(/\s+/), wr = [];
+        for (const w of words) wr.push(await fontRuns(doc, fonts, o, w));
+        const wid = (rs) => rs.reduce((s2, r) => s2 + r.font.widthOfTextAtSize(r.text, o.size), 0);
+        const ind = !i && o.indent ? o.indent : 0;
+        const used = wr.reduce((s2, rs) => s2 + wid(rs), 0), gap = Math.max(0, (f.W - 1 - ind - used) / (words.length - 1));
+        let adv = ind;
+        for (const rs of wr) { for (const run of rs) { page.drawText(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op }); adv += run.font.widthOfTextAtSize(run.text, o.size); } adv += gap; }
+        continue;
+      }
       const runs = await fontRuns(doc, fonts, o, ln);
-      let adv = o.align === 'center' ? Math.max(0, (f.W - runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0)) / 2) : 0;
+      let adv = o.align === 'center' ? Math.max(0, (f.W - runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0)) / 2) : (!i && o.indent ? o.indent : 0);
       // outlined text (photo labels): one pass, fill + dark outline, so the words exist once in the file
       if (o.outline) page.pushOperators(PL.pushGraphicsState(), PL.setTextRenderingMode(PL.TextRenderingMode.FillAndOutline), strokeRgb(o.outline), PL.setLineWidth(o.size * 0.06), PL.setLineJoin(1));
       for (const run of runs) {
@@ -550,13 +561,17 @@ export async function buildPdf(opts = {}) {
 
   progress('Writing edits…');
   const fonts = new Map(), imgCache = new Map(); fonts.warn = warn;
-  const redactions = [], balloonPages = [];
+  const redactions = [], balloonPages = []; let strippedLines = 0;
   for (let i = 0; i < final.length; i++) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
     // crop: the page's boxes all become the crop (MediaBox too), so every viewer and printer shows exactly the crop —
     // some apps ignore a CropBox alone. Content outside stays in the file, hidden (Redact removes content).
     if (e.crop) { const c = e.crop, a = [c[0], c[1], c[2] - c[0], c[3] - c[1]]; page.setMediaBox(...a); page.setCropBox(...a); page.setTrimBox(...a); page.setBleedBox(...a); page.setArtBox(...a); }
+    // true edit (2.40): the old letters of the lines retyped here are taken out of the page, not only covered – before
+    // anything else is added to the page (a watermark or footer is never touched)
+    const te = e.src ? printObjs(e).filter(o => o.type === 'textedit' && o.cover && !/^O/.test(o.lineId || '')) : [];
+    if (te.length) { try { strippedLines += (await import('./textstrip.js?v=2.40.0')).stripPage(base, page, te.map(o => o.cover)).removed; } catch (err) { console.warn('The old text could not be taken out (it stays covered):', err); } }
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)
     const pm = S.marks?.hf || S.marks?.wm || S.marks?.ctrl ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
@@ -578,6 +593,9 @@ export async function buildPdf(opts = {}) {
     if (!objs.length) continue;
     const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);
+    // the covers of edited lines first, under every text: a line moved down onto the place of the next one (Flow) is not
+    // hidden by that one's cover
+    for (const o of objs) if (o.type === 'textedit' && o.cover) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
     for (const o of objs) {
       if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }
       if (o.type === 'field') { try { createField(base, page, o, warn); } catch (err) { warn(`Field "${o.name}" could not be created: ${err.message}`); } continue; }
@@ -586,7 +604,7 @@ export async function buildPdf(opts = {}) {
         if (flattenAnnots) await flattenMark(base, page, o, fonts); else await addAnnotation(base, page, o, fonts, author);
         continue;
       }
-      await drawContent(base, page, o, fonts, imgCache);
+      await drawContent(base, page, o.type === 'textedit' ? { ...o, coverDone: true } : o, fonts, imgCache);
     }
   }
   // the balloons: drawn on top of everything else on their page, in one group per file

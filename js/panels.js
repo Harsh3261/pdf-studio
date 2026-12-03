@@ -1,25 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.39.8';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.39.8';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.39.8';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.39.8';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.39.8';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.39.8';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.39.8';
-import * as Basics from './basics.js?v=2.39.8';
-import * as Recent from './recent.js?v=2.39.8';
-import * as Ocr from './ocr.js?v=2.39.8';
-import * as Isir from './isir.js?v=2.39.8';
-import * as DocFonts from './docfonts.js?v=2.39.8';
-import * as UserFonts from './userfonts.js?v=2.39.8';
-import * as Compare from './compare.js?v=2.39.8';
-import * as Marks from './marks.js?v=2.39.8';
-import * as DocInfo from './docinfo.js?v=2.39.8';
-import { icon } from './icons.js?v=2.39.8';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.39.8';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.39.8';
-import { startScan } from './scan.js?v=2.39.8';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.39.8';
+import * as Flow from './flow.js?v=2.40.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.40.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont } from './state.js?v=2.40.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.40.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.40.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.40.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.40.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.40.0';
+import * as Basics from './basics.js?v=2.40.0';
+import * as Recent from './recent.js?v=2.40.0';
+import * as Ocr from './ocr.js?v=2.40.0';
+import * as Isir from './isir.js?v=2.40.0';
+import * as DocFonts from './docfonts.js?v=2.40.0';
+import * as UserFonts from './userfonts.js?v=2.40.0';
+import * as Compare from './compare.js?v=2.40.0';
+import * as Marks from './marks.js?v=2.40.0';
+import * as DocInfo from './docinfo.js?v=2.40.0';
+import { icon } from './icons.js?v=2.40.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.40.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.40.0';
+import { startScan } from './scan.js?v=2.40.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.40.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -52,8 +53,8 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=2.39.8').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=2.39.8').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=2.40.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=2.40.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
@@ -64,8 +65,8 @@ export function action(a) {
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
     case 'isir': return Isir.openIsir(build);
-    case 'pdfa': return import('./pdfa.js?v=2.39.8').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=2.39.8').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=2.40.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=2.40.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -100,11 +101,11 @@ export function keepEditedVisible() {
 // ---------- on-page text editing ----------
 let inl = null; // {ta, o, key, place}
 const bm = document.createElement('canvas').getContext('2d');
-function baselineShift(cf) { // CSS first-baseline position minus ours, in em
+function baselineShift(cf, lf = LINE) { // CSS first-baseline position minus ours, in em (lf: line height in em)
   bm.font = `${cf.style} ${cf.weight} 100px "${cf.family}"`;
   const m = bm.measureText('Hg');
   const asc = (m.fontBoundingBoxAscent || 90) / 100, desc = (m.fontBoundingBoxDescent || 22) / 100;
-  return (LINE - (asc + desc)) / 2 + asc - ASC;
+  return (lf - (asc + desc)) / 2 + asc - ASC;
 }
 export function commitInline() {
   if (!inl) return;
@@ -254,6 +255,12 @@ export function openDescEditor(o, pv) {
 }
 export function openText(o, pv, isNew) {
   commitInline(); closeSheet(true);
+  // a line moved down by an edit above it: tapping it edits its whole paragraph (if it is one), where it now is
+  if (o.type === 'textedit' && o.moved) {
+    const L = pv.lines?.find(l => l.id === o.lineId), P = L && Flow.paragraphFor(pv, L);
+    if (P) { const d = o.flowDy || 0, ids = new Set(P.lines.map(l => l.id)); checkpoint(); pv.entry.objs = pv.entry.objs.filter(z => !(z.moved && ids.has(z.lineId))); return editParagraph(pv, P, d); }
+    o.moved = false; // now an edit of its own, where it was moved to
+  }
   if (o.description) return openDescEditor(o, pv);
   const key = pv.key; let changed = false;
   const ta = el('textarea', { class: 'inl-ed', rows: 1, spellcheck: 'true', autocapitalize: 'sentences', 'aria-label': o.placeholder || 'Text', placeholder: o.placeholder || 'Type here' });
@@ -264,11 +271,11 @@ export function openText(o, pv, isNew) {
     const f = frame(t.rect, t.rot || 0), z = V.zoom, cf = cssFont(t);
     const [ax, ay] = view.vp.convertToViewportPoint(f.ax, f.ay);
     const ang = (((t.rot || 0) - effRot(view.entry, view.meta)) % 360 + 360) % 360;
-    const sh = baselineShift(cf) * t.size * z;
+    const lh = lineH(t), sh = baselineShift(cf, lh / t.size) * t.size * z;
     Object.assign(ta.style, {
-      left: ax + 'px', top: ay + 'px', width: (t.wrapW ? t.wrapW * z + 2 : Math.max(f.W * z + t.size * z * 1.5, 60)) + 'px', height: Math.max(f.H * z, t.size * z * LINE) + 4 + 'px',
-      whiteSpace: t.wrapW ? 'pre-wrap' : 'pre', overflowWrap: t.wrapW ? 'break-word' : 'normal', textAlign: t.align === 'center' ? 'center' : 'left',
-      fontFamily: `"${cf.family}"`, fontWeight: cf.weight, fontStyle: cf.style, fontSize: t.size * z + 'px', lineHeight: LINE * t.size * z + 'px', color: t.color,
+      left: ax + 'px', top: ay + 'px', width: (t.wrapW ? t.wrapW * z + 2 : Math.max(f.W * z + t.size * z * 1.5, 60)) + 'px', height: Math.max(f.H * z, lh * z) + 4 + 'px',
+      whiteSpace: t.wrapW ? 'pre-wrap' : 'pre', overflowWrap: t.wrapW ? 'break-word' : 'normal', textAlign: t.align === 'center' ? 'center' : t.align === 'justify' ? 'justify' : 'left', textIndent: (t.indent && t.align !== 'center' ? t.indent * z : 0) + 'px',
+      fontFamily: `"${cf.family}"`, fontWeight: cf.weight, fontStyle: cf.style, fontSize: t.size * z + 'px', lineHeight: lh * z + 'px', color: t.color,
       transform: `rotate(${-ang}deg) translateY(${-sh}px)`,
     });
   };
@@ -299,7 +306,9 @@ export function warmFonts(pv, lines) {
   }
 }
 // Edit an existing line: cover it and retype with a matched standard font.
-export function editLine(pv, L) {
+// The object that retypes an existing line (cover + matched font), not yet added. Used to edit a line, and by Flow to
+// move a line that is pushed down by an edit above it.
+export function lineObject(pv, L) {
   const e = pv.entry;
   let fi = null; try { const co = pv.meta?.page?.commonObjs; if (co?.has(L.fontName)) fi = co.get(L.fontName); } catch { }
   // what font is this? (bundled → exact; Office font → its same-width twin; else nearest; unnamed → the user picks)
@@ -325,6 +334,40 @@ export function editLine(pv, L) {
   }
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
   if (o.place) fitText(o);
+  return { o, later, fi, family, id };
+}
+// A paragraph of the PDF as one wrapping text: its lines' words, its line spacing, alignment and first-line indent; the
+// cover hides all its lines. Left unchanged it draws nothing (isInert). d: already moved down by an edit above.
+function editParagraph(pv, P, d = 0) {
+  const e = pv.entry, L0 = P.lines[0];
+  const made = lineObject(pv, { ...L0, str: P.text }); const o = made.o;
+  Object.assign(o, { text: P.text, orig: P.text, lineIds: P.lines.map(l => l.id), para: { n: P.lines.length }, lead: +P.lead.toFixed(3), align: P.align, wrapW: +P.width.toFixed(2), place: null });
+  if (P.indent) o.indent = +P.indent.toFixed(2); else delete o.indent;
+  // justified, or left-aligned lines that happen to end close together? Justified lines are wider than their words
+  // set with plain spaces (the gaps were stretched)
+  // (measured in the font once it is loaded: before that the browser measures in a stand-in font)
+  const checkJustify = () => { if (o.align !== 'justify') return; const body = P.lines.slice(0, -1), wide = body.filter(l => l.w - measure(l.str.trim(), o) > o.size * 0.4).length; if (wide < Math.ceil(body.length / 2)) o.align = 'left'; };
+  const cssF = cssFont(o), fspec = `${cssF.style} ${cssF.weight} ${Math.round(o.size)}px "${cssF.family}"`;
+  const loaded = [...document.fonts].some(f => f.family.replace(/"/g, '') === cssF.family && f.status === 'loaded' && String(f.weight) === String(cssF.weight) && f.style === cssF.style);
+  if (loaded) checkJustify();
+  else document.fonts.load(fspec).then(() => { const same = o.look0 === lookOf(o); checkJustify(); fitText(o); if (same) o.look0 = lookOf(o); inl?.place?.(); emit('objs', e.key); renderProps(); }).catch(() => { });
+  delete o.line;
+  o.cover = Flow.coverOf(P.lines);
+  const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(P.left, L0.y + ASC * o.size, W, H, 0);
+  o.look0 = lookOf(o);
+  if (d) { o.rect = [o.rect[0], o.rect[1] + d, o.rect[2], o.rect[3] + d]; o.flowDy = d; }
+  o.srcFont = { ...o.srcFont, note: `Paragraph of ${P.lines.length} lines (${o.srcFont.short}) – type freely: it rewraps, and the text below moves with it.` };
+  addObj(e, o);
+  openText(o, pv, true);
+  made.later?.then((k) => { if (!k || o.family !== made.family || !DocFonts.covers(k, o.text)) return; const was = o.look0 === lookOf(o); o.family = k; o.bold = o.italic = false; if (was) o.look0 = lookOf(o); fitText(o); inl?.place?.(); emit('objs', e.key); renderProps(); });
+  toast(o.srcFont.note);
+}
+export function editLine(pv, L) {
+  const e = pv.entry;
+  // a paragraph of the PDF (2.40): edited as one wrapping box, so the text rewraps and what is below moves with it
+  const para = Flow.paragraphFor(pv, L);
+  if (para) return editParagraph(pv, para);
+  const { o, later, fi, family, id } = lineObject(pv, L);
   addObj(e, o);
   openText(o, pv, true);
   // the PDF's font was still being prepared when the line was tapped: switch to it as soon as it is ready
@@ -339,7 +382,7 @@ export function editLine(pv, L) {
   // one-time tip, shown once the font message has been read (and never on top of a newer font message)
   clearTimeout(editTipTimer);
   if (!localStorage.getItem('pdfstudio.tip.edittext')) editTipTimer = setTimeout(() => {
-    toast('The old line is covered and your text drawn on top. Use Redact to truly remove text.');
+    toast('When you save, the old words are taken out of the page and your text put in their place.');
     try { localStorage.setItem('pdfstudio.tip.edittext', '1'); } catch { }
   }, id.kind === 'unknown' ? 5400 : 3000);
 }
@@ -847,7 +890,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.39.8');
+    const W = await import('./word.js?v=2.40.0');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
@@ -860,7 +903,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   busy('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=2.39.8');
+    const X = await import('./toexcel.js?v=2.40.0');
     const d = await X.pdfToXlsx(r.bytes, { onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -967,7 +1010,7 @@ export function openSave(opts = {}) {
       let lockNote = '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=2.39.8');
+        const P = await import('./pdfa.js?v=2.40.0');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
