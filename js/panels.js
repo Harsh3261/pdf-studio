@@ -1,25 +1,25 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.39.5';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.39.5';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.39.5';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.39.5';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.39.5';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.39.5';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.39.5';
-import * as Basics from './basics.js?v=2.39.5';
-import * as Recent from './recent.js?v=2.39.5';
-import * as Ocr from './ocr.js?v=2.39.5';
-import * as Isir from './isir.js?v=2.39.5';
-import * as DocFonts from './docfonts.js?v=2.39.5';
-import * as UserFonts from './userfonts.js?v=2.39.5';
-import * as Compare from './compare.js?v=2.39.5';
-import * as Marks from './marks.js?v=2.39.5';
-import * as DocInfo from './docinfo.js?v=2.39.5';
-import { icon } from './icons.js?v=2.39.5';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.39.5';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.39.5';
-import { startScan } from './scan.js?v=2.39.5';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.39.5';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.39.6';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.39.6';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.39.6';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.39.6';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.39.6';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.39.6';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.39.6';
+import * as Basics from './basics.js?v=2.39.6';
+import * as Recent from './recent.js?v=2.39.6';
+import * as Ocr from './ocr.js?v=2.39.6';
+import * as Isir from './isir.js?v=2.39.6';
+import * as DocFonts from './docfonts.js?v=2.39.6';
+import * as UserFonts from './userfonts.js?v=2.39.6';
+import * as Compare from './compare.js?v=2.39.6';
+import * as Marks from './marks.js?v=2.39.6';
+import * as DocInfo from './docinfo.js?v=2.39.6';
+import { icon } from './icons.js?v=2.39.6';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.39.6';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.39.6';
+import { startScan } from './scan.js?v=2.39.6';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.39.6';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -52,8 +52,8 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=2.39.5').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=2.39.5').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=2.39.6').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=2.39.6').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
@@ -64,8 +64,8 @@ export function action(a) {
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
     case 'isir': return Isir.openIsir(build);
-    case 'pdfa': return import('./pdfa.js?v=2.39.5').then(m => m.openPdfA(build, (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name + ' (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=2.39.5').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=2.39.6').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=2.39.6').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -847,7 +847,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.39.5');
+    const W = await import('./word.js?v=2.39.6');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
@@ -860,7 +860,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   busy('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=2.39.5');
+    const X = await import('./toexcel.js?v=2.39.6');
     const d = await X.pdfToXlsx(r.bytes, { onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -926,19 +926,24 @@ export async function unlockSource(src) {
   } finally { busy(null); }
 }
 // Save screen: the PDF is prepared first, then one tap hands it over (share sheet / download) — iPhone needs that tap.
+const pdfaFont = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name + ' (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); });
+// opts.pdfa (2.39.6): the same sheet makes the PDF/A copy, and its own Save / Download buttons deliver it – the one
+// path that reached the disk in every browser tested (a download started from a later box was dropped in one)
 export function openSave(opts = {}) {
+  const A = !!opts.pdfa;
   let prepared = null, building = 0;
   // password protection for this save (never stored)
   const prot = { open: '', owner: '', noPrint: false, noCopy: false, noEdit: false };
   const protOn = () => !!(prot.open || prot.noPrint || prot.noCopy || prot.noEdit);
-  const nameIn = el('input', { class: 'field big-in', value: baseName(S.fileName || 'document'), 'aria-label': 'File name', autocapitalize: 'off', spellcheck: 'false' });
+  const nameIn = el('input', { class: 'field big-in', value: baseName(S.fileName || 'document') + (A ? ' - PDF-A' : ''), 'aria-label': 'File name', autocapitalize: 'off', spellcheck: 'false' });
   const status = el('div', { class: 'save-status', text: 'Preparing…' });
-  const shareBtn = el('button', { type: 'button', class: 'btn primary big wide', disabled: true, html: icon(isIOS ? 'save' : 'share') + `<span>${isIOS ? 'Save to Files…' : 'Save / Share…'}</span>` });
-  const dlBtn = el('button', { type: 'button', class: 'btn big wide' + (canShareFiles() ? '' : ' primary'), disabled: true, html: icon('save') + '<span>Download</span>' });
-  const handleBtn = S.fileHandle?.createWritable ? el('button', { type: 'button', class: 'btn big wide', disabled: true, text: 'Save over ' + S.fileHandle.name }) : null;
+  const shareBtn = el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'save-share', disabled: true, html: icon(isIOS ? 'save' : 'share') + `<span>${isIOS ? 'Save to Files…' : 'Save / Share…'}</span>` });
+  const dlBtn = el('button', { type: 'button', class: 'btn big wide' + (canShareFiles() ? '' : ' primary'), 'data-act': 'save-download', disabled: true, html: icon('save') + '<span>Download</span>' });
+  const handleBtn = !A && S.fileHandle?.createWritable ? el('button', { type: 'button', class: 'btn big wide', disabled: true, text: 'Save over ' + S.fileHandle.name }) : null;
   const fileName = () => { const n = (nameIn.value.trim() || 'document').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.pdf$/i, ''); return n + '.pdf'; };
-  nameIn.addEventListener('change', () => { S.fileName = fileName(); updateChrome(); });
-  const done = (how) => { S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); if (prepared) Recent.remember(prepared.bytes, fileName(), S.pages.length); };
+  if (!A) nameIn.addEventListener('change', () => { S.fileName = fileName(); updateChrome(); });
+  // (a PDF/A copy is a copy: the document keeps its own name and its unsaved state)
+  const done = (how) => { if (A) { toast(how + (prepared?.note ? ' · ' + prepared.note : '')); return; } S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); if (prepared) Recent.remember(prepared.bytes, fileName(), S.pages.length); };
   shareBtn.onclick = () => { if (!prepared) return; S.fileName = fileName(); shareFile(prepared.bytes, fileName()).then(() => { done('Saved.'); closeSheet(); }).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); }); };
   dlBtn.onclick = () => { if (!prepared) return; download(prepared.bytes, fileName()); done(`Downloaded ${fileName()}`); };
   if (handleBtn) handleBtn.onclick = async () => { if (!prepared) return; try { if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' }); const w = await S.fileHandle.createWritable(); await w.write(prepared.bytes); await w.close(); done('Saved to ' + S.fileHandle.name); closeSheet(); } catch (e) { if (e.name !== 'AbortError') toast('Could not write to the original file – use Download.', true); } };
@@ -947,9 +952,24 @@ export function openSave(opts = {}) {
     for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = true;
     status.textContent = 'Preparing…'; status.className = 'save-status';
     try {
-      const r = await buildPdf({ ...saveOpts, compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
+      const r = await buildPdf({ ...saveOpts, ...(A ? { flattenAnnots: true, flattenForms: true } : {}), compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
       if (my !== building) return;
       let lockNote = '';
+      if (A) { // the archive copy, made here; its buttons then deliver it
+        status.textContent = 'Making the PDF/A copy…';
+        const P = await import('./pdfa.js?v=2.39.6');
+        const first = S.pages.find(p => p.src), src = first && srcById(first.src);
+        let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
+        const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
+        let res;
+        try { res = await P.toPdfA(r.bytes, { info: { ...di, title: di.title || baseName(S.fileName || 'document') }, fontBytes: pdfaFont, onProgress: (m) => { if (my === building) status.textContent = m; } }); }
+        catch (pe) { if (my !== building) return; if (pe instanceof P.PdfAError) { P.showRefusal(pe); return; } throw pe; }
+        if (my !== building) return;
+        r.bytes = res.bytes;
+        const extra = [res.fonts.length ? `Fonts given their twins: ${res.fonts.join(', ')}.` : '', res.removed.length ? `Taken out: ${[...new Set(res.removed)].join(', ')}.` : ''].filter(Boolean).join(' ');
+        r.note = `${P.PDFA_NOTE} (${res.checks.list.length} checks passed). For a formal check, run it through veraPDF.${extra ? ' ' + extra : ''}`;
+        lockNote = ' · PDF/A-2b';
+      }
       if (protOn()) {
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
@@ -965,6 +985,7 @@ export function openSave(opts = {}) {
       status.textContent = `Ready · ${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${fmtBytes(r.bytes.length)}${lockNote}`; status.className = 'save-status ok';
       for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = false;
       if (r.warnings.length) status.append(el('div', { class: 'note', text: r.warnings.join(' ') }));
+      if (r.note) status.append(el('div', { class: 'note', 'data-pdfa': 'note', text: r.note }));
     } catch (e) {
       if (my !== building) return;
       console.warn(e);
@@ -972,9 +993,10 @@ export function openSave(opts = {}) {
       if (e.unlock) { const src = srcById(e.unlock); status.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn small primary', 'data-act': 'unlock', html: icon('unlock') + '<span>Unlock it</span>', onclick: async () => { if (await offerUnlock(src, true)) prepare(); } }))); }
     }
   };
-  openSheet('Save PDF', (b) => {
+  openSheet(A ? 'Save as PDF/A (archive)' : 'Save PDF', (b) => {
     b.append(el('div', { class: 'col' }, el('label', { text: 'File name' }), el('div', { class: 'name-row' }, nameIn, el('span', { class: 'ext', text: '.pdf' }))));
     b.append(status);
+    if (A) { b.append(el('div', { class: 'save-actions' }, canShareFiles() ? shareBtn : null, dlBtn)); return; }
     if (redactCount()) b.append(el('div', { class: 'note', text: `${redactCount()} redaction mark(s) will be applied: those pages become images and the marked content is permanently removed.` }));
     b.append(el('div', { class: 'save-actions' }, canShareFiles() ? shareBtn : null, handleBtn, dlBtn));
     if (isIOS) b.append(el('p', { class: 'hint', text: 'On iPhone, “Save to Files…” opens the share sheet – choose “Save to Files”, Mail, AirDrop or another app. The app stays open.' }));
@@ -1003,7 +1025,7 @@ export function openSave(opts = {}) {
       ownRow, hide);
     b.append(more, pd);
     if (opts.protect) setTimeout(() => { pd.scrollIntoView({ block: 'nearest' }); pw.focus({ preventScroll: true }); }, 50);
-  }, { kind: 'save' });
+  }, { kind: A ? 'pdfa-save' : 'save' });
   prepare();
 }
 async function deliver(bytes, name, primary) {

@@ -5,9 +5,9 @@
 // forbidden actions and comments with no look of their own taken out (and listed). A file that cannot honestly be
 // converted here – CMYK colour, a symbol font that is not embedded, a PostScript drawing – is refused with the reason.
 // The result is checked against the main rules on the written file; it is not a formal validation (veraPDF is that).
-import { PL, fontkit, el, baseName } from './lib.js?v=2.39.5';
-import { S, srcById } from './state.js?v=2.39.5';
-import { openSheet, closeSheet, toast, busy, deliverFile } from './ui.js?v=2.39.5';
+import { PL, fontkit, el, baseName } from './lib.js?v=2.39.6';
+import { S, srcById } from './state.js?v=2.39.6';
+import { openSheet, closeSheet, toast, busy, deliverFile } from './ui.js?v=2.39.6';
 // (generated) sRGB IEC61966-2.1 ICC v2.1 display profile, written by PDF Studio from the published sRGB numbers
 const ICC_B64 = 'AAAJ3AAAAAACEAAAbW50clJHQiBYWVogB+oADAADAAAAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJZGVzYwAAAPAAAABsY3BydAAAAVwAAAAhd3RwdAAAAYAAAAAUclhZWgAAAZQAAAAUZ1hZWgAAAagAAAAUYlhZWgAAAbwAAAAUclRSQwAAAdAAAAgMZ1RSQwAAAdAAAAgMYlRSQwAAAdAAAAgMZGVzYwAAAAAAAAASc1JHQiBJRUM2MTk2Ni0yLjEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAdGV4dAAAAABObyBjb3B5cmlnaHQsIHVzZSBmcmVlbHkAAAAAWFlaIAAAAAAAAPbWAAEAAAAA0y1YWVogAAAAAAAAb6QAADj2AAADj1hZWiAAAAAAAABilgAAt4cAABjcWFlaIAAAAAAAACSiAAAPgwAAts9jdXJ2AAAAAAAABAAAAAAFAAoADwAUABkAHgAjACgALQAyADcAOwBAAEUASgBPAFQAWQBeAGMAaABtAHIAdwB8AIEAhgCLAJAAlQCaAJ8ApACpAK4AsgC3ALwAwQDGAMsA0ADVANsA4ADlAOsA8AD2APsBAQEHAQ0BEwEZAR8BJQErATIBOAE+AUUBTAFSAVkBYAFnAW4BdQF8AYMBiwGSAZoBoQGpAbEBuQHBAckB0QHZAeEB6QHyAfoCAwIMAhQCHQImAi8COAJBAksCVAJdAmcCcQJ6AoQCjgKYAqICrAK2AsECywLVAuAC6wL1AwADCwMWAyEDLQM4A0MDTwNaA2YDcgN+A4oDlgOiA64DugPHA9MD4APsA/kEBgQTBCAELQQ7BEgEVQRjBHEEfgSMBJoEqAS2BMQE0wThBPAE/gUNBRwFKwU6BUkFWAVnBXcFhgWWBaYFtQXFBdUF5QX2BgYGFgYnBjcGSAZZBmoGewaMBp0GrwbABtEG4wb1BwcHGQcrBz0HTwdhB3QHhgeZB6wHvwfSB+UH+AgLCB8IMghGCFoIbgiCCJYIqgi+CNII5wj7CRAJJQk6CU8JZAl5CY8JpAm6Cc8J5Qn7ChEKJwo9ClQKagqBCpgKrgrFCtwK8wsLCyILOQtRC2kLgAuYC7ALyAvhC/kMEgwqDEMMXAx1DI4MpwzADNkM8w0NDSYNQA1aDXQNjg2pDcMN3g34DhMOLg5JDmQOfw6bDrYO0g7uDwkPJQ9BD14Peg+WD7MPzw/sEAkQJhBDEGEQfhCbELkQ1xD1ERMRMRFPEW0RjBGqEckR6BIHEiYSRRJkEoQSoxLDEuMTAxMjE0MTYxODE6QTxRPlFAYUJxRJFGoUixStFM4U8BUSFTQVVhV4FZsVvRXgFgMWJhZJFmwWjxayFtYW+hcdF0EXZReJF64X0hf3GBsYQBhlGIoYrxjVGPoZIBlFGWsZkRm3Gd0aBBoqGlEadxqeGsUa7BsUGzsbYxuKG7Ib2hwCHCocUhx7HKMczBz1HR4dRx1wHZkdwx3sHhYeQB5qHpQevh7pHxMfPh9pH5Qfvx/qIBUgQSBsIJggxCDwIRwhSCF1IaEhziH7IiciVSKCIq8i3SMKIzgjZiOUI8Ij8CQfJE0kfCSrJNolCSU4JWgllyXHJfcmJyZXJocmtyboJxgnSSd6J6sn3CgNKD8ocSiiKNQpBik4KWspnSnQKgIqNSpoKpsqzysCKzYraSudK9EsBSw5LG4soizXLQwtQS12Last4S4WLkwugi63Lu4vJC9aL5Evxy/+MDUwbDCkMNsxEjFKMYIxujHyMioyYzKbMtQzDTNGM38zuDPxNCs0ZTSeNNg1EzVNNYc1wjX9Njc2cjauNuk3JDdgN5w31zgUOFA4jDjIOQU5Qjl/Obw5+To2OnQ6sjrvOy07azuqO+g8JzxlPKQ84z0iPWE9oT3gPiA+YD6gPuA/IT9hP6I/4kAjQGRApkDnQSlBakGsQe5CMEJyQrVC90M6Q31DwEQDREdEikTORRJFVUWaRd5GIkZnRqtG8Ec1R3tHwEgFSEtIkUjXSR1JY0mpSfBKN0p9SsRLDEtTS5pL4kwqTHJMuk0CTUpNk03cTiVObk63TwBPSU+TT91QJ1BxULtRBlFQUZtR5lIxUnxSx1MTU19TqlP2VEJUj1TbVShVdVXCVg9WXFapVvdXRFeSV+BYL1h9WMtZGllpWbhaB1pWWqZa9VtFW5Vb5Vw1XIZc1l0nXXhdyV4aXmxevV8PX2Ffs2AFYFdgqmD8YU9homH1YklinGLwY0Njl2PrZEBklGTpZT1lkmXnZj1mkmboZz1nk2fpaD9olmjsaUNpmmnxakhqn2r3a09rp2v/bFdsr20IbWBtuW4SbmtuxG8eb3hv0XArcIZw4HE6cZVx8HJLcqZzAXNdc7h0FHRwdMx1KHWFdeF2Pnabdvh3VnezeBF4bnjMeSp5iXnnekZ6pXsEe2N7wnwhfIF84X1BfaF+AX5ifsJ/I3+Ef+WAR4CogQqBa4HNgjCCkoL0g1eDuoQdhICE44VHhauGDoZyhteHO4efiASIaYjOiTOJmYn+imSKyoswi5aL/IxjjMqNMY2Yjf+OZo7OjzaPnpAGkG6Q1pE/kaiSEZJ6kuOTTZO2lCCUipT0lV+VyZY0lp+XCpd1l+CYTJi4mSSZkJn8mmia1ZtCm6+cHJyJnPedZJ3SnkCerp8dn4uf+qBpoNihR6G2oiailqMGo3aj5qRWpMelOKWpphqmi6b9p26n4KhSqMSpN6mpqhyqj6sCq3Wr6axcrNCtRK24ri2uoa8Wr4uwALB1sOqxYLHWskuywrM4s660JbSctRO1irYBtnm28Ldot+C4WbjRuUq5wro7urW7LrunvCG8m70VvY++Cr6Evv+/er/1wHDA7MFnwePCX8Lbw1jD1MRRxM7FS8XIxkbGw8dBx7/IPci8yTrJuco4yrfLNsu2zDXMtc01zbXONs62zzfPuNA50LrRPNG+0j/SwdNE08bUSdTL1U7V0dZV1tjXXNfg2GTY6Nls2fHadtr724DcBdyK3RDdlt4c3qLfKd+v4DbgveFE4cziU+Lb42Pj6+Rz5PzlhOYN5pbnH+ep6DLovOlG6dDqW+rl63Dr++yG7RHtnO4o7rTvQO/M8Fjw5fFy8f/yjPMZ86f0NPTC9VD13vZt9vv3ivgZ+Kj5OPnH+lf65/t3/Af8mP0p/br+S/7c/23//w==';
 // WinAnsi, Standard and MacRoman encodings (code → Unicode) and the Adobe Glyph List names this needs
@@ -402,38 +402,21 @@ export async function selfCheck(bytes) {
 }
 
 // ---------- the Export sheet ----------
-export function openPdfA(build, fontBytes) {
+// onMake: opens the Save sheet in PDF/A mode (panels.js), which makes the copy and delivers it with its own buttons
+export function openPdfA(onMake) {
   if (!S.pages.length) { toast('Open a PDF first.', true); return; }
   openSheet('Save as PDF/A (archive)', (b) => {
     b.append(el('p', { class: 'hint', text: 'An archive copy (PDF/A-2b) that opens the same way for decades: every font embedded, an sRGB colour profile, archive metadata.' }));
     b.append(el('ul', { class: 'hint pdfa-list' }, ...['Comments and form fields are flattened into the page (they can no longer be edited).', 'Scripts, attached files and comments with no look of their own are taken out.', 'Fonts that were not embedded get their free twins (same widths).', 'Your open document is not changed.'].map(t => el('li', { text: t }))));
     const go = el('button', { type: 'button', class: 'btn primary', 'data-act': 'pdfa-make', text: 'Make PDF/A' });
-    go.onclick = async () => {
-      closeSheet(true);
-      const r = await build({ flattenAnnots: true, flattenForms: true }); if (!r) return;
-      busy('Making the PDF/A copy…');
-      try {
-        const first = S.pages.find(p => p.src), src = first && srcById(first.src);
-        let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
-        const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
-        const res = await toPdfA(r.bytes, { info: { ...di, title: di.title || baseName(S.fileName || 'document') }, fontBytes, onProgress: (m) => busy(m) });
-        busy(null);
-        const extra = [res.fonts.length ? `Fonts given their twins: ${res.fonts.join(', ')}.` : '', res.removed.length ? `Taken out: ${[...new Set(res.removed)].join(', ')}.` : ''].filter(Boolean).join(' ');
-        const note = `${PDFA_NOTE} (${res.checks.list.length} checks passed). For a formal check, run it through veraPDF.${extra ? ' ' + extra : ''}`;
-        // always with its own Download button: a download started by the app itself after the conversion can be
-        // blocked by the browser without a word (2.39.4) – a click on the button is what the browser trusts
-        const how = await deliverFile(res.bytes, baseName(S.fileName || 'document') + ' (PDF-A).pdf', 'application/pdf', note, { ask: true });
-        if (how) toast(note); else toast('The PDF/A copy was made but not saved (closed without downloading).', true);
-      } catch (e) {
-        busy(null);
-        if (e instanceof PdfAError) {
-          openSheet('Not converted to PDF/A', (bb) => {
-            bb.append(el('p', { class: 'hint', text: 'This document cannot be made a true PDF/A file here:' }), el('ul', { class: 'pdfa-why' }, ...e.reasons.map(t => el('li', { text: t }))));
-            bb.append(el('button', { type: 'button', class: 'btn primary', text: 'OK', onclick: () => closeSheet() }));
-          }, { compact: true, kind: 'pdfa-no' });
-        } else { console.error(e); toast('The PDF/A copy could not be made: ' + (e.message || e), true); }
-      }
-    };
+    go.onclick = () => { closeSheet(true); onMake(); };
     b.append(el('div', { class: 'row save-actions' }, go, el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => closeSheet() })));
   }, { compact: true, kind: 'pdfa' });
+}
+// a document that cannot be a true PDF/A file: why, in a sheet of its own
+export function showRefusal(e) {
+  openSheet('Not converted to PDF/A', (bb) => {
+    bb.append(el('p', { class: 'hint', text: 'This document cannot be made a true PDF/A file here:' }), el('ul', { class: 'pdfa-why' }, ...e.reasons.map(t => el('li', { text: t }))));
+    bb.append(el('button', { type: 'button', class: 'btn primary', text: 'OK', onclick: () => closeSheet() }));
+  }, { compact: true, kind: 'pdfa-no' });
 }
