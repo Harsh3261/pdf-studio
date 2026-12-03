@@ -3,7 +3,7 @@
 // button anyway; a faded message leaves no text behind, and none carries over to the next document)
 // 1) A file made after a long job (a PDF/A copy) is offered with its own Download button when the browser no longer
 //    counts the tap that asked for it (a download nobody clicked for can be blocked or dropped): the button gives the
-//    "(PDF-A).pdf" copy; closing without downloading says so instead of claiming it was saved.
+//    copy (since 2.39.6 that is the Save sheet's own button).
 // 2) A new document starts with an empty Search (the box, the result list); a message about the document just closed
 //    ("Deleted 1 page.") does not stay up over the next one.
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
@@ -35,25 +35,20 @@ async function run(mobile) {
     await p.waitForFunction((nm) => window.__pdfstudio.S.pages.length === 3 && window.__pdfstudio.S.fileName === nm, nm, { timeout: 20000 }); await p.waitForTimeout(500); };
   await p.goto(BASE); await p.waitForSelector('.tile');
   await open(`${OUT}/a.pdf`);
-  // 1) PDF/A: offered with its own button
+  // 1) PDF/A (2.39.6: made in the Save sheet, delivered by its own Download button)
   let early = null; p.once('download', d => { early = d; });
   await tool('export', '@pdfa'); await p.waitForSelector('#sheet[data-kind="pdfa"]:not([hidden])');
   await tap('#sheet [data-act="pdfa-make"]');
-  await p.waitForSelector('#modal:not([hidden])', { timeout: 60000 });
-  const mtext = (await p.textContent('#modal')).replace(/\s+/g, ' ');
-  ok(!early && /Your file is ready/.test(mtext) && /a \(PDF-A\)\.pdf/.test(mtext), `${tag} nothing downloads on its own; “${mtext.slice(0, 90)}…”`);
-  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#modalActions button:has-text("Download")')]);
+  await p.waitForSelector('#sheet[data-kind="pdfa-save"] .save-status.ok', { timeout: 60000 });
+  const stext = (await p.textContent('#sheet[data-kind="pdfa-save"] .save-status')).replace(/\s+/g, ' ');
+  ok(!early && /PDF\/A-2b/.test(stext) && await p.inputValue('#sheet input[aria-label="File name"]') === 'a - PDF-A', `${tag} nothing downloads on its own; the Save sheet holds the copy: “${stext.slice(0, 100)}…”`);
+  const [d] = await Promise.all([p.waitForEvent('download'), tap('#sheet [data-act="save-download"]')]);
   const f = `${OUT}/a-pdfa-${mobile ? 't' : 'd'}.pdf`; await d.saveAs(f);
   const chk = sh('python3', ['-c', `import pikepdf; p=pikepdf.open('${f}'); print('/Metadata' in p.Root, '/OutputIntents' in p.Root, '/ID' in p.trailer)`]).stdout.trim();
-  ok(d.suggestedFilename() === 'a (PDF-A).pdf' && chk === 'True True True', `${tag} the Download button gives “${d.suggestedFilename()}” with XMP, output intent and ID (${chk})`);
+  ok(d.suggestedFilename() === 'a - PDF-A.pdf' && chk === 'True True True', `${tag} its Download button gives “${d.suggestedFilename()}” with XMP, output intent and ID (${chk})`);
   await p.waitForTimeout(300);
-  ok(/Converted to PDF\/A-2b/.test(await p.textContent('#toast')), `${tag} then the message says it was converted`);
-  // …closed without downloading
-  await tool('export', '@pdfa'); await p.waitForSelector('#sheet[data-kind="pdfa"]:not([hidden])');
-  await tap('#sheet [data-act="pdfa-make"]'); await p.waitForSelector('#modal:not([hidden])', { timeout: 60000 });
-  await p.click('#modalActions button:has-text("Close")'); await p.waitForTimeout(300);
-  const t2 = (await p.textContent('#toast')).trim();
-  ok(/made but not saved/.test(t2), `${tag} closed without downloading: “${t2}”`);
+  ok(/Converted to PDF\/A-2b/.test(await p.textContent('#toast')) && await p.evaluate(() => window.__pdfstudio.S.fileName) === 'a.pdf', `${tag} then the message says it was converted; the document keeps its own name`);
+  await p.click('#sheetClose').catch(() => { });
   // 2) search and messages start fresh with the next document
   await p.evaluate(() => window.__pdfstudio.Panels.action?.('search'));
   if (!(await p.isVisible('#sheet[data-kind="search"]'))) await p.evaluate(() => document.querySelector('[data-t="@search"]')?.click());

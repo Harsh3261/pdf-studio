@@ -217,12 +217,14 @@ async function run(mobile) {
     if (await p.evaluate(() => document.body.classList.contains('report-mode'))) { await tap('#reportbar .rb[data-t="@pdf"]'); await tap('#sheet details.more summary'); await tap('#sheet [data-act="save-pdfa"]'); } // Photo Report: Make PDF → More options
     else await tool('export', '@pdfa');
     await p.waitForSelector('#sheet[data-kind="pdfa"]:not([hidden])');
-    const dlP = p.waitForEvent('download', { timeout: 90000 }).catch(() => null);
+    let early = null; const onDl = (d) => { early = d; }; p.on('download', onDl);
     await tap('#sheet [data-act="pdfa-make"]');
-    const first = await Promise.race([dlP, p.waitForSelector('#modalActions button:has-text("Download"), #sheet[data-kind="pdfa-no"]:not([hidden])', { timeout: 90000 }).catch(() => null)]);
+    // 2.39.6: the Save sheet makes the copy, and its own Download button delivers it
+    await p.waitForSelector('#sheet[data-kind="pdfa-save"] .save-status.ok, #sheet[data-kind="pdfa-save"] .save-status.err, #sheet[data-kind="pdfa-no"]:not([hidden])', { timeout: 90000 });
+    p.off('download', onDl);
+    if (early) throw new Error('a download started on its own');
     if (await p.isVisible('#sheet[data-kind="pdfa-no"]')) return { refused: (await p.$$eval('#sheet .pdfa-why li', l => l.map(x => x.textContent))) };
-    let d = first && first.saveAs ? first : null;
-    if (!d) { const [d2] = await Promise.all([p.waitForEvent('download'), p.click('#modalActions button:has-text("Download")')]); d = d2; }
+    const [d] = await Promise.all([p.waitForEvent('download'), tap('#sheet[data-kind="pdfa-save"] [data-act="save-download"]')]);
     const f = `${OUT}/${name}`; await d.saveAs(f); await p.waitForTimeout(300);
     return { f, name: d.suggestedFilename(), toast: (await p.textContent('#toast')).trim() };
   };
@@ -231,7 +233,7 @@ async function run(mobile) {
   // 1) standard fonts, link, script, attachment
   await open(`${OUT}/stdjs.pdf`, 1);
   let res = await pdfa(`std-${mobile ? 't' : 'd'}.pdf`);
-  ok(res.f && /\(PDF-A\)\.pdf$/.test(res.name) && /Converted to PDF\/A-2b; checked against the main rules \(\d+ checks passed\)/.test(res.toast), `${tag} “${res.name}” – “${(res.toast || '').slice(0, 90)}…”`);
+  ok(res.f && / - PDF-A\.pdf$/.test(res.name) && /Converted to PDF\/A-2b; checked against the main rules \(\d+ checks passed\)/.test(res.toast), `${tag} “${res.name}” – “${(res.toast || '').slice(0, 90)}…”`);
   ok(/Helvetica → LiberationSans/.test(res.toast) && /Times-Bold → LiberationSerif-Bold/.test(res.toast) && /Courier → LiberationMono/.test(res.toast) && /script run on opening/.test(res.toast) && /attached files/.test(res.toast), `${tag} it lists the font twins and what it took out`);
   report('standard fonts', res);
   const d1 = pixDiff(`${OUT}/std.pdf`, res.f);
