@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.36.0';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.36.0';
-import { redrawAll, V } from './viewer.js?v=2.36.0';
-import { select } from './tools.js?v=2.36.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.36.0';
-import { icon } from './icons.js?v=2.36.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.36.1';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.36.1';
+import { redrawAll, V } from './viewer.js?v=2.36.1';
+import { select } from './tools.js?v=2.36.1';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.36.1';
+import { icon } from './icons.js?v=2.36.1';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -39,13 +39,18 @@ onChange((kind) => {
 });
 const num = (v) => { const s = String(v ?? '').trim().replace(',', '.'); return s === '' || isNaN(+s) ? null : +s; };
 // the limits a value must fall in (null when the spec has none to judge by)
+// decimals written in a value ("4.500" → 3): limits keep them, so 4.500 is not shown as 4.5
+const decs = (...v) => Math.min(6, Math.max(0, ...v.map(x => (/[.,](\d+)\s*$/.exec(String(x ?? '').trim())?.[1] || '').length)));
 export function limits(sp) {
-  if (sp.kind === 'minmax') { const lo = num(sp.min), hi = num(sp.max); return lo == null && hi == null ? null : { lo, hi }; }
+  if (sp.kind === 'minmax') { const lo = num(sp.min), hi = num(sp.max); return lo == null && hi == null ? null : { lo, hi, d: decs(sp.min, sp.max) }; }
   if (sp.kind !== 'tol') return null;
   const n = num(sp.nom); if (n == null) return null;
   const p = num(sp.plus), m = num(sp.minus);
-  return { lo: n - Math.abs(m ?? p ?? 0), hi: n + Math.abs(p ?? 0) };
+  // no tolerance typed (a general tolerance applies): nothing to judge against yet – never "exactly the nominal"
+  if (p == null && m == null) return null;
+  return { lo: n - Math.abs(m ?? p ?? 0), hi: n + Math.abs(p ?? 0), d: decs(sp.nom, sp.plus, sp.minus) };
 }
+export const fmtL = (v, L) => v == null ? '' : L?.d ? (+v).toFixed(L.d) : fmt(v);
 // one measured value → 'pass' | 'fail' | null (not entered / not judged)
 export function judge(sp, v) {
   if (sp.kind === 'attr') return v === 'OK' ? 'pass' : v === 'NG' ? 'fail' : null;
@@ -88,13 +93,27 @@ export function parseDim(raw) {
   // nominal ± tol
   if ((m = new RegExp('^(' + NUM + ')\\s*°?\\s*±\\s*(' + NUM + ')').exec(body))) return { desc, kind: 'tol', nom: clean(m[1]), plus: clean(m[2]), minus: '', unit };
   // nominal +a / -b (stacked or in a row; a zero side written 0)
-  if ((m = new RegExp('^(' + NUM + ')\\s*°?\\s*(\\+\\s*' + NUM + '|0(?:[.,]0*)?)\\s*/?\\s*(-\\s*' + NUM + '|0(?:[.,]0*)?)').exec(body))) {
+  // (a zero side stands on its own – "25 +0.1/0" – never the last digits of the number itself: 4.500/4.505, 3000)
+  if ((m = new RegExp('^(' + NUM + ')\\s*°?(?:\\s*(\\+\\s*' + NUM + ')|\\s+(0(?:[.,]0*)?)(?![\\d.,]))\\s*/?\\s*(?:(-\\s*' + NUM + ')|(0(?:[.,]0*)?)(?![\\d.,]))').exec(body))) {
+    m = [m[0], m[1], m[2] ?? m[3], m[4] ?? m[5]];
     const a = n2(m[2].replace(/\s/g, '')), b = n2(m[3].replace(/\s/g, ''));
     return { desc, kind: 'tol', nom: clean(m[1]), plus: String(Math.abs(a)), minus: String(Math.abs(b)), unit };
   }
   if ((m = new RegExp('^(' + NUM + ')\\s*°?\\s*(-\\s*' + NUM + ')\\s*/?\\s*(\\+\\s*' + NUM + ')').exec(body))) {
     return { desc, kind: 'tol', nom: clean(m[1]), plus: String(Math.abs(n2(m[3].replace(/\s/g, '')))), minus: String(Math.abs(n2(m[2].replace(/\s/g, '')))), unit };
   }
+  // one-sided: 0.025 MIN, MAX 3.2 (a plating thickness, a roughness)
+  const rough = /^(Ra|Rz)\s*\d/.test(t), b1 = t.replace(/^(Ra|Rz)\s*/, ''); // (before "R" for a radius is taken off)
+  if (rough && (m = new RegExp('^(' + NUM + ')\\s*(µm|um|µin)?\\s*(MAX)?\\.?$', 'i').exec(b1))) return { desc, kind: 'minmax', min: '', max: clean(m[1]), unit: m[2] || 'µm' }; // Ra 0.8: at most 0.8
+  if ((m = new RegExp('^(' + NUM + ')\\s*(mm|in|µm|um)?\\s*(MIN|MAX)\\.?$', 'i').exec(body)) || (m = new RegExp('^(MIN|MAX)\\.?\\s*(' + NUM + ')\\s*(mm|in|µm|um)?$', 'i').exec(body))) {
+    const [v, u, side] = /^(min|max)/i.test(m[1]) ? [m[2], m[3], m[1]] : [m[1], m[2], m[3]];
+    return /min/i.test(side) ? { desc, kind: 'minmax', min: clean(v), max: '', unit: u || unit } : { desc, kind: 'minmax', min: '', max: clean(v), unit: u || unit };
+  }
+  // a value in a unit that is not a length (test pressure, torque, hardness, speed): the nominal, its unit kept
+  const UNITS = 'PSI|psi|bar|kPa|MPa|Pa|N·?m|Nm|lbf?·?ft|ft·?lbf?|in·?lbf?|kN|N|rpm|RPM|°C|°F|kg|g|lb|lbs|µm|um|V|A|W|kW|Hz|s|min|h|l|L|ml|cc|%';
+  if ((m = new RegExp('^(' + NUM + ')\\s*[-–]\\s*(' + NUM + ')\\s*(' + UNITS + '|HRC|HRB|HB|HV)\\b').exec(body)) && n2(m[2]) > n2(m[1])) return { desc, kind: 'minmax', min: clean(m[1]), max: clean(m[2]), unit: m[3] };
+  if ((m = new RegExp('^(HRC|HRB|HB|HV)\\s*(' + NUM + ')\\s*[-–/]\\s*(' + NUM + ')').exec(body)) && n2(m[3]) > n2(m[2])) return { desc, kind: 'minmax', min: clean(m[2]), max: clean(m[3]), unit: m[1] };
+  if ((m = new RegExp('^(' + NUM + ')\\s*(' + UNITS + ')(?![A-Za-z])\\s*$').exec(body))) return { desc, kind: 'tol', nom: clean(m[1]), plus: '', minus: '', unit: m[2], general: true };
   // limits: 24.95-25.05, 24.95 / 25.05 (the smaller first, close together)
   if ((m = new RegExp('^(' + NUM + ')\\s*[-/]\\s*(' + NUM + ')$').exec(body))) { const lo = n2(m[1]), hi = n2(m[2]); if (hi > lo && (hi - lo) < Math.max(1, Math.abs(lo) * 0.2)) return { desc, kind: 'minmax', min: clean(m[1]), max: clean(m[2]), unit }; }
   // an ISO fit (Ø8 H7): its limits come from the fit tables – the nominal now, the limits typed
@@ -144,6 +163,15 @@ export async function readDimension(entry, cx, cy) {
     .filter(({ p }) => p.u0 >= right - 2 && p.u0 - right < w0.size * 1.5 && Math.abs(p.v) < w0.size * 1.1)
     .sort((x, y) => y.p.v - x.p.v); // upper first (+), then lower (−)
   if (stack.length >= 2 && !/±|\+\s*\d/.test(text)) text += ' ' + stack.slice(0, 2).map(x => x.w.t).join(' / ');
+  // limits stacked one over the other (4.505 over 4.500), same size, same column: read as min / max
+  else if (/^[ØR⌀]?\s*\d/.test(w0.t) && !/[±+\-/]/.test(text.replace(/^[^\d]*/, ''))) {
+    const val = (t) => n2(t.replace(/^[ØR⌀]/, ''));
+    const v0 = val(w0.t);
+    const other = words.filter(w => w.L !== w0.L && w.ang === w0.ang && /^[ØR⌀]?\d/.test(w.t) && Math.abs(w.size - w0.size) < w0.size * 0.2).map(w => ({ w, p: inW0(w), v: val(w.t) }))
+      .filter(({ p, v }) => Math.abs(p.u0 - 0) < w0.size * 1.5 + (w0.u1 - w0.u0) && Math.abs(p.u0 - inW0(w0).u0) < w0.size * 1.2 && Math.abs(p.v) > w0.size * 0.6 && Math.abs(p.v) < w0.size * 1.6 && isFinite(v) && v !== v0 && Math.abs(v - v0) < Math.max(1, Math.abs(v0) * 0.2))
+      .sort((x, y) => Math.abs(x.p.v) - Math.abs(y.p.v))[0];
+    if (other && isFinite(v0)) { const lo = Math.min(v0, other.v) === v0 ? w0.t : other.w.t, hi = lo === w0.t ? other.w.t : w0.t; const pre = /^[ØR⌀]/.exec(text)?.[0] || ''; text = pre + lo.replace(/^[ØR⌀]/, '') + '/' + hi.replace(/^[ØR⌀]/, ''); }
+  }
   return { text, spec: parseDim(text) };
 }
 
@@ -194,7 +222,7 @@ export function openBalloon(o, fromDrawing) {
     const verdict = el('div', { class: 'isir-verdict', 'data-isir': 'verdict', role: 'status' });
     const upd = () => {
       const L = limits(sp);
-      lim.textContent = sp.kind === 'ref' ? 'Basic / reference: not measured.' : sp.kind === 'attr' ? 'Each sample: OK or NG.' : L ? `Accept ${L.lo == null ? '…' : fmt(L.lo)} to ${L.hi == null ? '…' : fmt(L.hi)} ${sp.unit || ''}` : 'Type the nominal and tolerance (or min / max) to judge the values.';
+      lim.textContent = sp.kind === 'ref' ? 'Basic / reference: not measured.' : sp.kind === 'attr' ? 'Each sample: OK or NG.' : L ? `Accept ${L.lo == null ? '…' : fmtL(L.lo, L)} to ${L.hi == null ? '…' : fmtL(L.hi, L)} ${sp.unit || ''}` : sp.kind === 'tol' && num(sp.nom) != null ? 'No tolerance on this dimension yet (a general tolerance applies?): type it to judge the values.' : 'Type the nominal and tolerance (or min / max) to judge the values.';
       acts.querySelectorAll('[data-j]').forEach(j => { const r = judge(sp, o.actual[+j.dataset.j]); j.textContent = r ? RES[r] : ''; j.className = 'isir-j ' + (r || ''); });
       const r = result(o); verdict.textContent = `Balloon ${bLabel(o)}: ${RES[r] === '—' ? 'not measured yet' : RES[r]}`; verdict.className = 'isir-verdict ' + r;
     };
@@ -293,7 +321,7 @@ export async function tableBytes(drawingBytes) {
     p.drawLine({ start: { x: M, y: y - 16 }, end: { x: PW - M, y: y - 16 }, thickness: 0.8, color: ink }); y -= 16;
     for (const { o, pi } of all.slice(pg * perPage, (pg + 1) * perPage)) {
       const L = limits(o.spec), r = result(o);
-      const cells = [bLabel(o), o.spec.desc || '', specText(o.spec), L?.lo == null ? '' : fmt(L.lo), L?.hi == null ? '' : fmt(L.hi), ...Array.from({ length: SAMPLES }, (_, k) => o.spec.kind === 'ref' ? '' : (o.actual?.[k] ?? '')), RES[r], String(pi + 1)];
+      const cells = [bLabel(o), o.spec.desc || '', specText(o.spec), L?.lo == null ? '' : fmtL(L.lo, L), L?.hi == null ? '' : fmtL(L.hi, L), ...Array.from({ length: SAMPLES }, (_, k) => o.spec.kind === 'ref' ? '' : (o.actual?.[k] ?? '')), RES[r], String(pi + 1)];
       x = M;
       cells.forEach((c, k) => {
         const w = cols[k][1], j = k >= 5 && k < 5 + SAMPLES ? judge(o.spec, o.actual?.[k - 5]) : null;
@@ -323,7 +351,7 @@ function isirRows(XL) {
     const L = limits(o.spec), r = result(o), sp = o.spec;
     rows.push([
       bLabel(o), sp.desc || '', specText(sp), sp.kind === 'tol' || sp.kind === 'ref' ? nv(sp.nom) : '', sp.kind === 'tol' ? nv(sp.plus) : '', sp.kind === 'tol' ? nv(sp.minus === '' ? sp.plus : sp.minus) : '',
-      L?.lo == null ? '' : +fmt(L.lo), L?.hi == null ? '' : +fmt(L.hi), sp.kind === 'attr' ? '' : sp.unit || '',
+      L?.lo == null ? '' : (L.d >= 1 && L.d <= 4 ? { v: +fmt(L.lo), s: 5 + L.d } : +fmt(L.lo)), L?.hi == null ? '' : (L.d >= 1 && L.d <= 4 ? { v: +fmt(L.hi), s: 5 + L.d } : +fmt(L.hi)), sp.kind === 'attr' ? '' : sp.unit || '',
       ...Array.from({ length: SAMPLES }, (_, k) => { const v = sp.kind === 'ref' ? '' : (o.actual?.[k] ?? ''); const n = nv(v); return judge(sp, v) === 'fail' ? { v: typeof n === 'object' ? n.v : n, s: X.S_FAIL } : n; }),
       { v: RES[r], s: r === 'fail' ? X.S_FAIL : r === 'pass' ? X.S_PASS : 0 }, pi + 1]);
   }
@@ -332,8 +360,8 @@ function isirRows(XL) {
 async function exportIsirXlsx() {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
   try {
-    const { makeXlsx } = await import('./xlsx.js?v=2.36.0');
-    const XL = await import('./xlsx.js?v=2.36.0'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    const { makeXlsx } = await import('./xlsx.js?v=2.36.1');
+    const XL = await import('./xlsx.js?v=2.36.1'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
     await deliverFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
@@ -348,7 +376,7 @@ const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^
 export async function importActuals(file, build) {
   let rows;
   try {
-    const X = await import('./xlsx.js?v=2.36.0');
+    const X = await import('./xlsx.js?v=2.36.1');
     rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
   } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
   rows = rows.filter(r => r && r.some(v => v !== '' && v != null));
