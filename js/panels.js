@@ -1,25 +1,25 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.39.1';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.39.1';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.39.1';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.39.1';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.39.1';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.39.1';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.39.1';
-import * as Basics from './basics.js?v=2.39.1';
-import * as Recent from './recent.js?v=2.39.1';
-import * as Ocr from './ocr.js?v=2.39.1';
-import * as Isir from './isir.js?v=2.39.1';
-import * as DocFonts from './docfonts.js?v=2.39.1';
-import * as UserFonts from './userfonts.js?v=2.39.1';
-import * as Compare from './compare.js?v=2.39.1';
-import * as Marks from './marks.js?v=2.39.1';
-import * as DocInfo from './docinfo.js?v=2.39.1';
-import { icon } from './icons.js?v=2.39.1';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.39.1';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.39.1';
-import { startScan } from './scan.js?v=2.39.1';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.39.1';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.39.2';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.39.2';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.39.2';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.39.2';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.39.2';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.39.2';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.39.2';
+import * as Basics from './basics.js?v=2.39.2';
+import * as Recent from './recent.js?v=2.39.2';
+import * as Ocr from './ocr.js?v=2.39.2';
+import * as Isir from './isir.js?v=2.39.2';
+import * as DocFonts from './docfonts.js?v=2.39.2';
+import * as UserFonts from './userfonts.js?v=2.39.2';
+import * as Compare from './compare.js?v=2.39.2';
+import * as Marks from './marks.js?v=2.39.2';
+import * as DocInfo from './docinfo.js?v=2.39.2';
+import { icon } from './icons.js?v=2.39.2';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.39.2';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.39.2';
+import { startScan } from './scan.js?v=2.39.2';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.39.2';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -52,8 +52,8 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=2.39.1').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=2.39.1').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=2.39.2').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=2.39.2').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
@@ -64,8 +64,8 @@ export function action(a) {
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
     case 'isir': return Isir.openIsir(build);
-    case 'pdfa': return import('./pdfa.js?v=2.39.1').then(m => m.openPdfA(build, (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name + ' (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=2.39.1').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=2.39.2').then(m => m.openPdfA(build, (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name + ' (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=2.39.2').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -843,7 +843,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.39.1');
+    const W = await import('./word.js?v=2.39.2');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
@@ -856,7 +856,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   busy('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=2.39.1');
+    const X = await import('./toexcel.js?v=2.39.2');
     const d = await X.pdfToXlsx(r.bytes, { onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;

@@ -65,6 +65,24 @@ pg.Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font))
 content=b'BT /F1 18 Tf 72 700 Td (LZW compressed page text) Tj ET'
 st=pikepdf.Stream(pz, lzw(content)); st.Filter=pikepdf.Name.LZWDecode
 pg.Contents=pz.make_indirect(st); pz.save('${OUT}/lzw.pdf', compress_streams=False)
+# Differences names: one shown (onesuperior), one never shown (an unknown name); a font set directly in the page's
+# resources (not an object of its own); pictures asking to be smoothed, as objects and inline in the page text
+pd=pikepdf.new(); pg=pd.add_blank_page(page_size=(612,792))
+enc=pikepdf.Dictionary(Type=pikepdf.Name.Encoding,BaseEncoding=pikepdf.Name.WinAnsiEncoding,Differences=pikepdf.Array([185,pikepdf.Name('/onesuperior'),200,pikepdf.Name('/zzunknownglyph'),201,pikepdf.Name('/fi')]))
+f1=pd.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font,Subtype=pikepdf.Name.Type1,BaseFont=pikepdf.Name.Helvetica,Encoding=enc))
+f2=pikepdf.Dictionary(Type=pikepdf.Name.Font,Subtype=pikepdf.Name.Type1,BaseFont=pikepdf.Name('/Helvetica-Bold'),Encoding=pikepdf.Name.WinAnsiEncoding)
+xo={}
+for i in range(3):
+    im=pikepdf.Stream(pd, bytes([(i*80+j)%256 for j in range(8*8*3)])); im.Type=pikepdf.Name.XObject; im.Subtype=pikepdf.Name.Image; im.Width=8; im.Height=8; im.ColorSpace=pikepdf.Name.DeviceRGB; im.BitsPerComponent=8; im.Interpolate=True
+    xo['/Im%d'%i]=pd.make_indirect(im)
+pg.Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=f1,F2=f2),XObject=pikepdf.Dictionary(xo))
+inl=b'q 40 0 0 40 300 500 cm BI /W 2 /H 2 /CS /G /BPC 8 /I true ID \\x00\\xff\\xff\\x00 EI Q\\nq 40 0 0 40 360 500 cm BI /W 2 /H 2 /CS /RGB /BPC 8 /Interpolate true ID ' + bytes(range(12)) + b' EI Q\\n'
+draws=b''.join(b'q 60 0 0 60 %d 600 cm /Im%d Do Q ' % (72+i*80, i) for i in range(3))
+pg.Contents=pd.make_indirect(pikepdf.Stream(pd, b'BT /F1 16 Tf 72 720 Td (Area 25 mm\\xb9 and \\xc9le) Tj ET BT /F2 14 Tf 72 690 Td (Bold heading set directly) Tj ET ' + draws + inl))
+pd.save('${OUT}/diffs.pdf')
+# the same, but the unknown name is shown: refused, naming it
+pg.Contents=pd.make_indirect(pikepdf.Stream(pd, b'BT /F1 16 Tf 72 720 Td (Shown: \\xc8) Tj ET'))
+pd.save('${OUT}/diffbad.pdf')
 `]);
 if (r.status) { console.log(r.stderr); process.exit(1); }
 sh('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', OUT, `${OUT}/audit.docx`], { timeout: 120000 });
@@ -92,11 +110,11 @@ md=p.Root.get('/Metadata')
 c(md is not None and '/Filter' not in md, 'XMP metadata stream, not filtered')
 x=md.read_bytes().decode('utf-8') if md is not None else ''
 ns={'rdf':'http://www.w3.org/1999/02/22-rdf-syntax-ns#','pdfaid':'http://www.aiim.org/pdfa/ns/id/','dc':'http://purl.org/dc/elements/1.1/','pdf':'http://ns.adobe.com/pdf/1.3/','xmp':'http://ns.adobe.com/xap/1.0/'}
-root=ET.fromstring(x[x.index('<x:xmpmeta'):x.index('</x:xmpmeta>')+12])
+root=ET.fromstring(x[x.index('<x:xmpmeta'):x.index('</x:xmpmeta>')+12]) if '<x:xmpmeta' in x else ET.Element('none')
 def one(path):
     e=root.find('.//'+path, ns); return e.text if e is not None else None
 c(one('pdfaid:part')=='2' and one('pdfaid:conformance')=='B', 'pdfaid part 2, conformance B')
-info=p.trailer.Info
+info=p.trailer.get('/Info', pikepdf.Dictionary())
 tt=one('dc:title/rdf:Alt/rdf:li'); c(str(info.get('/Title',''))==(tt or ''), 'Title = dc:title (%s)' % tt)
 c(str(info.get('/Producer',''))==(one('pdf:Producer') or ''), 'Producer = pdf:Producer')
 cd=str(info.get('/CreationDate','')); xc=one('xmp:CreateDate') or ''
@@ -104,10 +122,30 @@ c(cd[2:14]==re.sub(r'[-:T]','',xc)[:12], 'CreationDate = xmp:CreateDate')
 win=[ord(bytes([i]).decode('cp1252','replace')) if i>=32 else 0 for i in range(256)]
 fonts=0; emb=True; wbad=[]
 seen=set()
-for obj in p.objects:
-    if not isinstance(obj, pikepdf.Dictionary): continue
+def nested(o, seen):
+    if isinstance(o, (pikepdf.Dictionary, pikepdf.Stream)):
+        if o.is_indirect:
+            k=o.objgen
+            if k in seen: return
+            seen.add(k)
+        yield o
+        for kk in list(o.keys()): yield from nested(o.get(kk), seen)
+    elif isinstance(o, pikepdf.Array):
+        for x in o: yield from nested(x, seen)
+alld=[]; sn=set()
+for obj in p.objects: alld.extend(nested(obj, sn))
+interp=0
+for obj in alld:
+    if obj.get('/Subtype')=='/Image' and bool(obj.get('/Interpolate', False)): interp+=1
+for pg in p.pages:
+    for ins in pikepdf.parse_content_stream(pg):
+        if str(ins.operator)=='INLINE IMAGE':
+            iim=ins.operands[0]
+            if bool(iim.obj.get('/I', False)) or bool(iim.obj.get('/Interpolate', False)): interp+=1
+for obj in alld:
+    if not isinstance(obj, (pikepdf.Dictionary, pikepdf.Stream)): continue
     t=obj.get('/Type'); st=obj.get('/Subtype')
-    if t=='/Font' and st!='/Type3':
+    if t=='/Font' and st not in ('/Type3','/CIDFontType0','/CIDFontType2'):
         fonts+=1
         fd=obj.get('/FontDescriptor') if st!='/Type0' else obj.DescendantFonts[0].get('/FontDescriptor')
         if fd is None or not any(k in fd for k in ('/FontFile','/FontFile2','/FontFile3')): emb=False; continue
@@ -130,7 +168,7 @@ txt=raw.decode('latin-1')
 c('/JavaScript' not in txt and '/JS ' not in txt and '/JS(' not in txt, 'no JavaScript')
 c('/EmbeddedFiles' not in txt and '/EmbeddedFile' not in txt, 'no attached files')
 c('/DeviceCMYK' not in txt, 'no CMYK')
-c('/Interpolate true' not in txt, 'no image interpolation')
+c('/Interpolate true' not in txt and not interp, 'no image interpolation (objects and inline pictures: %d)' % interp)
 c('/AA' not in txt, 'no additional actions')
 c('/LZWDecode' not in txt and '/FFilter' not in txt, 'no LZW, no external streams')
 aok=True; na=0
@@ -214,6 +252,16 @@ async function run(mobile) {
   res = await pdfa(`lzw-${mobile ? 't' : 'd'}.pdf`);
   report('LZW-compressed file', res);
   ok(/LZW compressed page text/.test(words(res.f)), `${tag} the LZW page's text is still there`);
+  // 4c) the font names in an encoding that are never drawn do not matter; a font set inside the page's resources; smoothed pictures
+  await open(`${OUT}/diffs.pdf`, 1);
+  res = await pdfa(`diffs-${mobile ? 't' : 'd'}.pdf`);
+  report('encoding names, direct font, smoothed pictures', res);
+  ok(/Area 25 mm¹ and ﬁle/.test(words(res.f)) || /Area 25 mm¹ and fi?le/.test(words(res.f)), `${tag} the superscript and ligature still read right (“${words(res.f).slice(0, 40)}”)`);
+  ok(/Helvetica-Bold → LiberationSans-Bold/.test(res.toast), `${tag} the font set inside the page's resources got its twin too`);
+  await open(`${OUT}/diffbad.pdf`, 1);
+  res = await pdfa('z.pdf');
+  ok(res.refused && /zzunknownglyph/.test(res.refused.join(' ')), `${tag} a character that is shown but has no twin: refused – “${(res.refused || []).join(' ').slice(0, 110)}”`);
+  await p.click('#sheet .btn.primary').catch(() => { });
   // 5) refused, with the reason
   await open(`${OUT}/cmyk.pdf`, 1);
   res = await pdfa('x.pdf');
