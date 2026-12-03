@@ -1,0 +1,2 @@
+node-forge 1.4.4 (https://github.com/digitalbazaar/forge) — used under the BSD License (see LICENSE-forge.txt).
+Loaded only when signing or checking digital signatures; runs entirely on the device.
