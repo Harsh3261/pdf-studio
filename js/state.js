@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.39.8';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.40.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -74,6 +74,12 @@ export const famOf = (o) => FAMILIES[o.family] ? o.family : 'sans';
 export function cssFont(o) { const i = fontIndex(o); return { family: FAMILIES[famOf(o)].css, weight: i & 1 ? 700 : 400, style: i & 2 ? 'italic' : 'normal' }; }
 export const ASC = 0.8;        // first baseline sits ASC*size below the box top (same on screen and in the PDF)
 export const LINE = 1.2;       // line height factor
+// a text's line spacing in points: its own (o.lead: a paragraph keeps the spacing it had in the PDF) or the default
+export const lineH = (o) => o.lead || o.size * LINE;
+// a paragraph (2.40) opened for editing but not changed: it is not drawn or saved, the PDF's own text stays as it was
+const LOOK = ['text', 'family', 'bold', 'italic', 'size', 'color', 'align', 'lead', 'wrapW', 'indent'];
+export const lookOf = (o) => JSON.stringify(LOOK.map(k => o[k] ?? null));
+export const isInert = (o) => o.type === 'textedit' && !!o.para && !o.moved && !o.pinned && o.look0 === lookOf(o) && !o.flowDy;
 
 const mctx = document.createElement('canvas').getContext('2d');
 export function measure(str, o) {
@@ -90,14 +96,15 @@ export function layoutLines(o) {
   for (const para of paras) {
     if (!para.trim()) { out.push(''); continue; }
     let line = '';
+    const W = () => o.wrapW - (!out.length && o.indent ? o.indent : 0); // (a paragraph's first line can be indented)
     for (const tok of para.split(/(\s+)/)) {
       if (!tok) continue;
       const test = line + tok;
-      if (line.trim() && measure(test.trimEnd(), o) > o.wrapW) { out.push(line.trimEnd()); line = tok.trimStart(); }
+      if (line.trim() && measure(test.trimEnd(), o) > W()) { out.push(line.trimEnd()); line = tok.trimStart(); }
       else line = test;
-      while (line.length > 1 && measure(line, o) > o.wrapW) { // a single word longer than the box: break it
+      while (line.length > 1 && !/\s/.test(line.trim()) && measure(line.trim(), o) > W()) { // a single word longer than the box: break it (a space at the end does not count)
         let k = line.length - 1;
-        while (k > 1 && measure(line.slice(0, k), o) > o.wrapW) k--;
+        while (k > 1 && measure(line.slice(0, k), o) > W()) k--;
         out.push(line.slice(0, k)); line = line.slice(k);
       }
     }
@@ -133,7 +140,7 @@ export function textBoxSize(o) {
   const lines = o.spans ? layoutRich(o).map(l => l.segs.map(s => s.t).join('')) : layoutLines(o);
   const w = o.wrapW ? o.wrapW : Math.max(o.size * 0.5, ...lines.map(l => measure(l, o)));
   const n = Math.max(lines.length, o.minLines || 1);
-  return { W: w + 1, H: o.size * (ASC + 0.25) + (n - 1) * o.size * LINE, lines };
+  return { W: w + 1, H: o.size * (ASC + 0.25) + (n - 1) * lineH(o), lines };
 }
 
 export const S = {
