@@ -1,25 +1,25 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.28.0';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.28.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.28.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.28.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.28.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.28.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.28.0';
-import * as Basics from './basics.js?v=2.28.0';
-import * as Recent from './recent.js?v=2.28.0';
-import * as Ocr from './ocr.js?v=2.28.0';
-import * as Isir from './isir.js?v=2.28.0';
-import * as DocFonts from './docfonts.js?v=2.28.0';
-import * as UserFonts from './userfonts.js?v=2.28.0';
-import * as Compare from './compare.js?v=2.28.0';
-import * as Marks from './marks.js?v=2.28.0';
-import * as DocInfo from './docinfo.js?v=2.28.0';
-import { icon } from './icons.js?v=2.28.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.28.0';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.28.0';
-import { startScan } from './scan.js?v=2.28.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.28.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.29.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, cssFont } from './state.js?v=2.29.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.29.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.29.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.29.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError } from './save.js?v=2.29.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile } from './ui.js?v=2.29.0';
+import * as Basics from './basics.js?v=2.29.0';
+import * as Recent from './recent.js?v=2.29.0';
+import * as Ocr from './ocr.js?v=2.29.0';
+import * as Isir from './isir.js?v=2.29.0';
+import * as DocFonts from './docfonts.js?v=2.29.0';
+import * as UserFonts from './userfonts.js?v=2.29.0';
+import * as Compare from './compare.js?v=2.29.0';
+import * as Marks from './marks.js?v=2.29.0';
+import * as DocInfo from './docinfo.js?v=2.29.0';
+import { icon } from './icons.js?v=2.29.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.29.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.29.0';
+import { startScan } from './scan.js?v=2.29.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.29.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -836,7 +836,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.28.0');
+    const W = await import('./word.js?v=2.29.0');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
