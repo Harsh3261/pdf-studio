@@ -1,8 +1,8 @@
 // Spreadsheets on the device: a small .xlsx writer (inline strings, numbers as numbers, a few styles, column
 // widths, frozen header) and a reader for the first worksheet of an .xlsx, plus CSV. Used by the ISIR (export the
 // table, import measured values) and PDF → Excel.
-import { makeZip } from './lib.js?v=2.39.7';
-import { readZip } from './word.js?v=2.39.7';
+import { makeZip } from './lib.js?v=2.39.8';
+import { readZip } from './word.js?v=2.39.8';
 
 const esc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const colName = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };

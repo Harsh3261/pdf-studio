@@ -52,7 +52,7 @@ async function run(mobile) {
   const dlP = p.waitForEvent('download', { timeout: 60000 });
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), (async () => { const t = await p.$('.tile[data-tile="excel"]'); if (mobile) await t.tap(); else await t.click(); const b = await p.waitForSelector('#modalActions button:has-text("PDF → Excel")'); if (mobile) await b.tap(); else await b.click(); })()]);
   await fc.setFiles(`${OUT}/report.pdf`);
-  const mb = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 30000 : 4000 }).catch(() => null); if (mb) await mb.click();
+  const mb = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null); if (mb) await mb.click();
   const dl = await dlP; const f = `${OUT}/report-${mobile ? 't' : 'd'}.xlsx`; await dl.saveAs(f);
   ok(dl.suggestedFilename() === 'report.xlsx', `${tag} the tile opens the PDF and gives ${dl.suggestedFilename()}`);
   const info = JSON.parse(sh('python3', ['-c', `
@@ -89,7 +89,7 @@ print(json.dumps(out, default=str))`]).stdout || '{}');
     await p.setInputFiles('#fileOpen', '/tmp/wordtest/lo/ncr.pdf');
     for (const bt of await p.$$('#modalActions button')) if (/Open as new/.test(await bt.textContent())) { await bt.click(); break; }
     await p.waitForFunction(() => window.__pdfstudio.S.fileName === 'ncr.pdf'); await p.waitForTimeout(600);
-    const [d2] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), (async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('excel')); const bt = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 30000 : 3000 }).catch(() => null); if (bt) await bt.click(); })()]);
+    const [d2] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), (async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('excel')); const bt = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null); if (bt) await bt.click(); })()]);
     const f2 = `${OUT}/ncr-${mobile ? 't' : 'd'}.xlsx`; await d2.saveAs(f2);
     const t = JSON.parse(sh('python3', ['-c', `import openpyxl,json;ws=openpyxl.load_workbook('${f2}')['Page 1'];rows=[[c.value for c in r if c.value is not None] for r in ws.iter_rows()];print(json.dumps([r for r in rows if r and r[0] in ('Characteristic','Bore depth','Diameter')], default=str))`]).stdout || '[]');
     ok(JSON.stringify(t) === JSON.stringify([['Characteristic', 'Nominal', 'Actual'], ['Bore depth', 1.25, 1.16], ['Diameter', 0.5, 0.501]]), `${tag} Export → Save as Excel, LibreOffice table: ${JSON.stringify(t)}`);
