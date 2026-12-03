@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.34.0';
-import { drawMarks } from './marks.js?v=2.34.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.34.0';
-import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.34.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.35.0';
+import { drawMarks } from './marks.js?v=2.35.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.35.0';
+import { drawObj, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.35.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -111,6 +111,12 @@ class PageView {
     for (let i = 0; i < V.hits.length; i++) {
       const h = V.hits[i]; if (h.key !== this.key) continue;
       for (const r of h.rects) svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: i === V.hitIndex ? 'hit-cur' : 'hit-any' }, this.g);
+    }
+    // Find form fields: proposals, outlined until kept or dropped
+    for (const q of V.proposals || []) {
+      if (q.key !== this.key) continue;
+      const r = q.rect;
+      svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: 'ff-prop' + (q.on ? ' on' : '') + (q.id === V.propCur ? ' cur' : ''), 'vector-effect': 'non-scaling-stroke' }, this.g);
     }
     if (V.preview && V.preview.key === this.key) V.preview.draw(this.g);
     // selection
