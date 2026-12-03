@@ -18,6 +18,7 @@ self.onmessage = async (e) => {
       const msg = (err.join('\n') || out.join('\n')).replace(/^[^:]*qpdf[^:]*: /m, '').trim();
       self.postMessage({ id, error: msg || (rc === 2 ? 'wrong password, or the file is damaged' : `qpdf stopped (code ${rc})`), code: rc }); return;
     }
+    if (!args.includes('@out')) { /* checks and --version write no file */ try { mod.FS.unlink('/in.pdf'); } catch { } self.postMessage({ id, bytes: null, warnings: err.join('\n'), out: out.join('\n') }); return; }
     const res = mod.FS.readFile('/out.pdf');
     try { mod.FS.unlink('/in.pdf'); mod.FS.unlink('/out.pdf'); } catch { }
     self.postMessage({ id, bytes: res, warnings: err.join('\n') }, [res.buffer]);

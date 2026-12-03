@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.28.0';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel } from './state.js?v=2.28.0';
-import { redrawAll, V } from './viewer.js?v=2.28.0';
-import { select } from './tools.js?v=2.28.0';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.28.0';
-import { icon } from './icons.js?v=2.28.0';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.29.0';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel } from './state.js?v=2.29.0';
+import { redrawAll, V } from './viewer.js?v=2.29.0';
+import { select } from './tools.js?v=2.29.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.29.0';
+import { icon } from './icons.js?v=2.29.0';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
