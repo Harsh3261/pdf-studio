@@ -48,9 +48,9 @@ async function run(mobile) {
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.addInitScript(() => { window.showOpenFilePicker = undefined; });
   await p.goto(BASE); await p.waitForSelector('.tile[data-tile="excel"]');
-  ok(/PDF → Excel/.test(await p.textContent('.tile[data-tile="excel"]')), `${tag} home has a PDF → Excel tile`);
+  ok(/Excel ↔ PDF/.test(await p.textContent('.tile[data-tile="excel"]')), `${tag} home has an Excel ↔ PDF tile`);
   const dlP = p.waitForEvent('download', { timeout: 60000 });
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), (async () => { const t = await p.$('.tile[data-tile="excel"]'); if (mobile) await t.tap(); else await t.click(); })()]);
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), (async () => { const t = await p.$('.tile[data-tile="excel"]'); if (mobile) await t.tap(); else await t.click(); const b = await p.waitForSelector('#modalActions button:has-text("PDF → Excel")'); if (mobile) await b.tap(); else await b.click(); })()]);
   await fc.setFiles(`${OUT}/report.pdf`);
   const mb = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 30000 : 4000 }).catch(() => null); if (mb) await mb.click();
   const dl = await dlP; const f = `${OUT}/report-${mobile ? 't' : 'd'}.xlsx`; await dl.saveAs(f);
