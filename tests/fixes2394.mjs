@@ -48,6 +48,7 @@ async function run(mobile) {
   ok(d.suggestedFilename() === 'a - PDF-A.pdf' && chk === 'True True True', `${tag} its Download button gives “${d.suggestedFilename()}” with XMP, output intent and ID (${chk})`);
   await p.waitForTimeout(300);
   ok(/Converted to PDF\/A-2b/.test(await p.textContent('#toast')) && await p.evaluate(() => window.__pdfstudio.S.fileName) === 'a.pdf', `${tag} then the message says it was converted; the document keeps its own name`);
+  { const t = (await p.textContent('#toast')).trim(); ok(/^Sent to your browser's downloads: a - PDF-A\.pdf \([\d.]+ KB\) · Converted/.test(t) && !/Downloaded/.test(t), `${tag} 2.39.7: it says the file was sent to the browser's downloads, not that it arrived – “${t.slice(0, 70)}…”`); }
   await p.click('#sheetClose').catch(() => { });
   // 2) search and messages start fresh with the next document
   await p.evaluate(() => window.__pdfstudio.Panels.action?.('search'));
