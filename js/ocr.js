@@ -3,13 +3,13 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.41.3';
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.41.3';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=2.41.3';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.41.3';
-import { icon } from './icons.js?v=2.41.3';
-import { V, scrollToPage } from './viewer.js?v=2.41.3';
-import { updateChrome } from './app.js?v=2.41.3';
+import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.41.4';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.41.4';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=2.41.4';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.41.4';
+import { icon } from './icons.js?v=2.41.4';
+import { V, scrollToPage } from './viewer.js?v=2.41.4';
+import { updateChrome } from './app.js?v=2.41.4';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
@@ -17,7 +17,7 @@ let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCan
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
   return wk ??= Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.41.3', import.meta.url).href,
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.41.4', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -93,6 +93,62 @@ export async function readPage(e, progress) {
     }
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
   } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
+}
+
+// ---- a small part of a scanned page (2.41.4: a balloon put on a scanned drawing reads the dimension it is on) ----
+// The page is drawn once (about 200 dpi, kept for the page last asked), then each balloon reads only the patch around
+// it, upright and turned a quarter either way (drawings write many dimensions sideways); the best reading wins.
+let rast = null;
+export async function pageRaster(e) {
+  const key = `${e.key}:${e.rot || 0}`;
+  if (rast?.key === key) return rast.p;
+  if (rast) { const old = rast; rast = null; old.p.then(r => freeCanvas(r?.canvas)).catch(() => { }); }
+  const p = (async () => {
+    const m = await pageMeta(e), rot = ((m.rotate + (e.rot || 0)) % 360 + 360) % 360;
+    const vp0 = m.page.getViewport({ scale: 1, rotation: rot }), k = Math.min(200 / 72, 3200 / Math.max(vp0.width, vp0.height), Math.sqrt(Math.min(CANVAS_MAX, 12e6) / (vp0.width * vp0.height)));
+    const vp = m.page.getViewport({ scale: k, rotation: rot }), c = document.createElement('canvas');
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    await m.page.render({ canvasContext: g, viewport: vp, annotationMode: 0 }).promise; // (the page alone: no comments or balloons over it)
+    return { canvas: c, vp };
+  })();
+  rast = { key, p }; p.catch(() => { if (rast?.p === p) rast = null; });
+  return p;
+}
+// read the patch of a canvas around (px, py), r pixels each way, turned by `turn` degrees → lines { text, conf, d (from the middle, px) }
+export async function readPatch(canvas, px, py, r, turn, ry = r) { // (r along the reading direction, ry across it)
+  const s = 2 * r, c = document.createElement('canvas'); c.width = s; c.height = 2 * ry; const m = Math.max(r, ry);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, s, 2 * ry);
+  g.translate(r, ry); g.rotate(turn * Math.PI / 180); g.drawImage(canvas, px - m, py - m, 2 * m, 2 * m, -m, -m, 2 * m, 2 * m);
+  const png = await new Promise(res => c.toBlob(res, 'image/png')); freeCanvas(c);
+  const job = (async () => (await worker()).recognize(png, {}, { text: true, blocks: true }))(); inflight = job;
+  const { data } = await job; if (inflight === job) inflight = null;
+  const out = [];
+  for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
+    const ws = (li.words || []).filter(w => (w.text || '').trim() && w.confidence >= 30); if (!ws.length) continue;
+    // the words nearest the middle, and the run of words around them (a dimension and its tolerance)
+    const mid = (w) => Math.hypot(Math.max(0, w.bbox.x0 - r, r - w.bbox.x1), (w.bbox.y0 + w.bbox.y1) / 2 - ry); // (from the balloon to the word's nearest end)
+    const cut = ws[0].bbox.x0 < 6 || ws[ws.length - 1].bbox.x1 > s - 6; // (runs off the patch: part of the line is missing)
+    out.push({ text: ws.map(w => w.text.trim()).join(' '), conf: ws.reduce((a, w) => a + w.confidence, 0) / ws.length, d: Math.min(...ws.map(mid)), h: li.bbox.y1 - li.bbox.y0, cut, cutStart: ws[0].bbox.x0 < 6 });
+  }
+  return out;
+}
+
+// read exactly a box of the page raster (x0, y0)–(x1, y1) in pixels, turned by `turn` → its lines, top to bottom
+export async function readBox(canvas, x0, y0, x1, y1, turn) {
+  const w = x1 - x0, h = y1 - y0, side = turn % 180 ? [h, w] : [w, h], pad = 12;
+  const c = document.createElement('canvas'); c.width = Math.ceil(side[0]) + 2 * pad; c.height = Math.ceil(side[1]) + 2 * pad;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2); g.rotate(turn * Math.PI / 180); g.drawImage(canvas, x0, y0, w, h, -w / 2, -h / 2, w, h);
+  const png = await new Promise(res => c.toBlob(res, 'image/png')); freeCanvas(c);
+  const job = (async () => (await worker()).recognize(png, {}, { text: true, blocks: true }))(); inflight = job;
+  const { data } = await job; if (inflight === job) inflight = null;
+  const out = [];
+  for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
+    const ws = (li.words || []).filter(x => (x.text || '').trim() && x.confidence >= 25); if (!ws.length) continue;
+    out.push({ text: ws.map(x => x.text.trim()).join(' '), conf: ws.reduce((a, x) => a + x.confidence, 0) / ws.length });
+  }
+  return out;
 }
 
 // ---- text of an OCR'd page for Search: string + where each word sits ----
