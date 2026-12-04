@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.5';
-import { padRect, uid } from './lib.js?v=2.41.5';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.42.0';
+import { padRect, uid } from './lib.js?v=2.42.0';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -33,20 +33,21 @@ export function pageCtx(entry) {
     // rules: thin lines, and the top and bottom edges of boxes (a table's rows) – text on the two sides of one is never
     // one paragraph
     const rules = []; for (const r of items) { const w = r[2] - r[0], hh = r[3] - r[1]; if (w < 3) continue; if (hh <= 2.6) rules.push(r); else rules.push([r[0], r[1] - 0.5, r[2], r[1] + 0.5], [r[0], r[3] - 0.5, r[2], r[3] + 0.5]); }
+    const vrules = items.filter(r => r[2] - r[0] <= 2.6 && r[3] - r[1] > 5); // (column lines of a table)
     const blocks = blocksOf(items);
     const inBlock = new Map(); // line id → block index (a line inside a block moves with it)
     for (const L of lines) { const cx = (L.rect[0] + L.rect[2]) / 2, cy = (L.rect[1] + L.rect[3]) / 2; const k = blocks.findIndex(b => cx > b[0] && cx < b[2] && cy > b[1] && cy < b[3]); if (k >= 0) inBlock.set(L.id, k); }
     const bottom = v ? v[1] : 0, h = v ? v[3] - v[1] : 792;
     // the footer zone: the lowest 7 % of the page (page numbers, revision lines) is never pushed
     const floor = bottom + h * 0.07;
-    const out = { lines, blocks, inBlock, floor, rules };
+    const out = { key: entry.key, lines, blocks, inBlock, floor, rules, vrules, right: v ? v[2] : 612 };
     ready.set(entry.key, out); return out;
   })());
   return ctxs.get(entry.key);
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.5');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.42.0');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -180,22 +181,175 @@ const center = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
 const inside = (p, r) => p[0] > r[0] && p[0] < r[2] && p[1] > r[1] && p[1] < r[3];
 // the place an edit replaced (before any flow moved it)
 export const home = (o) => o.cover0 || o.cover;
+
+// ---------- tables (2.42.0) ----------
+// The table a cell (a line's or an edit's place) is in → { box, kind: 'ruled' | 'free', block?, rows: [baselines], cells }
+// Ruled: a block (lines and boxes touching) holding the cell, with rules across it and text in more than one row.
+// Free (no rules, as a lab report's results): rows of cells on one baseline whose cells start at the same x in
+// row after row. A cell that grows (wraps in its column, or a line typed under it) makes its row taller: every row
+// below moves down, in every column, and the table's lines are stretched, not cut (stretchOf).
+export function tableAt(ctx, r) {
+  if (!ctx) return null;
+  ctx.tcache ??= new Map();
+  const key = r.map(v => v.toFixed(1)).join(','); if (ctx.tcache.has(key)) return ctx.tcache.get(key);
+  const c = center(r); let out = null;
+  const k = ctx.blocks.findIndex(b => inside(c, b));
+  if (k >= 0) {
+    const B = ctx.blocks[k];
+    const hs = [...new Set(ctx.rules.filter(q => q[0] >= B[0] - 2 && q[2] <= B[2] + 2 && q[1] >= B[1] - 2 && q[3] <= B[3] + 2 && q[2] - q[0] > (B[2] - B[0]) * 0.3).map(q => +((q[1] + q[3]) / 2).toFixed(1)))].sort((a, b) => b - a);
+    const ins = ctx.lines.filter(L => ctx.inBlock.get(L.id) === k);
+    const ys = [...new Set(ins.map(L => Math.round(L.y)))];
+    if (hs.length >= 2 && ys.length >= 2) out = { box: B, kind: 'ruled', block: k, hs, cells: ins };
+  }
+  if (!out) {
+    const L0 = ctx.lines.find(L => inside(center(L.rect), padRect(r, 1)) || inside(c, L.rect)); if (L0) {
+      const rowAt = (y) => ctx.lines.filter(L => Math.abs(L.y - y) < 1).sort((a, b) => a.x - b.x);
+      const starts = (row) => row.map(L => L.x);
+      const fits = (a, b) => a.filter(x => b.some(v => Math.abs(v - x) < 2.5)).length;
+      const r0 = rowAt(L0.y);
+      if (r0.length >= 2) {
+        const rows = [r0], cols = starts(r0);
+        for (const dir of [-1, 1]) { // down (y smaller), then up
+          let cur = r0;
+          for (;;) {
+            const y = cur[0].y, sz = cur[0].size;
+            const cand = ctx.lines.filter(L => dir < 0 ? L.y < y - 0.5 && L.y > y - sz * 3 : L.y > y + 0.5 && L.y < y + sz * 3);
+            if (!cand.length) break;
+            const ny = dir < 0 ? Math.max(...cand.map(L => L.y)) : Math.min(...cand.map(L => L.y));
+            const nr = rowAt(ny); if (nr.length < 2 || fits(starts(nr), cols) < 2) break;
+            rows.push(nr); cur = nr;
+          }
+        }
+        if (rows.length >= 2) { const all = rows.flat(); out = { box: padRect([Math.min(...all.map(L => L.rect[0])), Math.min(...all.map(L => L.rect[1])), Math.max(...all.map(L => L.rect[2])), Math.max(...all.map(L => L.rect[3]))], 1), kind: 'free', cells: all }; }
+      }
+    }
+  }
+  ctx.tcache.set(key, out); return out;
+}
+// the line under a cell's row: a ruled table's rule below the cell, else just under the cell's own text
+export function rowBottom(t, r) {
+  if (t.kind === 'ruled') { const below = t.hs.filter(y => y < r[1] + 0.8); if (below.length) return Math.max(...below); return t.box[1]; }
+  return r[1] - 0.3;
+}
+// the cell after (dir 1) or before (−1) a cell, row by row, left to right → its line, or null (2.42.0: Tab / Shift+Tab)
+export function nextCell(entry, lineId, dir) {
+  const ctx = ready.get(entry?.key); if (!ctx) return null;
+  const L = ctx.lines.find(l => l.id === lineId); if (!L) return null;
+  const t = tableAt(ctx, L.rect); if (!t) return null;
+  const cells = [...t.cells].sort((a, b) => (Math.abs(a.y - b.y) < 1 ? a.x - b.x : b.y - a.y));
+  const i = cells.indexOf(L); return i < 0 ? null : cells[i + dir] || null;
+}
+// Widened columns are kept on the page (entry.widen: [{ box, bx, dx }], the table by its box): → with their tables
+export function widenOf(ctx, objs, entry) {
+  const ws = (entry || S.pages.find(p => p.key === ctx.key))?.widen || []; // (the page as it is now: undo brings back an older copy)
+  return ws.map(w => ({ ...w, table: ctx.lines.length ? tableAtBox(ctx, w.box) : null })).filter(w => w.table && w.dx);
+}
+function tableAtBox(ctx, box) { for (const L of ctx.lines) { const c0 = center(L.rect); if (!inside(c0, box)) continue; const t = tableAt(ctx, L.rect); if (t && Math.abs(t.box[0] - box[0]) < 1 && Math.abs(t.box[2] - box[2]) < 1 && Math.abs(t.box[1] - box[1]) < 1) return t; } return null; }
+// the edge (x) to the right of a cell's column: the next column line, else halfway to the next column
+export function columnEdge(ctx, L) {
+  const t = tableAt(ctx, L.rect); if (!t) return null;
+  const vr = (ctx.vrules || []).filter(v => v[0] > L.x + 2 && v[1] < L.y + L.size && v[3] > L.y && v[0] < t.box[2] - 1).map(v => (v[0] + v[2]) / 2);
+  if (vr.length) return { table: t, bx: Math.min(...vr) };
+  // a table drawn as a box per cell: the right end of the cell's own box edge (its top or bottom line)
+  const be = ctx.rules.filter(q => q[0] <= L.x + 1 && q[2] > L.rect[2] - 0.5 && Math.abs((q[1] + q[3]) / 2 - L.y) < L.size * 2.5 && q[2] < t.box[2] - 1 && q[2] - q[0] < (t.box[2] - t.box[0]) * 0.9).map(q => q[2]);
+  if (be.length) return { table: t, bx: Math.min(...be) };
+  const nx = t.cells.filter(M => M.x > L.rect[2] - 0.5).map(M => M.x); if (!nx.length) return null;
+  const n = Math.min(...nx), own = Math.max(...t.cells.filter(M => Math.abs(M.x - L.x) < 2.5).map(M => M.rect[2]));
+  return { table: t, bx: (Math.max(own, L.rect[2]) + n) / 2 };
+}
+export const lineOf = (entry, id) => ready.get(entry?.key)?.lines.find(l => l.id === id) || null;
+// make a cell's column wider (dx > 0) or narrower: kept on the page; the column's edited cells re-fit
+export function widen(entry, L, step) {
+  const ctx = ready.get(entry?.key); if (!ctx) return null;
+  const ed = columnEdge(ctx, L); if (!ed) return null;
+  entry.widen ??= [];
+  let w = entry.widen.find(x => Math.abs(x.bx - ed.bx) < 0.6 && x.box.join() === ed.table.box.join());
+  if (!w) { w = { box: ed.table.box.slice(), bx: +ed.bx.toFixed(2), dx: 0 }; entry.widen.push(w); }
+  const min = -(cellWidth(ctx, L) - L.w - 1); // (never narrower than the column's own text)
+  w.dx = Math.max(min, +(w.dx + step).toFixed(2));
+  if (!w.dx) entry.widen = entry.widen.filter(x => x !== w);
+  // the column's edited cells: their wrap width follows
+  for (const o of entry.objs) if (o.cell && o.wrapW0 == null) o.wrapW0 = o.wrapW;
+  for (const o of entry.objs) if (o.cell) { const M = ctx.lines.find(l => l.id === o.lineId); if (M) o.wrapW = +((o.wrapW0) + colDx(entry, ctx, M)).toFixed(2); }
+  return w.dx;
+}
+// how much wider a cell's column is now
+export function colDx(entry, ctx, L) { const ed = columnEdge(ctx, L); if (!ed) return 0; return (entry?.widen || []).filter(x => Math.abs(x.bx - ed.bx) < 0.6 && x.box.join() === ed.table.box.join()).reduce((d, x) => d + x.dx, 0); }
+// a line that is a table's cell → the width it may take (0: not a cell); from the page's context when it is known
+export function cellOf(entry, L) { const ctx = ready.get(entry?.key); return ctx && L.angle === 0 && tableAt(ctx, L.rect) ? cellWidth(ctx, L) + colDx(entry, ctx, L) : 0; }
+// the width a cell may take before it wraps: to the next cell of its row or the next column line, else the table's edge
+export function cellWidth(ctx, L) {
+  const t = tableAt(ctx, L.rect); if (!t) return 0;
+  const gap = L.size * 0.6;
+  const next = t.cells.filter(M => Math.abs(M.y - L.y) < 1 && M.x > L.x + 2).map(M => M.x - gap);
+  const col = t.cells.filter(M => M.x > L.x + 2 && Math.abs(M.y - L.y) > 0.5).map(M => M.x - gap); // (the next column in other rows)
+  const vr = (ctx.vrules || []).filter(v => v[0] > L.x + 2 && v[1] < L.y + L.size && v[3] > L.y && v[0] < t.box[2] + 1).map(v => v[0] - 1.5);
+  const edge = t.kind === 'ruled' ? t.box[2] - 2 : Math.max(...t.cells.filter(M => Math.abs(M.x - L.x) < 2.5).map(M => M.rect[2])); // (the last column: the table's edge, or its widest cell)
+  let right = Math.min(...next, ...col, ...vr); if (!isFinite(right)) right = edge; else if (t.kind === 'ruled') right = Math.min(right, edge);
+  if (!isFinite(right)) return 0;
+  return Math.max(L.w + 0.5, right - L.x);
+}
 // Where everything goes. A target (a line, a block, an edit) below a source in the source's column moves by −Δ of
 // that source (down when it grew); the moves of every source above it add up. A line is below when its middle is;
 // a block only when all of it is (a drawing reaching above the edit – a page frame – stays). The footer zone stays.
 export function layout(ctx, objs) {
   const edits = objs.filter(o => o.type === 'textedit' && !o.moved);
   const sources = edits.map(o => ({ id: o.id, cover: home(o), delta: deltaOf(o) })).filter(s => s.delta);
+  // a cell of a table: its row grows – the rows below move in every column, what is under the table moves as under it
+  for (const s of sources) { const t = tableAt(ctx, s.cover); if (t) { s.table = t; s.by = rowBottom(t, s.cover); } }
   const owned = new Set(); for (const o of edits) for (const id of (o.lineIds || [o.lineId])) owned.add(id);
   const below = (t, sb, whole) => (whole ? t.box[3] <= sb[1] + 1 : center(t.box)[1] < sb[1]) && xover(sb, t.box) && (whole ? t.box[1] >= ctx.floor : t.box[3] >= ctx.floor); // a block reaching into the footer zone stays
-  const dyOf = (t, whole, self) => { let d = 0; for (const s of sources) if (s.id !== self && below(t, s.cover, whole)) d -= s.delta; return d; };
+  const dyOf = (t, whole, self) => {
+    let d = 0;
+    for (const s of sources) {
+      if (s.id === self) continue;
+      if (s.table) {
+        const T = s.table.box, cc = center(t.box);
+        if (t.box[0] <= T[0] + 0.5 && t.box[1] <= T[1] + 0.5 && t.box[2] >= T[2] - 0.5 && t.box[3] >= T[3] - 0.5) continue; // (the table's own box: stretched, not moved)
+        if (inside(cc, T)) { if (cc[1] < s.by) d -= s.delta; continue; } // a cell or line of a row below
+        if (below(t, T, whole)) d -= s.delta; // under the table
+        continue;
+      }
+      if (below(t, s.cover, whole)) d -= s.delta;
+    }
+    return d;
+  };
   const blockDy = ctx.blocks.map((box) => dyOf({ box }, true));
+  // the ruled tables that stretch: the line under the growing row moves down, with all below it (→ stretches)
+  const stretch = [], warpBlock = new Set();
+  for (const s of sources) if (s.table?.kind === 'ruled') {
+    stretch.push({ box: s.table.box, by: s.by, dy: -s.delta, block: s.table.block }); warpBlock.add(s.table.block);
+  }
+  // widened columns (2.42.0): what is right of the column's edge moves right, in the whole table; a ruled table's
+  // lines across that edge stretch
+  const lineDx = new Map(), objDx = new Map();
+  for (const w of widenOf(ctx, objs)) {
+    const T = w.table;
+    if (T.kind === 'ruled') { stretch.push({ box: T.box, bx: w.bx, dx: w.dx, block: T.block }); warpBlock.add(T.block); }
+    for (const L of ctx.lines) { const c0 = center(L.rect); if (inside(c0, padRect(T.box, 0.5)) && L.rect[0] > w.bx - 0.5) lineDx.set(L.id, (lineDx.get(L.id) || 0) + w.dx); }
+    for (const o of edits) { const h = home(o); if (inside(center(h), padRect(T.box, 0.5)) && h[0] > w.bx - 0.5) objDx.set(o.id, (objDx.get(o.id) || 0) + w.dx); }
+  }
   // an edit inside a block goes with the block; else by its own place
   const blockOf = (r) => ctx.blocks.findIndex(b => inside(center(r), b));
   const objDy = new Map(), objBlock = new Map();
-  for (const o of edits) { if (o.pinned) continue; const k = blockOf(home(o)); objBlock.set(o.id, k); objDy.set(o.id, k >= 0 ? blockDy[k] : dyOf({ box: home(o) }, false, o.id)); }
+  // (in a stretching table, each line and edit goes by its own row; in any other block, with the block)
+  for (const o of edits) { if (o.pinned) continue; const k = blockOf(home(o)); objBlock.set(o.id, k); objDy.set(o.id, k >= 0 && !warpBlock.has(k) ? blockDy[k] : dyOf({ box: home(o) }, false, o.id)); }
   const lineDy = new Map();
-  for (const L of ctx.lines) { if (owned.has(L.id)) continue; const k = ctx.inBlock.get(L.id); lineDy.set(L.id, k != null ? blockDy[k] : dyOf({ box: L.rect }, false)); }
+  for (const L of ctx.lines) { if (owned.has(L.id)) continue; const k = ctx.inBlock.get(L.id); lineDy.set(L.id, k != null && !warpBlock.has(k) ? blockDy[k] : dyOf({ box: L.rect }, false)); }
+  // a table's row moves as one: a cell beyond the edge of what pushed it (a units column past a table above) goes with
+  // the rest of its row, so rows never come apart (2.42.0)
+  { const seen = new Set();
+    for (const L of ctx.lines) {
+      if (!lineDy.get(L.id)) continue;
+      const t = tableAt(ctx, L.rect); if (!t || seen.has(t)) continue; seen.add(t);
+      const rows = new Map(); for (const M of t.cells) { const k = Math.round(M.y); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(M); }
+      for (const row of rows.values()) {
+        const ds = row.map(M => owned.has(M.id) ? (objDy.get(edits.find(o => o.lineId === M.id)?.id) ?? 0) : (lineDy.get(M.id) || 0));
+        const m = Math.min(...ds); if (!m) continue;
+        for (const M of row) { if (owned.has(M.id)) { const o = edits.find(x => x.lineId === M.id); if (o && !o.pinned && !ctx.inBlock.has(M.id)) objDy.set(o.id, m); } else if (!ctx.inBlock.has(M.id)) lineDy.set(M.id, m); }
+      }
+    }
+  }
   // what no longer fits: a moved line or block running into something that stays, or into the footer zone
   const still = [...ctx.lines.filter(L => !owned.has(L.id) && !lineDy.get(L.id) && !ctx.inBlock.has(L.id)).map(L => L.rect), ...ctx.blocks.filter((b, k) => !blockDy[k])];
   const hits = (r, b) => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] - 0.5 && b[3] > r[1] + 0.5;
@@ -203,7 +357,11 @@ export function layout(ctx, objs) {
   const bad = (r0, d) => { if (!d) return false; const r = [r0[0], r0[1] + d, r0[2], r0[3] + d]; return r[1] < ctx.floor || still.some(b => b !== r0 && hits(r, b) && !contains(b, r0)); };
   const overLines = new Set(ctx.lines.filter(L => !ctx.inBlock.has(L.id) && bad(L.rect, lineDy.get(L.id))).map(L => L.id));
   const overBlocks = new Set(ctx.blocks.map((b, k) => bad(b, blockDy[k]) ? k : -1).filter(k => k >= 0));
-  return { sources, owned, lineDy, blockDy, objDy, objBlock, overLines, overBlocks };
+  // a stretched table's bottom pushed into the footer zone or onto what stays: marked as its block
+  for (const w of stretch) { const B = w.box, low = [B[0], B[1] + w.dy, B[2], w.by + w.dy]; if (low[1] < ctx.floor || still.some(b => b !== B && hits(low, b) && !contains(B, b))) overBlocks.add(w.block); }
+  // a widened table running past the page's edge: marked
+  for (const w of widenOf(ctx, objs)) if (w.table.box[2] + w.dx > (ctx.right ?? 612) - 2) { if (w.table.kind === 'ruled') overBlocks.add(w.table.block); else for (const L of w.table.cells) if (L.rect[0] > w.bx - 0.5) overLines.add(L.id); }
+  return { sources, owned, lineDy, blockDy, objDy, objBlock, overLines, overBlocks, stretch, lineDx, objDx };
 }
 // Apply the flow on a page: make, move and remove the moved lines, shift the edits below, list the moved blocks
 // (shown moved by the page view). Called after every change to a page's objects (cheap when nothing flows).
@@ -216,7 +374,8 @@ async function clashes(e) {
   if (eds.length) {
     const ctx = await pageCtx(e); if (!ctx) return false;
     const P = layout(ctx, e.objs);
-    const still = ctx.lines.filter(L => !P.owned.has(L.id) && !P.lineDy.get(L.id) && !L.ocr);
+    // (the page's text where it now is: text pushed down counts at its new place – 2.42.0)
+    const still = ctx.lines.filter(L => !P.owned.has(L.id) && !L.ocr).map(L => { const d = P.lineDy.get(L.id) || 0, dx = P.lineDx?.get(L.id) || 0; return { size: L.size, rect: d || dx ? [L.rect[0] + dx, L.rect[1] + d, L.rect[2] + dx, L.rect[3] + d] : L.rect }; }); // (and moved sideways: a widened column)
     for (const o of eds) {
       const r = o.rect, hit = still.some(L => { const q = L.rect, w = Math.min(r[2], q[2]) - Math.max(r[0], q[0]), h = Math.min(r[3], q[3]) - Math.max(r[1], q[1]); return w > Math.min(L.size, 4) && h > (q[3] - q[1]) * 0.4; });
       if (!!o.clash !== hit) { if (hit) o.clash = true; else delete o.clash; changed = true; }
@@ -240,34 +399,44 @@ export async function reconcile(pv) {
     const movedBy = new Map(e.objs.filter(o => o.moved).map(o => [o.lineId, o]));
     for (const L of ctx.lines) {
       if (P.owned.has(L.id)) continue;
-      const d = ctx.inBlock.has(L.id) ? 0 : (P.lineDy.get(L.id) || 0), had = movedBy.get(L.id);
-      if (!d) { if (had) { e.objs = e.objs.filter(o => o !== had); changed = true; } continue; }
+      const inB = ctx.inBlock.has(L.id), d = inB ? 0 : (P.lineDy.get(L.id) || 0), dx = inB ? 0 : (P.lineDx.get(L.id) || 0), had = movedBy.get(L.id);
+      if (!d && !dx) { if (had) { e.objs = e.objs.filter(o => o !== had); changed = true; } continue; }
       let o = had;
       if (!o) {
         const made = hooks.lineObject?.(pv, L); if (!made) continue;
         o = made.o; o.id = o.id || uid(); o.moved = true; o.flowDy = 0; o.place = null; delete o.line; e.objs.push(o); changed = true;
       }
-      if (o.flowDy !== d) { shift(o, d - (o.flowDy || 0), false); o.flowDy = d; changed = true; }
+      if ((o.flowDy || 0) !== d || (o.flowDx || 0) !== dx) { shift(o, d - (o.flowDy || 0), dx - (o.flowDx || 0)); o.flowDy = d; o.flowDx = dx || undefined; changed = true; }
       const bad = P.overLines.has(L.id);
       if (!!o.over !== bad) { if (bad) o.over = true; else delete o.over; changed = true; } // (marked red on the page until it fits again)
     }
     // edits move with the text around them (inside a block: their cover too, over the block's moved picture)
     for (const o of e.objs) {
       if (o.type !== 'textedit' || o.moved || o.pinned) continue;
-      const d = P.objDy.get(o.id) || 0, inB = (P.objBlock.get(o.id) ?? -1) >= 0;
-      if ((o.flowDy || 0) !== d || !!o.cover0 !== (inB && !!d)) {
-        const was = o.flowDy || 0;
+      const d = P.objDy.get(o.id) || 0, dx = P.objDx.get(o.id) || 0, inB = (P.objBlock.get(o.id) ?? -1) >= 0;
+      if ((o.flowDy || 0) !== d || (o.flowDx || 0) !== dx || !!o.cover0 !== (inB && !!(d || dx))) {
         if (o.cover0) { o.cover = o.cover0; delete o.cover0; }
-        shift(o, d - was, false); o.flowDy = d || undefined;
-        if (inB && d) { o.cover0 = o.cover; o.cover = [o.cover[0], o.cover[1] + d, o.cover[2], o.cover[3] + d]; }
+        shift(o, d - (o.flowDy || 0), dx - (o.flowDx || 0)); o.flowDy = d || undefined; o.flowDx = dx || undefined;
+        if (inB && (d || dx)) { o.cover0 = o.cover; o.cover = [o.cover[0] + dx, o.cover[1] + d, o.cover[2] + dx, o.cover[3] + d]; }
         changed = true;
       }
     }
     // moved blocks (tables, pictures, rules): the page view shows them moved
-    const blocks = ctx.blocks.map((box, k) => ({ box: padRect(box, 1.2), dy: P.blockDy[k], over: P.overBlocks.has(k) })).filter(b => b.dy); // (padded: a rule's own width reaches past its line)
+    const blocks = ctx.blocks.map((box, k) => ({ box: padRect(box, 1.2), dy: P.blockDy[k], over: P.overBlocks.has(k) })).filter((b, k) => b.dy && !(P.stretch || []).some(w => w.block === k));
+    // a ruled table that stretches (a row grown, a column widened): redrawn in pieces around each row's and column's
+    // line – what is below a grown row moves down, what is right of a widened column moves right, and the thin bands
+    // just beside those lines (column lines, side borders) are drawn stretched over the gaps
+    const byBlock = new Map(); for (const w of P.stretch || []) { if (!byBlock.has(w.block)) byBlock.set(w.block, []); byBlock.get(w.block).push(w); }
+    for (const [k, ws] of byBlock) {
+      const B = padRect(ctx.blocks[k], 1.2), mv = P.blockDy[k] || 0;
+      blocks.push({ box: B, paper: 1 });
+      for (const pc of pieces(B, ws.filter(w => w.bx != null).map(w => ({ x: w.bx, d: w.dx })), ws.filter(w => w.by != null).map(w => ({ y: w.by, d: w.dy }))))
+        blocks.push({ box: pc.src, to: [pc.dst[0], pc.dst[1] + mv, pc.dst[2], pc.dst[3] + mv], over: P.overBlocks.has(k), piece: 1 });
+    }
     // moved lines too are shown as the page's own picture of them (exact look: bold words, its own font)
-    for (const L of ctx.lines) { if (P.owned.has(L.id) || ctx.inBlock.has(L.id)) continue; const d = P.lineDy.get(L.id); if (d) blocks.push({ box: padRect(L.rect, 0.6), dy: d, over: P.overLines.has(L.id), line: 1 }); }
-    e.flowLineDy = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && P.lineDy.get(L.id)).map(L => [L.id, P.lineDy.get(L.id)]));
+    for (const L of ctx.lines) { if (P.owned.has(L.id) || ctx.inBlock.has(L.id)) continue; const d = P.lineDy.get(L.id) || 0, dx = P.lineDx.get(L.id) || 0; if (d || dx) blocks.push({ box: padRect(L.rect, 0.6), dy: d, dx: dx || undefined, over: P.overLines.has(L.id), line: 1 }); }
+    e.flowLineDy = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && (P.lineDy.get(L.id) || P.lineDx.get(L.id))).map(L => [L.id, P.lineDy.get(L.id) || 0]));
+    e.flowLineDx = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && P.lineDx.get(L.id)).map(L => [L.id, P.lineDx.get(L.id)]));
     if (JSON.stringify(blocks) !== JSON.stringify(e.flowBlocks || [])) { e.flowBlocks = blocks; changed = true; }
     if (changed) hooks.redraw?.(e.key);
     const overflow = P.overLines.size + P.overBlocks.size, was = e.flowOver || 0; e.flowOver = overflow;
@@ -276,15 +445,37 @@ export async function reconcile(pv) {
     return { overflow, changed };
   } finally { busy--; }
 }
-function shift(o, d) {
-  if (!d) return;
-  o.rect = [o.rect[0], o.rect[1] + d, o.rect[2], o.rect[3] + d];
+function shift(o, d, dx = 0) {
+  if (!d && !dx) return;
+  o.rect = [o.rect[0] + dx, o.rect[1] + d, o.rect[2] + dx, o.rect[3] + d];
+}
+// A box cut around row lines (y: points below move by d < 0) and column lines (x: points right move by d > 0), each
+// with a thin band beside the line that is stretched over the gap: → [{ src, dst }] covering the whole box
+export function pieces(B, xs, ys) {
+  const segs = (lo, hi, cuts, band, after, ownEnd) => { // (ownEnd: the end of a band that its own line's move takes)
+    const edges = [lo, hi]; for (const c of cuts) { const [a, b] = band(c); if (a > lo && a < hi) edges.push(a); if (b > lo && b < hi) edges.push(b); }
+    const E = [...new Set(edges.map(v => +v.toFixed(3)))].sort((p, q) => p - q), out = [];
+    for (let i = 0; i + 1 < E.length; i++) {
+      const a = E[i], b = E[i + 1]; if (b - a < 0.05) continue;
+      const own = cuts.find(c => { const [p, q] = band(c); return Math.abs(p - a) < 0.01 && Math.abs(q - b) < 0.01; });
+      const sh = cuts.filter(c => c !== own && after(c, a, b)).reduce((t, c) => t + c.d, 0);
+      out.push({ a, b, da: sh + (own && ownEnd === 'a' ? own.d : 0), db: sh + (own && ownEnd === 'b' ? own.d : 0) });
+    }
+    return out;
+  };
+  // x: the band just left of the column line [x − 1.4, x − 0.8]; a piece right of a band's end moves right
+  const X = segs(B[0], B[2], xs, c => [c.x - 1.4, c.x - 0.8], (c, a) => a >= c.x - 0.8 - 0.01, 'b');
+  // y: the band just above the row line [y + 0.8, y + 1.4]; a piece under a band's bottom moves down
+  const Y = segs(B[1], B[3], ys, c => [c.y + 0.8, c.y + 1.4], (c, a, b) => b <= c.y + 0.8 + 0.01, 'a');
+  const out = [];
+  for (const x of X) for (const y of Y) out.push({ src: [x.a, y.a, x.b, y.b], dst: [x.a + x.da, y.a + y.da, x.b + x.db, y.b + y.db] });
+  return out;
 }
 // The whole plan for a page, for saving: the same as on screen, from the page itself
 export async function planFor(entry) {
   const ctx = await pageCtx(entry); if (!ctx) return null;
   const P = layout(ctx, entry.objs);
-  if (![...P.lineDy.values()].some(Boolean) && !P.blockDy.some(Boolean)) return null;
+  if (![...P.lineDy.values()].some(Boolean) && !P.blockDy.some(Boolean) && !P.stretch?.length && !P.lineDx?.size) return null;
   return { ctx, ...P };
 }
 // run reconcile after the current change has been drawn (coalesced per page)

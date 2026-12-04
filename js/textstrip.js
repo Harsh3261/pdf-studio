@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.41.5';
+import { PL } from './lib.js?v=2.42.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -123,7 +123,7 @@ export function stripPage(doc, page, rects) {
 // - moves drawings (boxDy of a painted or clipping path's box: its coordinates are shifted) and pictures and
 //   embedded drawings (boxDy of their box: drawn inside q … cm … Q).
 // → { removed, moved, keptIn: Set of drop indexes where some letters stayed (those still need their cover) }
-export function rewritePage(doc, page, { drop = [], textDy = () => 0, boxDy = () => 0 }) {
+export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = () => 0, boxDy = () => 0, warpOf = () => null }) {
   const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict, PDFRef, PDFNumber } = PL;
   const ctx = doc.context, N = (k) => PDFName.of(k);
   const c = page.node.get(N('Contents')), refs = c instanceof PDFArray ? c.asArray() : c ? [c] : [];
@@ -151,6 +151,7 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, boxDy = ()
   };
   const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   const bboxOf = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const local2 = (m, dx, dy) => { const det = m[0] * m[3] - m[1] * m[2]; if (Math.abs(det) < 1e-9) return null; return [(dx * m[3] - dy * m[2]) / det, (dy * m[0] - dx * m[1]) / det]; }; // v with v·M = (dx, dy)
   const local = (m, dy) => { const det = m[0] * m[3] - m[1] * m[2]; if (Math.abs(det) < 1e-9) return null; return [(-m[2] * dy) / det, (m[0] * dy) / det]; }; // v with v·M = (0, dy)
   const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
   const CONS = new Set(['m', 'l', 'c', 'v', 'y', 're', 'h']), PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
@@ -183,9 +184,18 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, boxDy = ()
       if (dropSet.has(k)) { removed++; drop.forEach((r, i) => { if (inside(x, y, r)) removedIn.add(i); }); continue; } // (taken out below)
       // a row set as one TJ (cells apart by large kerns): the cells starting inside an edited place are taken out,
       // each replaced by a kern of its own width, so what follows stays where it was (needs the font's widths)
+      // moved right or left (a widened column, 2.42.0): a kern before the letters, and one back after them, so what
+      // follows in the line keeps its own place; a row in one TJ moves cell by cell (needs the font's widths)
+      const dxAt = (cx, cy) => textDx(cx, cy) || 0;
+      let kerned = null;
+      if (fs && (op === 'Tj' || op === 'TJ')) {
+        const T0 = mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), upright = Math.abs(T0[1]) < 1e-6 && Math.abs(T0[2]) < 1e-6 && Math.abs(T0[0]) > 1e-6;
+        const arr = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : null) : [a[0]];
+        if (upright && arr) kerned = kernCells(arr, fontW(font), fs, Tc, Tw, T0, dxAt);
+      }
       const cut = op === 'TJ' && Array.isArray(a[0]) && fs && drop.length ? cutCells(a[0], fontW(font), fs, Tc, Tw, mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), (cx, cy) => drop.map((r, i) => inside(cx, cy, r) ? i : -1).filter(i => i >= 0)) : null;
-      if (cut) { edits.push({ start: o.start, end: o.end, text: cut.text }); removed++; cut.hit.forEach(i => removedIn.add(i)); }
-      else drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); });
+      if (cut) { edits.push({ start: o.start, end: o.end, text: kerned ? kernText(cut.text, kerned) : cut.text }); removed++; cut.hit.forEach(i => removedIn.add(i)); }
+      else { drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); }); if (kerned) { edits.push({ start: o.start, end: o.end, text: kerned.text }); moved++; } }
       const d = textDy(x, y);
       const T = mul(tm, ctm); // (the rise is in text space: a page move of d is a rise of d / T[3] for upright text)
       if (d && Math.abs(T[1]) < 1e-6 && Math.abs(T[2]) < 1e-6 && Math.abs(T[3]) > 1e-6) {
@@ -200,6 +210,29 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, boxDy = ()
       if (path.length) {
         const pts = [];
         for (const j of path) { const pa = list[j].args.map(Number), pp = list[j].op; if (pp === 're') { const [x, y, w, h] = pa; pts.push(ap(ctm, x, y), ap(ctm, x + w, y), ap(ctm, x, y + h), ap(ctm, x + w, y + h)); } else for (let q2 = 0; q2 + 1 < pa.length; q2 += 2) pts.push(ap(ctm, pa[q2], pa[q2 + 1])); }
+        // a stretched table (2.42.0): each point moves by its own place – those below the growing row go down, the
+        // others stay – so a column line or side border crossing the row grows instead of being cut or moved whole
+        const W = pts.length ? warpOf(bboxOf(pts)) : null;
+        if (W) {
+          let any = false;
+          for (const j of path) {
+            const pj = list[j], pa = pj.args.map(Number); if (pj.op === 'h') continue;
+            let na;
+            if (pj.op === 're') {
+              const [x, y, w, h] = pa, p0 = ap(ctm, x, y), p1 = ap(ctm, x + w, y + h), d0 = W(p0[0], p0[1]), d1 = W(p1[0], p1[1]);
+              if (!d0[0] && !d0[1] && !d1[0] && !d1[1]) continue;
+              const v0 = local2(ctm, ...d0) || [0, 0], v1 = local2(ctm, ...d1) || [0, 0];
+              na = [x + v0[0], y + v0[1], w + v1[0] - v0[0], h + v1[1] - v0[1]];
+            } else {
+              let moved0 = false; na = pa.slice();
+              for (let q2 = 0; q2 + 1 < pa.length; q2 += 2) { const pp = ap(ctm, pa[q2], pa[q2 + 1]), d = W(pp[0], pp[1]); if (!d[0] && !d[1]) continue; const v = local2(ctm, ...d); if (!v) continue; na[q2] += v[0]; na[q2 + 1] += v[1]; moved0 = true; }
+              if (!moved0) continue;
+            }
+            edits.push({ start: pj.start, end: pj.end, text: `${na.map(fmt).join(' ')} ${pj.op}` }); any = true;
+          }
+          if (any) moved++;
+          path = []; continue;
+        }
         const d = pts.length ? boxDy(bboxOf(pts)) : 0, v = d ? local(ctm, d) : null;
         if (v) {
           for (const j of path) {
@@ -305,3 +338,30 @@ export function cutCells(arr, F, fs, Tc, Tw, M, at) {
   const parts = []; for (const e of out) { if (typeof e === 'number') { if (typeof parts[parts.length - 1] === 'number') parts[parts.length - 1] += e; else parts.push(e); } else parts.push(e); }
   return { text: '[' + parts.map(e => typeof e === 'number' ? fmt(e) : e.hex ? `<${e.str}>` : `(${e.str})`).join(' ') + '] TJ', hit: [...hit] };
 }
+
+// ---------- cells moved sideways (2.42.0: a widened column) ----------
+// the show as a TJ with kerns that move each cell (string run between large kerns) by dxAt(its start) and put the
+// position back after it → { text, ks: [[index, kern]] } | null when nothing moves. Without the font's widths a show
+// moves as a whole, by its start.
+export function kernCells(arr, F, fs, Tc, Tw, M, dxAt) {
+  const els = arr.map(e => typeof e === 'number' || (e && e.str != null) ? e : null); if (els.some(e => e === null)) return null;
+  const sx = M[0]; // (page units per text-space unit along the line)
+  let x = 0, cur = 0, any = false; const out = [];
+  const kern = (d) => -d / sx * 1000 / fs; // a page move of d as a TJ number
+  for (let j = 0; j < els.length; j++) {
+    const e = els[j];
+    if (typeof e === 'number') { out.push(e); x -= e / 1000 * fs; continue; }
+    const startCell = j === 0 || (typeof els[j - 1] === 'number' && els[j - 1] < -1500);
+    if (startCell && (F || j === 0)) { const want = dxAt(M[0] * x + M[4], M[5]); if (want !== cur) { out.push(kern(want - cur)); cur = want; any = true; } }
+    out.push(e);
+    if (F) for (const c of codesOf(e, F.two)) x += F.w(c) / 1000 * fs + Tc + (!F.two && c === 32 ? Tw : 0);
+    else x += 0; // (unknown widths: only the first cell is placed; the rest follow it)
+  }
+  if (!any) return null;
+  if (cur) out.push(kern(-cur)); // (the position after the show as before: what follows keeps its own place)
+  const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
+  const parts = []; for (const e of out) { if (typeof e === 'number') { if (typeof parts[parts.length - 1] === 'number') parts[parts.length - 1] += e; else parts.push(e); } else parts.push(e); }
+  return { text: '[' + parts.map(e => typeof e === 'number' ? fmt(e) : e.hex ? `<${e.str}>` : `(${e.str})`).join(' ') + '] TJ', lead: parts[0], tail: cur };
+}
+// a show cut by cutCells and moved too: the whole show moved by its first cell's move (as rows are cut, cell by cell)
+function kernText(cutText, k) { return typeof k.lead === 'number' ? cutText.replace(/^\[/, `[${Math.round(k.lead * 10000) / 10000} `).replace(/\] TJ$/, ` ${Math.round(-k.lead * 10000) / 10000}] TJ`) : cutText; }

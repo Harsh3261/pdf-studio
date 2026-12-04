@@ -38,6 +38,7 @@ for r in rows:
     esc = lambda t: t.replace('(', '\\(').replace(')', '\\)')
     c._code.append(f'BT {fn} 9 Tf 1 0 0 1 330 {yy} Tm [({esc(r[0])}) -{9000 - 500 * len(r[0])} ({esc(r[1])}) -4000 ({esc(r[2])}) -3000 ({esc(r[3])})] TJ ET')
     yy -= 13
+c.setFont('Helvetica', 9); c.drawString(60, 200, 'Left note'); c.drawString(300, 200, 'Right column text')  # (two columns, one row: not a table)
 c.setFillGray(0.85); c.rect(0, 0, 612, 57, stroke=0, fill=1)  # a footer band reaching just above the bottom margin
 c.setFillGray(0); c.drawString(60, 30, 'Footer line')
 c.showPage(); c.save()
