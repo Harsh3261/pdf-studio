@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.2';
-import { padRect, uid } from './lib.js?v=2.41.2';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.3';
+import { padRect, uid } from './lib.js?v=2.41.3';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -46,7 +46,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.2');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.3');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -208,8 +208,27 @@ export function layout(ctx, objs) {
 // Apply the flow on a page: make, move and remove the moved lines, shift the edits below, list the moved blocks
 // (shown moved by the page view). Called after every change to a page's objects (cheap when nothing flows).
 let busy = 0;
+// An edit whose text now runs over other text of the page (a cell grown into the next one, a line into a label): marked
+// (o.clash), so it is never silent (2.41.3). Only text that stays (not covered by an edit, not moved) counts.
+async function clashes(e) {
+  const eds = e.objs.filter(o => o.type === 'textedit' && !o.moved && !(o.rot || 0) && !isInert(o));
+  let changed = false;
+  if (eds.length) {
+    const ctx = await pageCtx(e); if (!ctx) return false;
+    const P = layout(ctx, e.objs);
+    const still = ctx.lines.filter(L => !P.owned.has(L.id) && !P.lineDy.get(L.id) && !L.ocr);
+    for (const o of eds) {
+      const r = o.rect, hit = still.some(L => { const q = L.rect, w = Math.min(r[2], q[2]) - Math.max(r[0], q[0]), h = Math.min(r[3], q[3]) - Math.max(r[1], q[1]); return w > Math.min(L.size, 4) && h > (q[3] - q[1]) * 0.4; });
+      if (!!o.clash !== hit) { if (hit) o.clash = true; else delete o.clash; changed = true; }
+    }
+  }
+  for (const o of e.objs) if (o.clash && !eds.includes(o)) { delete o.clash; changed = true; }
+  const n = e.objs.filter(o => o.clash).length; if (n !== (e.clashes || 0)) { e.clashes = n; changed = true; }
+  return changed;
+}
 export async function reconcile(pv) {
   const e = pv?.entry; if (!e?.src) return null;
+  if (await clashes(e).catch(() => false)) { hooks.redraw?.(e.key); hooks.props?.(); }
   const anyFlow = e.objs.some(o => o.type === 'textedit' && (o.moved || o.flowDy || deltaOf(o))) || e.flowBlocks?.length;
   if (!anyFlow) return null;
   const ctx = await pageCtx(e); if (!ctx) return null;

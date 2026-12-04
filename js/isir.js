@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.41.2';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.41.2';
-import { redrawAll, V } from './viewer.js?v=2.41.2';
-import { select } from './tools.js?v=2.41.2';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.41.2';
-import { icon } from './icons.js?v=2.41.2';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.41.3';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.41.3';
+import { redrawAll, V } from './viewer.js?v=2.41.3';
+import { select } from './tools.js?v=2.41.3';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.41.3';
+import { icon } from './icons.js?v=2.41.3';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -175,6 +175,17 @@ export async function readDimension(entry, cx, cy) {
   return { text, spec: parseDim(text) };
 }
 
+// placed without its sheet ("Spec sheet: Later"): the dimension it was put on is read and filled in all the same
+export function prefill(o) {
+  if (o.spec.desc || o.spec.nom) return Promise.resolve(false);
+  const e = S.pages.find(p => p.objs.includes(o)), c = [(o.rect[0] + o.rect[2]) / 2, (o.rect[1] + o.rect[3]) / 2];
+  return readDimension(e, c[0], c[1]).then((d) => {
+    if (!d?.spec || o.spec.desc || o.spec.nom) return false;
+    const { general, ...sp } = d.spec; if (!sp.unit) delete sp.unit;
+    const { fit, ...sp2 } = sp; Object.assign(o.spec, sp2); o.fromDrawing = d.text; o.generalTol = !!general; o.fitNote = fit || '';
+    return true;
+  }).catch(() => false);
+}
 // ---------- one balloon's sheet ----------
 export function openBalloon(o, fromDrawing) {
   let saved = false;
@@ -360,9 +371,9 @@ function isirRows(XL) {
 async function exportIsirXlsx() {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
   try {
-    const { makeXlsx } = await import('./xlsx.js?v=2.41.2');
-    const XL = await import('./xlsx.js?v=2.41.2'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
-    (await import('./panels.js?v=2.41.2')).offerFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '', 'Save the ISIR workbook');
+    const { makeXlsx } = await import('./xlsx.js?v=2.41.3');
+    const XL = await import('./xlsx.js?v=2.41.3'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    (await import('./panels.js?v=2.41.3')).offerFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '', 'Save the ISIR workbook');
   } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
 function pickImport(build) {
@@ -376,7 +387,7 @@ const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^
 export async function importActuals(file, build) {
   let rows;
   try {
-    const X = await import('./xlsx.js?v=2.41.2');
+    const X = await import('./xlsx.js?v=2.41.3');
     rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
   } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
   rows = rows.filter(r => r && r.some(v => v !== '' && v != null));
@@ -416,6 +427,6 @@ async function exportIsir(build) {
   const r = await build({ skipRedactConfirm: false, compress: null }); if (!r) return;
   try {
     const bytes = await tableBytes(r.bytes);
-    (await import('./panels.js?v=2.41.2')).offerFile(bytes, `${baseName(S.fileName || 'drawing')} - ISIR.pdf`, 'application/pdf', '', 'Save the ISIR report');
+    (await import('./panels.js?v=2.41.3')).offerFile(bytes, `${baseName(S.fileName || 'drawing')} - ISIR.pdf`, 'application/pdf', '', 'Save the ISIR report');
   } catch (e) { toast('The ISIR PDF could not be made: ' + (e.message || e), true); }
 }

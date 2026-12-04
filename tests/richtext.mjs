@@ -19,7 +19,7 @@ for (const mobile of [false, true]) {
   await p.goto(BASE); await p.waitForSelector('.tile');
   await p.setInputFiles('#fileOpen', `${OUT}/t.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(900);
   await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForTimeout(800);
-  const tap = async (y, x) => { const pt = await p.evaluate(([y, x]) => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const [vx, vy] = pv.vp.convertToViewportPoint(x, y + 3); V.scroller.scrollTop = pv.el.offsetTop + vy - V.scroller.clientHeight / 2; const r0 = pv.el.getBoundingClientRect(); return [r0.left + vx, r0.top + vy]; }, [y, x]); if (mobile) await p.touchscreen.tap(...pt); else await p.mouse.click(...pt); return !!(await p.waitForSelector('textarea', { timeout: 4000 }).catch(() => null)); };
+  const tap = async (y, x) => { const pt = await p.evaluate(([y, x]) => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const [vx, vy] = pv.vp.convertToViewportPoint(x, y + 3); V.scroller.scrollTop = pv.el.offsetTop + vy - V.scroller.clientHeight / 2; const r0 = pv.el.getBoundingClientRect(); return [r0.left + vx, r0.top + vy]; }, [y, x]); const go = () => mobile ? p.touchscreen.tap(...pt) : p.mouse.click(...pt); await go(); if (await p.waitForSelector('textarea', { timeout: 2500 }).catch(() => null)) return true; await p.waitForTimeout(300); await go(); return !!(await p.waitForSelector('textarea', { timeout: 4000 }).catch(() => null)); }; // (an edit already there: a first tap selects it)
   const choose = async (word) => { await p.evaluate((w) => { const t = document.querySelector('textarea'); t.focus(); const i = t.value.indexOf(w); t.setSelectionRange(i, i + w.length); t.dispatchEvent(new Event('select')); }, word); await p.waitForTimeout(300); };
   const press = async (sel) => { const e = await p.waitForSelector(sel, { state: 'visible' }); await e.scrollIntoViewIfNeeded(); if (mobile) await e.tap(); else await e.click(); await p.waitForTimeout(300); };
   const obj = () => p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit'); return { spans: o.spans || null, bold: !!o.bold, text: o.text, open: !!document.querySelector('textarea') }; });
@@ -52,7 +52,8 @@ for (const mobile of [false, true]) {
   ok((o.spans ? o.spans.every(z => z.b) : o.bold), `${tag} nothing chosen: B makes the whole text bold`);
   // a PDF's own font (no bold face): the bold word is set in its look-alike's bold, on screen and saved
   await p.keyboard.press('Escape'); await p.waitForTimeout(400);
-  ok(await tap(400, 100), `${tag} a paragraph in the PDF's own font opens`);
+  const yD = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.moved && /^Embedded/.test(o.text || '')); return o ? 400 + (o.flowDy || 0) : 400; }); // (pushed down by the edit above)
+  ok(await tap(yD, 100), `${tag} a paragraph in the PDF's own font opens`);
   const fam = await p.evaluate(() => { const { S, state } = window.__pdfstudio; const o = S.pages[0].objs.at(-1); return { fam: o.family, doc: !!state.FAMILIES[o.family]?.doc }; });
   await choose('enough'); await press('#propbar [aria-label="Bold"]');
   const sv = await p.evaluate(() => { const t = [...document.querySelectorAll('.obj-textedit tspan')].find(t => t.textContent === 'enough'); return t ? [t.getAttribute('font-weight'), t.getAttribute('font-family')] : null; });
