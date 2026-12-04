@@ -63,7 +63,7 @@ async function run(mobile) {
   // export
   await p.evaluate(() => window.__pdfstudio.Panels.action('isir')); await p.waitForSelector('#sheet[data-kind="isir"]');
   const dl = p.waitForEvent('download', { timeout: 40000 }); await tap('#sheet [data-act="isir-export"]');
-  const mb = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: mobile ? 30000 : 4000 }).catch(() => null); if (mb) await mb.click();
+  const mb = await p.waitForSelector('#sheet[data-kind="file-save"] [data-act="save-download"]', { timeout: 30000 }).catch(() => null); if (mb) await mb.click();
   const f = `${OUT}/sub-${mobile ? 't' : 'd'}.pdf`; await (await dl).saveAs(f);
   const t = text(f, 3), rowsT = [...t.matchAll(/^\s*(\S+)\s+(Length|Bore|Note|Thread)/gm)].map(m => m[1]);
   ok(JSON.stringify(rowsT) === JSON.stringify(['1', '1a', '1b', '2', 'A1', 'A2']), `${tag} ISIR table rows: ${rowsT.join(', ')}`);

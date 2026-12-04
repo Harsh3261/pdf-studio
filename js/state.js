@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.40.1';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.40.2';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -379,7 +379,7 @@ export function setBalloonLook(l) { try { localStorage.setItem('pdfstudio.balloo
 // a balloon's label: typed by you (A1, 12b …), or its number with a sub-letter (3, 3a, 3b …)
 export const bLabel = (o) => (o.label ? String(o.label) : String(o.n) + (o.sub || ''));
 // what the Balloon tool puts down next: a new number, a sub-balloon (3a, 3b …) of the last one, or your own label
-export const balloonNext = { mode: 'next', parent: null, custom: '' };
+export const balloonNext = { mode: 'next', parent: null, custom: '', turn: 0 }; // turn: new balloons turned this many degrees clockwise from upright on screen (a drawing printed sideways)
 // "1a" → "1b", "A9" → "A10", "Z" → "AA", anything else → itself + "-2"
 export function nextLabel(s) {
   s = String(s || ''); let m;
