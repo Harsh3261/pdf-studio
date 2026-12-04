@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.42.1';
-import { padRect, uid } from './lib.js?v=2.42.1';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.43.0';
+import { padRect, uid } from './lib.js?v=2.43.0';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -40,14 +40,16 @@ export function pageCtx(entry) {
     const bottom = v ? v[1] : 0, h = v ? v[3] - v[1] : 792;
     // the footer zone: the lowest 7 % of the page (page numbers, revision lines) is never pushed
     const floor = bottom + h * 0.07;
-    const out = { key: entry.key, lines, blocks, inBlock, floor, rules, vrules, items, right: v ? v[2] : 612 };
+    // the header zone: the top 8 % (running titles, document numbers) – what continues from the page before goes under it
+    const ceil = (v ? v[3] : 792) - h * 0.08;
+    const out = { key: entry.key, lines, blocks, inBlock, floor, ceil, rules, vrules, items, left: v ? v[0] : 0, right: v ? v[2] : 612 };
     ready.set(entry.key, out); return out;
   })());
   return ctxs.get(entry.key);
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.42.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.0');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -292,9 +294,11 @@ export function cellWidth(ctx, L) {
 // Where everything goes. A target (a line, a block, an edit) below a source in the source's column moves by −Δ of
 // that source (down when it grew); the moves of every source above it add up. A line is below when its middle is;
 // a block only when all of it is (a drawing reaching above the edit – a page frame – stays). The footer zone stays.
-export function layout(ctx, objs) {
+export function layout(ctx, objs, opts = {}) {
   const edits = objs.filter(o => o.type === 'textedit' && !o.moved);
   const sources = edits.map(o => ({ id: o.id, cover: home(o), delta: deltaOf(o) })).filter(s => s.delta);
+  // text carried in from the page before (2.43.0): it takes the room it needs under the header; what is below moves down
+  { const ci = objs.find(o => o.carried && o.type === 'text'); if (ci) sources.push({ id: 'carry', cover: [ctx.left, ci.carried.y, ctx.right, ci.carried.y + 0.4], delta: ci.carried.h }); }
   // a cell of a table: its row grows – the rows below move in every column, what is under the table moves as under it
   for (const s of sources) { const t = tableAt(ctx, s.cover); if (t) { s.table = t; s.by = rowBottom(t, s.cover); } }
   const owned = new Set(); for (const o of edits) for (const id of (o.lineIds || [o.lineId])) owned.add(id);
@@ -355,13 +359,15 @@ export function layout(ctx, objs) {
   const hits = (r, b) => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] - 0.5 && b[3] > r[1] + 0.5;
   const contains = (b, r) => b[0] <= r[0] + 0.5 && b[1] <= r[1] + 0.5 && b[2] >= r[2] - 0.5 && b[3] >= r[3] - 0.5;
   const bad = (r0, d) => { if (!d) return false; const r = [r0[0], r0[1] + d, r0[2], r0[3] + d]; return r[1] < ctx.floor || still.some(b => b !== r0 && hits(r, b) && !contains(b, r0)); };
-  const overLines = new Set(ctx.lines.filter(L => !ctx.inBlock.has(L.id) && bad(L.rect, lineDy.get(L.id))).map(L => L.id));
+  // with a page after it (opts.carry): lines pushed past the footer zone go on to that page – not marked, carried
+  const offLines = new Set(opts.carry ? ctx.lines.filter(L => !owned.has(L.id) && !ctx.inBlock.has(L.id) && (lineDy.get(L.id) || 0) < 0 && (L.rect[1] + L.rect[3]) / 2 + lineDy.get(L.id) < ctx.floor).map(L => L.id) : []);
+  const overLines = new Set(ctx.lines.filter(L => !ctx.inBlock.has(L.id) && !offLines.has(L.id) && bad(L.rect, lineDy.get(L.id))).map(L => L.id));
   const overBlocks = new Set(ctx.blocks.map((b, k) => bad(b, blockDy[k]) ? k : -1).filter(k => k >= 0));
   // a stretched table's bottom pushed into the footer zone or onto what stays: marked as its block
   for (const w of stretch) { const B = w.box, low = [B[0], B[1] + w.dy, B[2], w.by + w.dy]; if (low[1] < ctx.floor || still.some(b => b !== B && hits(low, b) && !contains(B, b))) overBlocks.add(w.block); }
   // a widened table running past the page's edge: marked
   for (const w of widenOf(ctx, objs)) if (w.table.box[2] + w.dx > (ctx.right ?? 612) - 2) { if (w.table.kind === 'ruled') overBlocks.add(w.table.block); else for (const L of w.table.cells) if (L.rect[0] > w.bx - 0.5) overLines.add(L.id); }
-  return { sources, owned, lineDy, blockDy, objDy, objBlock, overLines, overBlocks, stretch, lineDx, objDx };
+  return { sources, owned, lineDy, blockDy, objDy, objBlock, overLines, overBlocks, stretch, lineDx, objDx, offLines };
 }
 // Apply the flow on a page: make, move and remove the moved lines, shift the edits below, list the moved blocks
 // (shown moved by the page view). Called after every change to a page's objects (cheap when nothing flows).
@@ -373,7 +379,7 @@ let busy = 0;
 // moved down or sideways by an edit.
 const OWN = { marker: (o) => o.balloon ? 'a balloon' : 'a marker', stamp: () => 'a stamp', note: () => 'a note', image: () => 'a picture', field: () => 'a form field', mark: () => 'a mark', text: () => 'a text box' };
 async function clashes(e) {
-  const cands = e.objs.filter(o => (o.type === 'textedit' && !o.moved && !isInert(o)) || (o.type === 'text' && (o.text || '').trim() && !o.description && !S.report));
+  const cands = e.objs.filter(o => (o.type === 'textedit' && !o.moved && !isInert(o)) || (o.type === 'text' && !o.carried && (o.text || '').trim() && !o.description && !S.report));
   let changed = false;
   if (cands.length) {
     const ctx = await pageCtx(e); if (!ctx) return false;
@@ -415,12 +421,15 @@ async function clashes(e) {
 export async function reconcile(pv) {
   const e = pv?.entry; if (!e?.src) return null;
   if (await clashes(e).catch(() => false)) { hooks.redraw?.(e.key); hooks.props?.(); }
-  const anyFlow = e.objs.some(o => o.type === 'textedit' && (o.moved || o.flowDy || deltaOf(o))) || e.flowBlocks?.length;
-  if (!anyFlow) return null;
+  const anyFlow = e.objs.some(o => (o.type === 'textedit' && (o.moved || o.flowDy || deltaOf(o) || o.fit != null)) || o.carried) || e.flowBlocks?.length;
+  const next = nextOf(e);
+  if (!anyFlow) { if (next && clearCarried(next, e.key)) hooks.changed?.(next.key); return null; }
   const ctx = await pageCtx(e); if (!ctx) return null;
   if (busy) return null; busy++;
+  let nextChanged = false;
   try {
-    const P = layout(ctx, e.objs);
+    const carry = !!next && S.flowNext !== false;
+    const P = layout(ctx, e.objs, { carry });
     let changed = false;
     // moved lines (outside blocks): retyped where they now go (on screen; the saved file moves the page's own letters)
     const movedBy = new Map(e.objs.filter(o => o.moved).map(o => [o.lineId, o]));
@@ -436,6 +445,7 @@ export async function reconcile(pv) {
       if ((o.flowDy || 0) !== d || (o.flowDx || 0) !== dx) { shift(o, d - (o.flowDy || 0), dx - (o.flowDx || 0)); o.flowDy = d; o.flowDx = dx || undefined; changed = true; }
       const bad = P.overLines.has(L.id);
       if (!!o.over !== bad) { if (bad) o.over = true; else delete o.over; changed = true; } // (marked red on the page until it fits again)
+      const gone = P.offLines.has(L.id); if (!!o.gone !== gone) { if (gone) o.gone = true; else delete o.gone; changed = true; } // (carried on to the next page)
     }
     // edits move with the text around them (inside a block: their cover too, over the block's moved picture)
     for (const o of e.objs) {
@@ -461,16 +471,71 @@ export async function reconcile(pv) {
         blocks.push({ box: pc.src, to: [pc.dst[0], pc.dst[1] + mv, pc.dst[2], pc.dst[3] + mv], over: P.overBlocks.has(k), piece: 1 });
     }
     // moved lines too are shown as the page's own picture of them (exact look: bold words, its own font)
-    for (const L of ctx.lines) { if (P.owned.has(L.id) || ctx.inBlock.has(L.id)) continue; const d = P.lineDy.get(L.id) || 0, dx = P.lineDx.get(L.id) || 0; if (d || dx) blocks.push({ box: padRect(L.rect, 0.6), dy: d, dx: dx || undefined, over: P.overLines.has(L.id), line: 1 }); }
+    for (const L of ctx.lines) { if (P.owned.has(L.id) || ctx.inBlock.has(L.id)) continue; const d = P.lineDy.get(L.id) || 0, dx = P.lineDx.get(L.id) || 0; if (P.offLines.has(L.id)) blocks.push({ box: padRect(L.rect, 0.6), paper: 1 }); else if (d || dx) blocks.push({ box: padRect(L.rect, 0.6), dy: d, dx: dx || undefined, over: P.overLines.has(L.id), line: 1 }); }
+    // an edit grown past the footer zone, with a page after it: what does not fit continues there (o.fit: lines kept)
+    const tails = [];
+    for (const o of e.objs) {
+      if (o.type !== 'textedit' || o.moved || o.pinned || (o.rot || 0)) continue;
+      let fit = null;
+      if (carry && o.rect[1] < ctx.floor - 0.5) {
+        const n = (o.spans ? layoutRich(o).length : layoutLines(o).length), lh = lineH(o);
+        const k = Math.max(0, Math.min(n, Math.floor((o.rect[3] - ctx.floor) / lh + 0.05)));
+        if (k < n) { fit = k; tails.push({ o, k, top: o.rect[3] - k * lh }); }
+      }
+      if ((o.fit ?? null) !== fit) { if (fit == null) delete o.fit; else o.fit = fit; changed = true; }
+    }
+    if (next) nextChanged = await carryTo(pv, e, next, carry ? [...tails, ...ctx.lines.filter(L => P.offLines.has(L.id)).map(L => ({ L, top: L.rect[3] + (P.lineDy.get(L.id) || 0) }))] : []);
     e.flowLineDy = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && (P.lineDy.get(L.id) || P.lineDx.get(L.id))).map(L => [L.id, P.lineDy.get(L.id) || 0]));
     e.flowLineDx = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && P.lineDx.get(L.id)).map(L => [L.id, P.lineDx.get(L.id)]));
     if (JSON.stringify(blocks) !== JSON.stringify(e.flowBlocks || [])) { e.flowBlocks = blocks; changed = true; }
     if (changed) hooks.redraw?.(e.key);
     const overflow = P.overLines.size + P.overBlocks.size, was = e.flowOver || 0; e.flowOver = overflow;
     if (overflow !== was) hooks.props?.();
+    if (nextChanged) { const n = next.objs.filter(o => o.carried?.from === e.key).length; if (n) hooks.toast?.(`${n} ${n > 1 ? 'lines continue' : 'line continues'} on page ${S.pages.indexOf(next) + 1}.`); }
     if (overflow > was) hooks.toast?.(`${overflow} ${overflow > 1 ? 'things' : 'thing'} pushed down no longer fit${overflow > 1 ? '' : 's'} – into text or a drawing that stays, or the footer. Marked red: shorten the text, or choose “Text below: stays”.`, true);
     return { overflow, changed };
-  } finally { busy--; }
+  } finally { busy--; if (nextChanged) hooks.changed?.(next.key); }
+}
+// ---------- carried to the next page (2.43.0) ----------
+// the page after this one, if it is one of a PDF (text can go there)
+function nextOf(e) { const i = S.pages.indexOf(e); const n = i >= 0 ? S.pages[i + 1] : null; return n?.src ? n : null; }
+function clearCarried(next, from) { const n0 = next.objs.length; next.objs = next.objs.filter(o => o.carried?.from !== from); return next.objs.length !== n0; }
+// Put what goes on to the next page there: under its header, top to bottom as it was, the same look (the PDF's font);
+// the next page's own text and drawings below that place move down to make room (layout: the 'carry' source).
+async function carryTo(pv, e, next, items) {
+  const was = JSON.stringify(next.objs.filter(o => o.carried?.from === e.key).map(o => [o.text, o.rect.map(v => +v.toFixed(1))]));
+  const made = [];
+  if (items.length) {
+    const c2 = await pageCtx(next); if (!c2) return false;
+    // the next page's first content under its header: the carried text goes just above it
+    const tops = [...c2.lines.filter(L => !L.ocr).map(L => L.rect[3]), ...c2.blocks.map(b => b[3])].filter(t => t < c2.ceil);
+    const y = (tops.length ? Math.max(...tops) : c2.ceil) + 0.5;
+    items.sort((a, b) => b.top - a.top);
+    let cur = y, prevBottom = null;
+    for (const it of items) {
+      if (prevBottom != null) cur -= Math.max(0, prevBottom - it.top); // (the room between them, as it was)
+      let o;
+      if (it.L) {
+        const m = hooks.lineObject?.(pv, it.L)?.o; if (!m) continue;
+        const h = it.L.rect[3] - it.L.rect[1];
+        o = { type: 'text', text: m.text, family: m.family, size: m.size, color: m.color, bold: !!m.bold, italic: !!m.italic, rot: 0, rect: [it.L.rect[0], cur - h, it.L.rect[2] + 2, cur] };
+        prevBottom = it.top - h;
+      } else {
+        const t = it.o, lh = lineH(t), lines = t.spans ? layoutRich(t).map(l => l.segs.map(z => z.t).join('')) : layoutLines(t), rest = lines.slice(it.k);
+        const h = rest.length * lh + 2;
+        o = { type: 'text', text: rest.join(t.wrapW ? ' ' : '\n'), family: t.family, size: t.size, color: t.color, bold: !!t.bold, italic: !!t.italic, rot: 0, ...(t.wrapW ? { wrapW: t.wrapW } : {}), ...(t.lead ? { lead: t.lead } : {}), align: t.align, rect: [t.rect[0], cur - h, t.rect[2], cur] };
+        prevBottom = it.top - rest.length * lh;
+      }
+      cur = o.rect[1];
+      o.id = uid(); made.push(o);
+    }
+    const h = y - cur + (made.length ? (made[0].size || 10) * 0.6 : 0);
+    for (const o of made) o.carried = { from: e.key, y, h: +h.toFixed(2) };
+  }
+  const now = JSON.stringify(made.map(o => [o.text, o.rect.map(v => +v.toFixed(1))]));
+  if (now === was) return false;
+  next.objs = [...next.objs.filter(o => o.carried?.from !== e.key), ...made];
+  return true;
 }
 function shift(o, d, dx = 0) {
   if (!d && !dx) return;
@@ -501,8 +566,8 @@ export function pieces(B, xs, ys) {
 // The whole plan for a page, for saving: the same as on screen, from the page itself
 export async function planFor(entry) {
   const ctx = await pageCtx(entry); if (!ctx) return null;
-  const P = layout(ctx, entry.objs);
-  if (![...P.lineDy.values()].some(Boolean) && !P.blockDy.some(Boolean) && !P.stretch?.length && !P.lineDx?.size) return null;
+  const P = layout(ctx, entry.objs, { carry: !!nextOf(entry) && S.flowNext !== false });
+  if (![...P.lineDy.values()].some(Boolean) && !P.blockDy.some(Boolean) && !P.stretch?.length && !P.lineDx?.size && !P.offLines?.size) return null;
   return { ctx, ...P };
 }
 // run reconcile after the current change has been drawn (coalesced per page)
