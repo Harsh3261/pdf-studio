@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.41.1';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.41.1';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.41.1';
-import * as Flow from './flow.js?v=2.41.1';
-import * as SH from './shapes.js?v=2.41.1';
-import * as UserFonts from './userfonts.js?v=2.41.1';
-import * as DocFonts from './docfonts.js?v=2.41.1';
-import * as Marks from './marks.js?v=2.41.1';
-import * as DocInfo from './docinfo.js?v=2.41.1';
-import * as IsirData from './isirdata.js?v=2.41.1';
-import * as Measure from './measure.js?v=2.41.1';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.41.2';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.41.2';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.41.2';
+import * as Flow from './flow.js?v=2.41.2';
+import * as SH from './shapes.js?v=2.41.2';
+import * as UserFonts from './userfonts.js?v=2.41.2';
+import * as DocFonts from './docfonts.js?v=2.41.2';
+import * as Marks from './marks.js?v=2.41.2';
+import * as DocInfo from './docinfo.js?v=2.41.2';
+import * as IsirData from './isirdata.js?v=2.41.2';
+import * as Measure from './measure.js?v=2.41.2';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -279,15 +279,23 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     if (!o.text) return;
     const f = frame(o.rect, o.rot || 0);
     const color = rgb(...hexToRgb(o.color));
-    if (o.spans) { // rich text: each bold/italic segment drawn with that real face, positions from the shared layout
+    if (o.spans) { // rich text: each bold/italic/colour segment drawn with that real face, positions from the shared layout
       const L = layoutRich(o);
       for (let i = 0; i < L.length; i++) {
         const v = ASC * o.size + i * lineH(o), bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
-        const segRuns = [];
-        for (const sg of L[i].segs) segRuns.push(...await fontRuns(doc, fonts, { ...o, bold: sg.b, italic: sg.i }, sg.t));
-        const total = segRuns.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0);
-        let adv = o.align === 'center' ? Math.max(0, (f.W - total) / 2) : 0;
-        for (const r of segRuns) { if (r.text) page.drawText(r.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: r.font, color, rotate: degrees(f.rot), opacity: op }); adv += r.font.widthOfTextAtSize(r.text, o.size); }
+        const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
+        // pieces: words and spaces of each segment, each with its face and colour
+        const pcs = [];
+        const just = o.align === 'justify' && !L[i].end && L[i].segs.some(sg => /\s/.test(sg.t)); // (else each segment written whole)
+        for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c }); // (spaces written too: copy and search keep the words apart)
+        const wOf = (pc) => pc.runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0);
+        const total = pcs.reduce((w, pc) => w + wOf(pc), 0), nsp = pcs.filter(pc => pc.sp).length;
+        const gap = just && nsp ? Math.max(0, (f.W - 1 - ind - total) / nsp) : 0;
+        let adv = o.align === 'center' ? Math.max(0, (f.W - total) / 2) : ind;
+        for (const pc of pcs) {
+          for (const r of pc.runs) { if (r.text) page.drawText(r.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: r.font, color: pc.c ? rgb(...hexToRgb(pc.c)) : color, rotate: degrees(f.rot), opacity: op }); adv += r.font.widthOfTextAtSize(r.text, o.size); }
+          if (pc.sp) adv += gap;
+        }
       }
       return;
     }
@@ -580,7 +588,7 @@ export async function buildPdf(opts = {}) {
     if (te.length || flowPlan) {
       const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => Flow.home(o));
       try {
-        const TS = await import('./textstrip.js?v=2.41.1');
+        const TS = await import('./textstrip.js?v=2.41.2');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? flowPlan.blockDy[k] : 0; } : () => 0;

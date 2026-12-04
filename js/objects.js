@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.41.1';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.41.1';
-import * as SH from './shapes.js?v=2.41.1';
-import * as Measure from './measure.js?v=2.41.1';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.41.2';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.41.2';
+import * as SH from './shapes.js?v=2.41.2';
+import * as Measure from './measure.js?v=2.41.2';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -103,10 +103,13 @@ export function paraEnds(o) {
 function textGroup(o, g) {
   const f = frame(o.rect, o.rot || 0);
   const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
-  if (o.spans) { // rich text: one <text> per line, a <tspan> per bold/italic segment (real faces, no synthesis)
+  if (o.spans) { // rich text: one <text> per line, a <tspan> per bold/italic/colour segment (real faces, no synthesis)
     layoutRich(o).forEach((L, i) => {
-      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : 0, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre' }, tg);
-      for (const sg of L.segs) { const cf = cssFont({ ...o, bold: sg.b, italic: sg.i }); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style }, t); ts.textContent = sg.t; }
+      const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
+      const nsp = L.segs.reduce((n, sg) => n + (sg.t.match(/\s+/g) || []).length, 0);
+      const jw = o.align === 'justify' && !L.end && nsp ? (f.W - 1 - ind - L.w) / nsp : 0;
+      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : ind, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre', ...(jw > 0 ? { 'word-spacing': jw } : {}) }, tg);
+      for (const sg of L.segs) { const cf = cssFont(segFace(o, sg)); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style, ...(sg.c ? { fill: sg.c } : {}) }, t); ts.textContent = sg.t; }
     });
     if (!o.text && o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: 'rgba(124,108,255,.06)', stroke: '#8b7bff', 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg); }
     return tg;
@@ -212,7 +215,7 @@ export function drawObj(o, g, entry, covered) {
       if (!o.coverDrawn) svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);
     // fallthrough
     case 'text':
-      if (o.id !== S.editingId) textGroup(o, root);
+      if (o.id !== S.editingId || o.spans || S.editDocked) textGroup(o, root); // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
       // a line pushed down (Flow) that no longer fits: marked on screen (never saved)
       if (o.over) svgEl('rect', { x: o.rect[0] - 1, y: o.rect[1] - 1, width: o.rect[2] - o.rect[0] + 2, height: o.rect[3] - o.rect[1] + 2, fill: 'rgba(220,40,40,.08)', stroke: '#d42828', 'stroke-width': 1.2, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'flow-over', style: 'pointer-events:none' }, root);
       hitRect(o.rect, root);

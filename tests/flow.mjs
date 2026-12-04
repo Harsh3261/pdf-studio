@@ -9,7 +9,7 @@
 // 3) Enter in the heading: everything below moves down by the heading's line too; Undo puts it back;
 // 4) "Text below: stays" puts the lines back; on again, they move again;
 // 5) a moved paragraph tapped is edited where it now is; a sentence deleted pulls the text below up again;
-// 6) a paragraph with a bold phrase is edited as a line (its bold would be lost);
+// 6) a paragraph with a bold phrase opens as a paragraph, its bold phrase kept bold (2.41.2; before: edited as a line);
 // 7) saved: every word once (the old letters are taken out of the page, not only covered), the new sentence there,
 //    the moved line lower by the line spacing (pdftotext -bbox), qpdf clean.
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
@@ -126,11 +126,11 @@ async function run(mobile) {
   await p.evaluate(() => document.querySelector('#btnUndo').click()); await p.waitForTimeout(400); await p.evaluate(() => window.__pdfstudio.Flow?.settled?.()); await p.waitForTimeout(300);
   all = await objs();
 
-  // 6) a paragraph with a bold phrase: edited as a line
+  // 6) a paragraph with a bold phrase: a paragraph, the phrase still bold
   if (process.env.DBG) console.log('safe', ySafe, JSON.stringify((await objs()).filter(x => /^Wear/.test(x.t || ''))));
   await editMode(); ok(await tap(ySafe), `${tag} the line with a bold phrase opens`);
-  o = (await objs()).find(x => /^Wear safety glasses/.test(x.t || '') && !x.moved);
-  ok(o && !o.para, `${tag} …as a line (its bold phrase would be lost as a paragraph)`);
+  o = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(x => /^Wear safety glasses/.test(x.text || '') && !x.moved); return o && { para: o.para?.n, bold: (o.spans || []).filter(z => z.b).map(z => z.t), plain: (o.spans || []).filter(z => !z.b).length }; });
+  ok(o && o.para >= 2 && o.bold.length >= 1 && o.plain >= 1, `${tag} …as a paragraph, its bold phrase still bold (${JSON.stringify(o)})`);
   await esc();
 
   if (process.env.DBG) console.log('before save', JSON.stringify((await objs()).map(x => [x.t?.slice(0, 40), x.dy, x.moved, x.para])));
