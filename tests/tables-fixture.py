@@ -1,6 +1,7 @@
 # Made-up table fixture (2.41.1): rows written as one string padded with spaces, and rows whose columns sit just over
 # a word space apart; no rules between rows. Neither must be taken as a paragraph.
 import sys
+from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
 c = canvas.Canvas(sys.argv[1], pagesize=letter)
@@ -24,6 +25,13 @@ para = ['This is an ordinary paragraph of running text that wraps across several
         'the change that keeps tables out of paragraph editing in this release of the application.']
 for s in para: c.drawString(60, y, s); y -= 12
 # Section C: each row's cells in one TJ, the column gaps written as large kerns (the common report-generator layout)
+# Section D: a paragraph in an embedded font (a PDF's own font, regular face only)
+from reportlab.pdfbase.ttfonts import TTFont
+pdfmetrics.registerFont(TTFont('LibSans', '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'))
+c.setFont('LibSans', 9); yd = 400
+for s in ['Embedded font paragraph with enough running words to wrap over more than one line so it is',
+          'taken as a paragraph, and a word in it can be set bold or italic though the font has no bold.']:
+    c.drawString(60, yd, s); yd -= 12
 fn = '/FC'  # a Helvetica with its widths written out (added below, as embedded fonts carry them)
 yy = 700
 for r in rows:
