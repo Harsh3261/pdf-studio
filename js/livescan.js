@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.5';
-import { S, emit } from './state.js?v=2.43.5';
-import { toast } from './ui.js?v=2.43.5';
-import { icon } from './icons.js?v=2.43.5';
-import { showEmpty, updateChrome } from './app.js?v=2.43.5';
-import { scrollToPage } from './viewer.js?v=2.43.5';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.43.5';
-import * as Report from './report.js?v=2.43.5';
-import * as Ocr from './ocr.js?v=2.43.5';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.6';
+import { S, emit } from './state.js?v=2.43.6';
+import { toast } from './ui.js?v=2.43.6';
+import { icon } from './icons.js?v=2.43.6';
+import { showEmpty, updateChrome } from './app.js?v=2.43.6';
+import { scrollToPage } from './viewer.js?v=2.43.6';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.43.6';
+import * as Report from './report.js?v=2.43.6';
+import * as Ocr from './ocr.js?v=2.43.6';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -25,7 +25,7 @@ export const liveSupported = () => !!navigator.mediaDevices?.getUserMedia && win
 let cam = null;
 export function liveState() { // for the tests
   if (!cam) return null;
-  return { shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
+  return { burst: cam.lastBurst || null, shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
 }
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -112,6 +112,8 @@ async function startStream() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (cam !== c) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream; c.video.srcObject = stream;
+    // keep focusing as the page moves, where the camera lets a page choose (Android; an iPhone focuses by itself)
+    try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities?.(); if (cap?.focusMode?.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch { }
     await c.video.play().catch(() => { });
     const t0 = Date.now(); while (!c.video.videoWidth && Date.now() - t0 < 6000) await new Promise(r => setTimeout(r, 50));
     if (!c.video.videoWidth) throw Object.assign(new Error('The camera sent no picture.'), { name: 'NotReadableError' });
@@ -154,6 +156,30 @@ export function closeLive() {
 }
 
 const schedule = (ms) => { if (!cam) return; clearTimeout(cam.timer); cam.timer = setTimeout(tick, ms ?? Math.max(70, cam.cost * 1.5)); };
+// a short burst: a few frames in a row, the sharpest kept (2.43.6) – a picture taken while the camera was still
+// focusing, or the moment the shutter was tapped (the phone moves a little), came out soft. The page's own part of
+// each frame is judged (q: its corners in the video), else the whole frame. The kept frame ends up in c.big.
+async function sharpestFrame(n, gap, q, max) {
+  const c = cam, v = c.video, vw = v.videoWidth, vh = v.videoHeight, k = Math.min(1, max / Math.max(vw, vh)), w = Math.round(vw * k), h = Math.round(vh * k);
+  c.big ??= document.createElement('canvas'); c.big2 ??= document.createElement('canvas');
+  let best = null, bs = -1, scores = [];
+  for (let i = 0; i < n; i++) {
+    if (i) await new Promise(r => setTimeout(r, gap));
+    if (!cam || cam !== c || !c.stream) break;
+    const t = best === c.big ? c.big2 : c.big; if (t.width !== w || t.height !== h) { t.width = w; t.height = h; }
+    t.getContext('2d').drawImage(v, 0, 0, w, h);
+    let sc = 0;
+    try {
+      c.shc ??= document.createElement('canvas'); const ks = Math.min(1, 1000 / Math.max(w, h)); c.shc.width = Math.round(w * ks); c.shc.height = Math.round(h * ks);
+      const g = c.shc.getContext('2d', { willReadFrequently: true }); g.drawImage(t, 0, 0, c.shc.width, c.shc.height); const im = g.getImageData(0, 0, c.shc.width, c.shc.height);
+      sc = (q ? sharpness(warp(im, q.map(([x, y]) => [x * k * ks, y * k * ks]), 400, 518)) : sharpness(im)) ?? 0;
+    } catch { sc = 0; }
+    scores.push(+sc.toFixed(3)); if (sc > bs) { bs = sc; best = t; }
+  }
+  if (best && best !== c.big) [c.big, c.big2] = [c.big2, c.big];
+  freeCanvas(c.big2); c.big2 = null; c.lastBurst = scores;
+  return [c.big.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.big.width, c.big.height), k];
+}
 function frameTo(canvas, max) { // current video frame → canvas (long side ≤ max) → ImageData
   const v = cam.video, vw = v.videoWidth, vh = v.videoHeight, k = Math.min(1, max / Math.max(vw, vh)), w = Math.round(vw * k), h = Math.round(vh * k);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -239,9 +265,9 @@ async function capture(how, sig, warn) {
   c.hint(c.photo ? 'Taking the photo…' : how === 'auto' ? 'Captured – straightening…' : 'Straightening…'); progress(1);
   let reviewing = false;
   try {
-    await new Promise(r => setTimeout(r, 30));
-    c.big ??= document.createElement('canvas');
-    const [full] = frameTo(c.big, c.photo ? 3000 : 4096), W = full.width, H = full.height;
+    // a tap on the shutter shakes the phone a little: let it settle, then take the sharpest of a short burst
+    await new Promise(r => setTimeout(r, how === 'hand' ? 220 : 30));
+    const [full] = await sharpestFrame(how === 'hand' ? 6 : 4, 60, c.photo ? null : c.raw, c.photo ? 3000 : 4096), W = full.width, H = full.height;
     if (c.photo) {
       const blob = await new Promise(r => c.big.toBlob(r, 'image/jpeg', 0.9));
       freeCanvas(c.big); c.big = null;

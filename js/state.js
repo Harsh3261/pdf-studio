@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.43.5';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.43.6';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -89,13 +89,36 @@ export const lookOf = (o) => JSON.stringify(o.spans?.length ? [...LOOK.map(k => 
 export const isInert = (o) => o.type === 'textedit' && !!o.para && !o.moved && !o.pinned && o.look0 === lookOf(o) && !o.flowDy;
 
 const mctx = document.createElement('canvas').getContext('2d');
+// widths remembered (2.43.6: every letter typed measured the whole text again, word by word – slow on an iPhone);
+// forgotten when a font finishes loading (a width measured before it came is the stand-in's)
+const MW = new Map(); let MWgen = 0;
+try { document.fonts?.addEventListener('loadingdone', () => { MW.clear(); MWgen++; }); } catch { }
+// is the face used here (family, weight, style) loaded? (a list kept, read again when fonts are added or finish)
+let FL = null, FLat = -1;
+const faceLoaded = (f) => {
+  const fs = document.fonts; if (!fs) return true;
+  if (!FL || FLat !== fs.size) { FL = new Set(); for (const x of fs) if (x.status === 'loaded') { const fam = x.family.replace(/["']/g, ''), wt = String(x.weight).replace('normal', '400').replace('bold', '700'), st = x.style === 'oblique' ? 'italic' : x.style; for (const w of / /.test(wt) ? ['400', '700'] : [wt]) FL.add(`${fam}|${w}|${st}`); } FLat = fs.size; }
+  const w = String(f.weight) === 'bold' ? '700' : String(f.weight) === 'normal' ? '400' : String(f.weight);
+  if (FL.has(`${f.family}|${w}|${f.style}`)) return true;
+  // a family not from a font file (a system font): nothing to wait for
+  for (const x of fs) if (x.family.replace(/["']/g, '') === f.family) return false;
+  return true;
+};
+try { document.fonts?.addEventListener('loadingdone', () => { FL = null; }); } catch { }
 export function measure(str, o) {
-  const f = cssFont(o);
-  mctx.font = `${f.style} ${f.weight} 100px "${f.family}"`;
-  return mctx.measureText(str).width / 100 * o.size;
+  const f = cssFont(o), font = `${f.style} ${f.weight} 100px "${f.family}"`, fs = document.fonts, k = font + '\u0001' + (fs?.size ?? 0) + '\u0001' + str; // (a font added since: measured again)
+  let w = MW.get(k);
+  if (w == null) { mctx.font = font; w = mctx.measureText(str).width; let ready = true; try { ready = fs.status !== 'loading' && faceLoaded(f); } catch { } if (ready) { if (MW.size > 20000) MW.clear(); MW.set(k, w); } } // (kept only once its font is here: a stand-in's widths are never kept)
+  return w / 100 * o.size;
 }
 // Lines as drawn: explicit line breaks, plus word-wrap when the box has a fixed width (o.wrapW, captions).
+const LL = new WeakMap(); // (the lines of a box, kept while its text, width and look stay the same – asked many times a keystroke)
 export function layoutLines(o) {
+  const k = (o.text || '') + '\u0001' + o.wrapW + '|' + o.indent + '|' + o.size + '|' + o.family + '|' + o.bold + '|' + o.italic + '|' + (o.spans ? JSON.stringify(o.spans) : '') + '|' + MWgen + '|' + (document.fonts?.size ?? 0) + (document.fonts?.status === 'loading' ? 'L' : '');
+  const c = LL.get(o); if (c && c.k === k) return c.v.slice();
+  const v = layoutLines0(o); LL.set(o, { k, v }); return v.slice();
+}
+function layoutLines0(o) {
   if (o.spans) return layoutRich(o).map(l => l.segs.map(s => s.t).join(''));
   const paras = (o.text || '').split('\n');
   if (!o.wrapW) return paras;
