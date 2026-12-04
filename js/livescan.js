@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.6';
-import { S, emit } from './state.js?v=2.43.6';
-import { toast } from './ui.js?v=2.43.6';
-import { icon } from './icons.js?v=2.43.6';
-import { showEmpty, updateChrome } from './app.js?v=2.43.6';
-import { scrollToPage } from './viewer.js?v=2.43.6';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.43.6';
-import * as Report from './report.js?v=2.43.6';
-import * as Ocr from './ocr.js?v=2.43.6';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.7';
+import { S, emit } from './state.js?v=2.43.7';
+import { toast } from './ui.js?v=2.43.7';
+import { icon } from './icons.js?v=2.43.7';
+import { showEmpty, updateChrome } from './app.js?v=2.43.7';
+import { scrollToPage } from './viewer.js?v=2.43.7';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe } from './scan.js?v=2.43.7';
+import * as Report from './report.js?v=2.43.7';
+import * as Ocr from './ocr.js?v=2.43.7';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -65,7 +65,7 @@ export async function openLive(opts = {}) {
   const thumb = el('button', { type: 'button', class: 'cam-thumb empty', 'data-act': 'cam-done-thumb', 'aria-label': 'Finish scanning' }, el('img', { alt: '' }), el('span', { class: 'cam-count', text: '0' }));
   const doneB = el('button', { type: 'button', class: 'cam-done', 'data-act': 'cam-done', text: 'Done' });
   const retake = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-retake', hidden: '', html: icon('undo') + '<span>Retake</span>' });
-  const modes = el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); } })));
+  const modes = el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; rememberLook(); for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); } })));
   const errBox = el('div', { class: 'cam-err', hidden: '' });
   const reviewB = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-review', 'aria-pressed': String(reviewPref()), text: 'Check each page: ' + (reviewPref() ? 'on' : 'off') });
   root.append(
@@ -156,6 +156,8 @@ export function closeLive() {
 }
 
 const schedule = (ms) => { if (!cam) return; clearTimeout(cam.timer); cam.timer = setTimeout(tick, ms ?? Math.max(70, cam.cost * 1.5)); };
+// a picture at another size (the check shows the page at twice its size for black & white)
+function scaleTo(img, w, h) { const a = document.createElement('canvas'); a.width = img.width; a.height = img.height; a.getContext('2d').putImageData(img, 0, 0); const b = document.createElement('canvas'); b.width = w; b.height = h; const g = b.getContext('2d'); g.drawImage(a, 0, 0, w, h); const out = g.getImageData(0, 0, w, h); freeCanvas(a); freeCanvas(b); return out; }
 // a short burst: a few frames in a row, the sharpest kept (2.43.6) – a picture taken while the camera was still
 // focusing, or the moment the shutter was tapped (the phone moves a little), came out soft. The page's own part of
 // each frame is judged (q: its corners in the video), else the whole frame. The kept frame ends up in c.big.
@@ -335,14 +337,18 @@ function showReview() {
   const zoom = zoomable(pic);
   render();
   const n = c.pages.length + 1, what = p.photo ? `Photo ${n}` : `Page ${n}`;
-  const modes = p.photo ? null : el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); render(); } })));
+  // the look (2.43.7): presets, Adjust (brightness, contrast, shadows, highlights, colour, warmth, sharpness), Reset,
+  // and Before held (the page as photographed); Rotate a quarter turn
+  const before = (on) => { const cv = pic.querySelector('canvas'); if (!cv) return; if (on) cv.getContext('2d').putImageData(p.flat.width === cv.width ? p.flat : scaleTo(p.flat, cv.width, cv.height), 0, 0); else cv.getContext('2d').putImageData(reviewEnhanced, 0, 0); };
+  const modes = p.photo ? null : lookControls({ change: () => { for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === prefs.mode)); render(); }, before });
+  const turnB = p.photo ? null : el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-rotate', html: icon('rotr') + '<span>Rotate</span>', onclick: () => { p.flat = turnImage(p.flat, 1); p.turn = ((p.turn || 0) + 1) % 4; render(); } });
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
     el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}${!p.photo && p.angle ? ` – text levelled ${Math.abs(p.angle).toFixed(1)}°` : ''}` }),
     p.warn ? el('div', { class: 'cam-review-warn', 'data-cam': 'warn', text: `${p.warn.split(' – ')[0]}: check it can be read, or Retake.` }) : null,
     el('div', { class: 'cam-review-zoomhint', 'data-cam': 'zoom-hint', text: 'Pinch or double-tap to zoom in and check the words can be read' }), pic, modes,
     el('div', { class: 'cam-row cam-review-acts' },
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-retake', html: icon('undo') + '<span>Retake</span>', onclick: () => reviewAct('retake') }),
-      p.src ? el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-adjust', html: icon('crop') + '<span>Corners</span>', onclick: () => openAdjust(box, render) }) : null,
+      p.src ? el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-adjust', html: icon('crop') + '<span>Corners</span>', onclick: () => openAdjust(box, render) }) : null, turnB,
       el('button', { type: 'button', class: 'cam-keep', 'data-act': 'cam-review-keep', html: icon('check') + `<span>Keep & ${p.photo ? 'take another' : 'scan next'}</span>`, onclick: () => reviewAct('keep') }),
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-done', text: 'Done', onclick: () => reviewAct('done') })));
   c.reviewBox = box; c.root.append(box); c.root.dataset.mode = 'review';
@@ -400,20 +406,23 @@ export function openAdjust(box, rerender) {
     const bad = !(convex(q) && quadArea(q) > 0.02 * W * H); ok.classList.toggle('off', bad); ok.setAttribute('aria-disabled', String(bad));
   };
   const toImg = (e) => { const r = view.getBoundingClientRect(); return [Math.min(W, Math.max(0, (e.clientX - r.left) / r.width * W)), Math.min(H, Math.max(0, (e.clientY - r.top) / r.height * H))]; };
+  const lp = loupe(S0.canvas); // (the corner seen up close while it is dragged)
   dots.forEach((d, i) => {
     let drag = null;
-    d.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { d.setPointerCapture(e.pointerId); } catch { } const [x, y] = toImg(e); drag = { dx: q[i][0] - x, dy: q[i][1] - y }; d.classList.add('drag'); });
-    d.addEventListener('pointermove', (e) => { if (!drag) return; const [x, y] = toImg(e); q[i] = [Math.min(W, Math.max(0, x + drag.dx)), Math.min(H, Math.max(0, y + drag.dy))]; place(); });
-    const up = () => { drag = null; d.classList.remove('drag'); }; d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
+    const lens = (e) => lp.show(q[i][0], q[i][1], e.clientX, e.clientY, W / view.getBoundingClientRect().width);
+    d.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { d.setPointerCapture(e.pointerId); } catch { } const [x, y] = toImg(e); drag = { dx: q[i][0] - x, dy: q[i][1] - y }; d.classList.add('drag'); lens(e); });
+    d.addEventListener('pointermove', (e) => { if (!drag) return; const [x, y] = toImg(e); q[i] = [Math.min(W, Math.max(0, x + drag.dx)), Math.min(H, Math.max(0, y + drag.dy))]; place(); lens(e); });
+    const up = () => { drag = null; d.classList.remove('drag'); lp.hide(); }; d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
     d.addEventListener('keydown', (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); const st = (e.shiftKey ? 20 : 4) / kd; q[i] = [Math.min(W, Math.max(0, q[i][0] + m[0] * st)), Math.min(H, Math.max(0, q[i][1] + m[1] * st))]; place(); });
   });
-  const close = () => { freeCanvas(view); pane.remove(); box.classList.remove('adjusting'); };
+  const close = () => { freeCanvas(view); pane.remove(); box.classList.remove('adjusting'); lp.remove(); };
   const ok = el('button', { type: 'button', class: 'cam-keep', 'data-act': 'cam-adjust-apply', html: icon('check') + '<span>Straighten</span>', onclick: () => {
     if (ok.classList.contains('off')) { toast('Those corners don’t make a page – move them onto the page’s corners.', true); return; }
     try {
       const img = S0.canvas.getContext('2d').getImageData(0, 0, W, H), qq = orderQuad(q.map(pt => pt.slice()));
       const [ow, oh] = outSize(qq, 2200, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
-      p.flat = flat; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
+      let ft = flat; for (let k = 0; k < (p.turn || 0); k++) ft = turnImage(ft, 1); // (a quarter turn chosen before stays)
+      p.flat = ft; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
       close(); rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
       box.querySelector('[data-act="cam-review-keep"]').focus({ preventScroll: true });
     } catch (e) { toast('The page could not be straightened: ' + (e.message || e), true); }
