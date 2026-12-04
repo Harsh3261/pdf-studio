@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.43.3';
-import { drawMarks } from './marks.js?v=2.43.3';
-import * as IsirData from './isirdata.js?v=2.43.3';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.43.3';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.43.3';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.43.4';
+import { drawMarks } from './marks.js?v=2.43.4';
+import * as IsirData from './isirdata.js?v=2.43.4';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.43.4';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox } from './objects.js?v=2.43.4';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -104,7 +104,9 @@ class PageView {
     try { const g = cv.getContext('2d', { willReadFrequently: true }), b0 = this.vpRect(blocks[0].box), px = g.getImageData(Math.max(0, Math.round((b0[0] - 3) * k)), Math.max(0, Math.round((b0[1] - 3) * k)), 1, 1).data; paper = `rgb(${px[0]},${px[1]},${px[2]})`; } catch { }
     // (a piece of a stretched table goes to its own place; a moved block or line by dx, dy; a paper item only covers)
     const parts = blocks.map(b => ({ b, old: this.vpRect(b.box), now: this.vpRect(b.to || [b.box[0] + (b.dx || 0), b.box[1] + (b.dy || 0), b.box[2] + (b.dx || 0), b.box[3] + (b.dy || 0)]) }));
-    for (const { old, b } of parts) if (!b.piece) svgEl('rect', { x: old[0] - 0.5, y: old[1] - 0.5, width: old[2] - old[0] + 1, height: old[3] - old[1] + 1, fill: paper }, sg);
+    setPageBox(this.meta?.view);
+    const pg = this.meta?.view ? this.vpRect(this.meta.view) : null, inPg = (r) => pg ? [Math.max(r[0], pg[0]), Math.max(r[1], pg[1]), Math.min(r[2], pg[2]), Math.min(r[3], pg[3])] : r; // (never past the page's edge)
+    for (const { old, b } of parts) if (!b.piece) { const q = inPg([old[0] - 0.5, old[1] - 0.5, old[2] + 0.5, old[3] + 0.5]); if (q[2] > q[0] && q[3] > q[1]) svgEl('rect', { x: q[0], y: q[1], width: q[2] - q[0], height: q[3] - q[1], fill: paper }, sg); }
     // the covers of edits at their own place (over the old letters there), under the moved pictures
     { const hg = svgEl('g', { transform: `matrix(${this.vp.transform.join(' ')})` }, sg); drawCovers(this.entry.objs, hg, 'home'); }
     for (const { b, old, now } of parts) {
@@ -153,7 +155,7 @@ class PageView {
       svgEl('path', { d: `M${v[0]} ${v[1]}H${v[2]}V${v[3]}H${v[0]}Z M${c[0]} ${c[1]}V${c[3]}H${c[2]}V${c[1]}Z`, fill: 'rgba(10,12,20,.55)', 'fill-rule': 'evenodd' }, this.g);
       svgEl('rect', { x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1], fill: 'none', stroke: '#7c6cff', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' }, this.g);
     }
-    setHitPad((COARSE ? 14 : 6) / V.zoom);
+    setHitPad((COARSE ? 14 : 6) / V.zoom); setPageBox(this.meta?.view);
     svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
     this.drawShifted();
     const covered = drawCovers(this.entry.objs, this.g, this.entry.flowBlocks?.length ? 'shifted' : 'all');
