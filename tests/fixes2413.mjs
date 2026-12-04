@@ -36,7 +36,7 @@ for (const mobile of [false, true]) {
   const note = await p.evaluate(() => [...document.querySelectorAll('#propbar .info')].map(x => x.textContent).find(t => /has no bold/.test(t)) || '');
   ok(o.bold && /^doc-/.test(o.fam) && look[0] === '700', `${tag} nothing chosen, B: the whole text bold on the page (${JSON.stringify(look)})`);
   if (mobile) await esc();
-  ok(/look-alike/.test(note), `${tag} …the bar says the PDF's font has no bold and which look-alike is used (“${note}”)`);
+  ok(/matching one instead: Arimo on screen, Helvetica Bold in the saved file/.test(note), `${tag} …the bar says the PDF's font has no bold, and names the font on screen and the one in the saved file (“${note}”)`);
   const dl = p.waitForEvent('download'); await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 }); await p.waitForTimeout(600); await p.click('#sheet [data-act="save-download"]');
   const f1 = `${OUT}/b-${mobile ? 't' : 'd'}.pdf`; await (await dl).saveAs(f1); await p.click('#sheetClose').catch(() => { });
   const W1 = words(f1).filter(w => w[2] > 380 && w[2] < 420);
@@ -69,7 +69,8 @@ for (const mobile of [false, true]) {
   ok(o.clash && lab.some(t => /runs over other text/.test(t)), `${tag} the grown cell runs over the next ones: marked red with a label (${JSON.stringify(lab)})`);
   await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 });
   const sn = await p.evaluate(() => document.querySelector('#sheet [data-flow="clash"]')?.textContent || '');
-  ok(/runs over other text/.test(sn), `${tag} …and noted on Save (“${sn.slice(0, 80)}”)`);
+  const dlT = await p.evaluate(() => document.querySelector('#sheet [data-act="save-download"]')?.textContent.trim());
+  ok(/runs over other text/.test(sn) && dlT === 'Download anyway', `${tag} …and noted on Save, the button saying “Download anyway” (${dlT}) (“${sn.slice(0, 80)}”)`);
   await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(300);
   await p.evaluate(() => document.querySelector('#btnUndo').click()); await p.waitForTimeout(500); await p.evaluate(() => window.__pdfstudio.Flow?.settled?.()); await p.waitForTimeout(300);
   const lab2 = await p.evaluate(() => document.querySelectorAll('.flow-over-label').length);
