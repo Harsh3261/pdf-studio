@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.43.6');
+@import url('fonts.css?v=2.43.7');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -660,3 +660,19 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 .pick-band { position: fixed; display: none; border: 2px dashed var(--accent); background: rgba(124,108,255,.14); border-radius: 3px; pointer-events: none; }
 
 /* 2.42.1: the big typing box is paper-like in both themes – the page's own text colours (blue, red …) stay readable in dark mode */
+
+/* corner magnifier (2.43.7) */
+.loupe { position: fixed; z-index: 9999; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 6px 24px rgba(0,0,0,.55); pointer-events: none; background: #222; }
+/* look of a scanned page (2.43.7) */
+.look { display: flex; flex-direction: column; gap: 6px; }
+.look-modes { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.look-tools { gap: 6px; flex-wrap: wrap; }
+.look-adj { display: grid; gap: 4px; padding: 6px 2px; }
+.look-row { display: grid; grid-template-columns: 84px 1fr 38px; align-items: center; gap: 8px; font-size: 13px; }
+.look-row input[type=range] { width: 100%; min-height: 28px; }
+.look-val { text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
+.look-adj.bw .look-row { opacity: .45; }
+.look-tools .on { outline: 2px solid #7c6cff; }
+.cam-review .look-row { color: #fff; }
+.bcard { gap: 6px; }
+.bcard-row { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 8px; font-size: 13px; }
