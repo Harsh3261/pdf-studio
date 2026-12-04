@@ -39,7 +39,7 @@ ok(!(await clashOf('^Seal')), `a cell grown in its own box: not marked (${await 
 const bar = await p.evaluate(() => [...document.querySelectorAll('#propbar .info')].map(x => x.textContent).join(' | '));
 const dl = p.waitForEvent('download'); await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 }); await p.waitForTimeout(600);
 const note = await p.evaluate(() => document.querySelector('#sheet [data-flow="clash"]')?.textContent || '');
-ok(/4 texts run over other text, a drawing or an item/.test(note), `Save notes the four (“${note.slice(0, 70)}”)`);
+ok(/4 texts run over other text, a drawing, an item or off the side of the page/.test(note), `Save notes the four (“${note.slice(0, 70)}”)`);
 await p.click('#sheet [data-act="save-download"]'); const f = `${OUT}/out.pdf`; await (await dl).saveAs(f);
 const im = spawnSync('python3', ['-c', `import pdfplumber
 a=pdfplumber.open('${OUT}/o.pdf').pages[0]; b=pdfplumber.open('${f}').pages[0]
