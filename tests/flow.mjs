@@ -4,8 +4,8 @@
 // 1) a line of a paragraph opens the whole paragraph as one box (its words, spacing, alignment, indent); opened and
 //    left as it was, it changes nothing (the saved page is the same, pixel for pixel, and reads the same);
 // 2) a sentence added: the paragraph rewraps onto one more line and the lines below in the column move down by exactly
-//    one line spacing; the heading above, the table, what is below the table and the footer stay; the text pushed
-//    into the table is reported;
+//    one line spacing – the table and what is below it too (2.41: drawings move with the text); the heading above and
+//    the footer stay; text pushed into the footer zone is marked red and named before saving;
 // 3) Enter in the heading: everything below moves down by the heading's line too; Undo puts it back;
 // 4) "Text below: stays" puts the lines back; on again, they move again;
 // 5) a moved paragraph tapped is edited where it now is; a sentence deleted pulls the text below up again;
@@ -75,25 +75,31 @@ async function run(mobile) {
   let all = await objs();
   const moved = (re) => all.find(x => (x.moved || x.para) && re.test(x.t || '')); // (a line moved, or the paragraph it is in)
   ok(moved(/^Parts that read/)?.dy === -14.5 && moved(/^Clean the gauge/)?.dy === -14.5, `${tag} one more line: the lines below move down by exactly one line spacing (${moved(/^Parts/)?.dy}, ${moved(/^Clean/)?.dy} pt)`);
-  ok(!all.some(x => x.moved && /^(Bore Insp|Step|1 Bore|Questions|WI-104|Wear)/.test(x.t || '')), `${tag} the heading above, the table, what is below it and the footer stay where they are`);
+  ok(!all.some(x => x.moved && /^(Bore Insp|WI-104)/.test(x.t || '')) && moved(/^Questions/)?.dy === -14.5, `${tag} the heading above and the footer stay; the line below the table moves too (${moved(/^Questions/)?.dy})`);
+  const blk = await p.evaluate(() => (window.__pdfstudio.S.pages[0].flowBlocks || []).filter(b => !b.line).map(b => [b.dy, Math.round(b.box[3] - b.box[1])]));
+  ok(blk.length === 1 && blk[0][0] === -14.5 && blk[0][1] > 40, `${tag} the table moves down with the text, as one block (${JSON.stringify(blk)})`);
+  ok(await p.evaluate(() => document.querySelectorAll('.flowshift image.flow-block').length >= 2), `${tag} on screen: the moved table and lines are the page's own picture of them, moved`);
 
   // 3) Enter in the heading (a single line): everything below moves by its line too; Undo puts it back
   await editMode(); ok(await tap(yHead), `${tag} the heading opens (a line on its own)`);
-  await end(); await p.keyboard.press('Enter'); await p.keyboard.type('Revision C'); await p.waitForTimeout(500);
-  toastSeen = await p.textContent('#toast'); await esc();
-  ok(/no longer fit/.test(toastSeen), `${tag} the line pushed into the table is reported (“${(toastSeen || '').slice(0, 80)}…”)`);
-  // 2.40.3: never jumbled without a word – the line that no longer fits is marked red, and Save says so first
-  const red = await p.evaluate(() => ({ n: window.__pdfstudio.S.pages[0].objs.filter(o => o.over).length, svg: document.querySelectorAll('.flow-over').length }));
-  await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status.ok', { timeout: 30000 });
-  const note = (await p.textContent('#sheet [data-flow="over"]').catch(() => '')) || ''; await p.click('#sheetClose');
-  ok(red.n >= 1 && red.svg >= 1 && /overlap/.test(note), `${tag} …marked red on the page (${red.n}) and named in the Save sheet before saving (“${note.slice(0, 60)}…”)`);
+  await end(); await p.keyboard.press('Enter'); await p.keyboard.type('Revision C'); await p.waitForTimeout(500); await esc();
   all = await objs();
   const p1 = all.find(x => x.para && /^Measure the bore/.test(x.t));
   ok(Math.abs(p1.dy + 18) < 0.01 && Math.abs(moved(/^Parts that read/).dy + 32.5) < 0.01, `${tag} Enter in the heading: the paragraph below moves ${p1.dy} pt, the next one ${moved(/^Parts/).dy} pt (both edits add up)`);
-  await p.evaluate(() => document.querySelector('#btnUndo').click()); await p.waitForTimeout(400); await p.evaluate(() => window.__pdfstudio.Flow?.settled?.()); await p.waitForTimeout(300);
+  // so much added that the last lines would reach the footer zone: marked red, named before saving
+  await editMode(); ok(await tap(yP1b), `${tag} the first paragraph opens again`);
+  await end(); for (let k = 0; k < 26; k++) await p.keyboard.press('Enter'); await p.waitForTimeout(700);
+  toastSeen = await p.textContent('#toast'); await esc();
+  ok(/no longer fit/.test(toastSeen), `${tag} text pushed into the footer zone is reported (“${(toastSeen || '').slice(0, 80)}…”)`);
+  // 2.40.3: never jumbled without a word – the line that no longer fits is marked red, and Save says so first
+  const red = await p.evaluate(() => ({ n: (window.__pdfstudio.S.pages[0].flowBlocks || []).filter(b => b.over).length, svg: document.querySelectorAll('.flow-over').length }));
+  await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status.ok', { timeout: 30000 });
+  const note = (await p.textContent('#sheet [data-flow="over"]').catch(() => '')) || ''; await p.click('#sheetClose');
+  ok(red.n >= 1 && red.svg >= 1 && /overlap/.test(note), `${tag} …marked red on the page (${red.n}) and named in the Save sheet before saving (“${note.slice(0, 60)}…”)`);
+  for (let u = 0; u < 2; u++) { await p.evaluate(() => document.querySelector('#btnUndo').click()); await p.waitForTimeout(400); await p.evaluate(() => window.__pdfstudio.Flow?.settled?.()); await p.waitForTimeout(300); }
   all = await objs();
   ok(!all.some(x => /Revision C/.test(x.t || '')) && Math.abs(moved(/^Parts that read/)?.dy + 14.5) < 0.01, `${tag} Undo: the heading as it was, the text below back to ${moved(/^Parts that read/)?.dy} pt`);
-  ok(await p.evaluate(() => !window.__pdfstudio.S.pages[0].objs.some(o => o.over) && !document.querySelector('.flow-over')), `${tag} …and the red marks are gone once everything fits again`);
+  ok(await p.evaluate(() => !(window.__pdfstudio.S.pages[0].flowBlocks || []).some(b => b.over) && !document.querySelector('.flow-over')), `${tag} …and the red marks are gone once everything fits again`);
 
   // 4) the flow switched off and on
   const p1id = all.find(x => x.para && /^Measure the bore/.test(x.t)).id;
@@ -121,9 +127,10 @@ async function run(mobile) {
   all = await objs();
 
   // 6) a paragraph with a bold phrase: edited as a line
+  if (process.env.DBG) console.log('safe', ySafe, JSON.stringify((await objs()).filter(x => /^Wear/.test(x.t || ''))));
   await editMode(); ok(await tap(ySafe), `${tag} the line with a bold phrase opens`);
-  o = (await objs()).at(-1);
-  ok(!o.para && /^Wear safety glasses/.test(o.t), `${tag} …as a line (its bold phrase would be lost as a paragraph)`);
+  o = (await objs()).find(x => /^Wear safety glasses/.test(x.t || '') && !x.moved);
+  ok(o && !o.para, `${tag} …as a line (its bold phrase would be lost as a paragraph)`);
   await esc();
 
   if (process.env.DBG) console.log('before save', JSON.stringify((await objs()).map(x => [x.t?.slice(0, 40), x.dy, x.moved, x.para])));
@@ -132,7 +139,10 @@ async function run(mobile) {
   const t0 = words(`${OUT}/wi.pdf`), t1 = words(f1);
   ok(count(t1, 'quarantine') === count(t0, 'quarantine') && count(t1, 'Clean the gauge') === 1 && count(t1, 'bore gauge') === 1 && /second gauge when the first one is out for calibration/.test(t1), `${tag} saved: every word once – the old letters are taken out, not only covered (“quarantine” ${count(t1, 'quarantine')}×, “Clean the gauge” ${count(t1, 'Clean the gauge')}×) – and the new sentence is there`);
   const dyClean = bbox(f1, 'Clean') - bbox(`${OUT}/wi.pdf`, 'Clean'), dyQ = bbox(f1, 'Questions') - bbox(`${OUT}/wi.pdf`, 'Questions');
-  ok(Math.abs(dyClean - 14.5) < 0.6 && Math.abs(dyQ) < 0.1, `${tag} the line below is ${dyClean.toFixed(2)} pt lower in the saved file; the line below the table did not move (${dyQ.toFixed(2)})`);
+  const dyStep = bbox(f1, 'Step') - bbox(`${OUT}/wi.pdf`, 'Step'), dyFoot = bbox(f1, 'WI-104') - bbox(`${OUT}/wi.pdf`, 'WI-104');
+  ok(Math.abs(dyClean - 14.5) < 0.05 && Math.abs(dyStep - 14.5) < 0.05 && Math.abs(dyQ - 14.5) < 0.05 && Math.abs(dyFoot) < 0.01, `${tag} saved: the line below, the table and the line below it are exactly 14.5 pt lower (${dyClean.toFixed(2)}, ${dyStep.toFixed(2)}, ${dyQ.toFixed(2)}); the footer stayed (${dyFoot.toFixed(2)})`);
+  const bold = sh('python3', ['-c', `import pikepdf\np=pikepdf.open('${f1}'); print(sorted({str(f.BaseFont) for f in p.pages[0].Resources.Font.values()}))`]).stdout;
+  ok(/Helvetica-Bold/.test(bold), `${tag} the moved lines are the page's own letters (its bold phrase still in Helvetica-Bold: ${bold.trim().slice(0, 90)})`);
   ok(/No syntax or stream encoding errors/.test(sh('qpdf', ['--check', f1]).stdout), `${tag} qpdf --check passes`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();

@@ -1,14 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.40.3';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.40.3';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.40.3';
-import * as SH from './shapes.js?v=2.40.3';
-import * as UserFonts from './userfonts.js?v=2.40.3';
-import * as DocFonts from './docfonts.js?v=2.40.3';
-import * as Marks from './marks.js?v=2.40.3';
-import * as DocInfo from './docinfo.js?v=2.40.3';
-import * as IsirData from './isirdata.js?v=2.40.3';
-import * as Measure from './measure.js?v=2.40.3';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.41.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.41.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.41.0';
+import * as Flow from './flow.js?v=2.41.0';
+import * as SH from './shapes.js?v=2.41.0';
+import * as UserFonts from './userfonts.js?v=2.41.0';
+import * as DocFonts from './docfonts.js?v=2.41.0';
+import * as Marks from './marks.js?v=2.41.0';
+import * as DocInfo from './docinfo.js?v=2.41.0';
+import * as IsirData from './isirdata.js?v=2.41.0';
+import * as Measure from './measure.js?v=2.41.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -570,8 +571,29 @@ export async function buildPdf(opts = {}) {
     if (e.crop) { const c = e.crop, a = [c[0], c[1], c[2] - c[0], c[3] - c[1]]; page.setMediaBox(...a); page.setCropBox(...a); page.setTrimBox(...a); page.setBleedBox(...a); page.setArtBox(...a); }
     // true edit (2.40): the old letters of the lines retyped here are taken out of the page, not only covered – before
     // anything else is added to the page (a watermark or footer is never touched)
+    // Flow (2.41): lines and drawings pushed down or up by an edit are moved in the page itself (the page's own letters and
+    // drawing operators, exactly); the lines retyped on screen for them are then not drawn. If that fails, the page is
+    // saved as before (moved lines retyped, old letters covered).
     const te = e.src ? printObjs(e).filter(o => o.type === 'textedit' && o.cover && !/^O/.test(o.lineId || '')) : [];
-    if (te.length) { try { strippedLines += (await import('./textstrip.js?v=2.40.3')).stripPage(base, page, te.map(o => o.cover)).removed; } catch (err) { console.warn('The old text could not be taken out (it stays covered):', err); } }
+    let flowPlan = null; try { flowPlan = e.src ? await Flow.planFor(e) : null; } catch (err) { console.warn('flow plan', err); }
+    const needCover = new Set(te); let flowMoved = false;
+    if (te.length || flowPlan) {
+      const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => Flow.home(o));
+      try {
+        const TS = await import('./textstrip.js?v=2.41.0');
+        const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
+        const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
+        const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? flowPlan.blockDy[k] : 0; } : () => 0;
+        const r = TS.rewritePage(base, page, { drop, textDy, boxDy });
+        if (r) {
+          strippedLines += r.removed; flowMoved = !!flowPlan;
+          // a cover is needed only where the old letters could not all be taken out (or there were none to take: a
+          // picture of text, outlined letters)
+          fixed.forEach((o, k) => { if (r.removedIn.has(k) && !r.keptIn.has(k)) needCover.delete(o); });
+          if (flowMoved) for (const o of te) if (o.moved) needCover.delete(o);
+        }
+      } catch (err) { console.warn('The page could not be rewritten (old text stays covered, moved lines retyped):', err); flowMoved = false; }
+    }
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)
     const pm = S.marks?.hf || S.marks?.wm || S.marks?.ctrl ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
@@ -585,7 +607,7 @@ export async function buildPdf(opts = {}) {
     }
     // balloons drawn by an earlier save of this file are live again here: their old drawing goes
     if (srcById(e.src)?.balloonsLive) { try { IsirData.stripOld(base, page); } catch (err) { warn('Balloons from the earlier save could not be replaced: ' + err.message); } }
-    const objs0 = hf.length ? [...printObjs(e), ...hf] : printObjs(e);
+    const objs0 = (hf.length ? [...printObjs(e), ...hf] : printObjs(e)).filter(o => !(flowMoved && o.moved)); // (moved in the page itself)
     // ISIR balloons last, together, in their own optional-content group (and their data kept for reopening)
     const bal = objs0.filter(o => o.type === 'marker' && o.balloon), objs = objs0.filter(o => !(o.type === 'marker' && o.balloon));
     if (bal.length) balloonPages.push({ i, page, bal });
@@ -595,7 +617,7 @@ export async function buildPdf(opts = {}) {
     if (needContent) wrapExisting(base, page);
     // the covers of edited lines first, under every text: a line moved down onto the place of the next one (Flow) is not
     // hidden by that one's cover
-    for (const o of objs) if (o.type === 'textedit' && o.cover) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
+    for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || !te.includes(o))) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
     for (const o of objs) {
       if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }
       if (o.type === 'field') { try { createField(base, page, o, warn); } catch (err) { warn(`Field "${o.name}" could not be created: ${err.message}`); } continue; }

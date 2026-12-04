@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.40.3';
+import { PL } from './lib.js?v=2.41.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -113,4 +113,115 @@ export function stripPage(doc, page, rects) {
   const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
   page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
   return { removed: drop.size };
+}
+
+// ---------- Flow (2.41): the page's own content moved, exactly ----------
+// rewritePage(doc, page, { drop, textDy(x, y), boxDy(bbox) }): one pass over the page's content that
+// - takes out the text-showing operators of the lines retyped (drop: their places), as stripPage;
+// - moves the letters of lines pushed down or up (textDy at the point where a run starts): the text rise (Ts) is
+//   raised or lowered around that run only (it does not touch the line positions of what follows);
+// - moves drawings (boxDy of a painted or clipping path's box: its coordinates are shifted) and pictures and
+//   embedded drawings (boxDy of their box: drawn inside q … cm … Q).
+// → { removed, moved, keptIn: Set of drop indexes where some letters stayed (those still need their cover) }
+export function rewritePage(doc, page, { drop = [], textDy = () => 0, boxDy = () => 0 }) {
+  const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict, PDFRef, PDFNumber } = PL;
+  const ctx = doc.context, N = (k) => PDFName.of(k);
+  const c = page.node.get(N('Contents')), refs = c instanceof PDFArray ? c.asArray() : c ? [c] : [];
+  const parts = [];
+  for (const r of refs) {
+    const st = ctx.lookup(r); if (!(st instanceof PDFStream)) return null;
+    const b = st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getContents();
+    let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    parts.push(t);
+  }
+  const src = parts.join('\n'), list = ops(src);
+  const dropSet = plan(list, drop);
+  // which drop places kept some letters (their show started inside but was kept)
+  const keptIn = new Set(), removedIn = new Set();
+  // the page's XObjects: images (unit square) and forms (BBox, Matrix)
+  const look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
+  const resX = (() => { try { const res = look(page.node.get(N('Resources'))); return res instanceof PDFDict ? look(res.get(N('XObject'))) : null; } catch { return null; } })();
+  const xBox = (name) => {
+    const x = resX instanceof PDFDict ? look(resX.get(N(name))) : null; if (!(x instanceof PDFStream)) return null;
+    const sub = x.dict.get(N('Subtype'))?.decodeText?.();
+    if (sub === 'Image') return { box: [0, 0, 1, 1], m: [1, 0, 0, 1, 0, 0] };
+    const bb = look(x.dict.get(N('BBox'))), mt = look(x.dict.get(N('Matrix')));
+    const nums = (a) => a instanceof PDFArray ? a.asArray().map(v => { v = look(v); return v instanceof PDFNumber ? v.asNumber() : 0; }) : null;
+    return { box: nums(bb) || [0, 0, 0, 0], m: nums(mt) || [1, 0, 0, 1, 0, 0] };
+  };
+  const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  const bboxOf = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const local = (m, dy) => { const det = m[0] * m[3] - m[1] * m[2]; if (Math.abs(det) < 1e-9) return null; return [(-m[2] * dy) / det, (m[0] * dy) / det]; }; // v with v·M = (0, dy)
+  const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
+  const CONS = new Set(['m', 'l', 'c', 'v', 'y', 're', 'h']), PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
+  const edits = []; // { start, end, text }
+  let ctm = [1, 0, 0, 1, 0, 0]; const st = [];
+  let tm = null, tlm = null, TL = 0, rise = 0, moved = 0, removed = 0;
+  let path = []; // indexes of the current path's construction operators
+  const inside = (x, y, r) => x >= r[0] - 0.5 && x <= r[2] + 0.5 && y >= r[1] - 0.5 && y <= r[3] + 0.5;
+  for (let k = 0; k < list.length; k++) {
+    const o = list[k], a = o.args, op = o.op;
+    switch (op) {
+      case 'q': st.push([ctm, rise]); break;
+      case 'Q': { const p0 = st.pop(); if (p0) ctm = p0[0]; break; }
+      case 'cm': if (a.length === 6) ctm = mul(a.map(Number), ctm); break;
+      case 'BT': tm = [1, 0, 0, 1, 0, 0]; tlm = tm.slice(); break;
+      case 'ET': tm = tlm = null; break;
+      case 'TL': TL = +a[0] || 0; break;
+      case 'Ts': rise = +a[0] || 0; break;
+      case 'Td': case 'TD': if (tlm) { if (op === 'TD') TL = -(+a[1] || 0); tlm = mul([1, 0, 0, 1, +a[0] || 0, +a[1] || 0], tlm); tm = tlm.slice(); } break;
+      case 'Tm': if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } break;
+      case 'T*': case "'": case '"': if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } break;
+    }
+    if (SHOW.has(op) && tm) {
+      const M = mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), x = M[4], y = M[5];
+      if (dropSet.has(k)) { removed++; drop.forEach((r, i) => { if (inside(x, y, r)) removedIn.add(i); }); continue; } // (taken out below)
+      drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); });
+      const d = textDy(x, y);
+      const T = mul(tm, ctm); // (the rise is in text space: a page move of d is a rise of d / T[3] for upright text)
+      if (d && Math.abs(T[1]) < 1e-6 && Math.abs(T[2]) < 1e-6 && Math.abs(T[3]) > 1e-6) {
+        edits.push({ start: o.start, end: o.start, text: ` ${fmt(rise + d / T[3])} Ts ` }, { start: o.end, end: o.end, text: ` ${fmt(rise)} Ts ` });
+        moved++;
+      }
+      continue;
+    }
+    if (CONS.has(op)) { path.push(k); continue; }
+    if (PAINT.has(op) || op === 'W' || op === 'W*') {
+      if (op === 'W' || op === 'W*') continue; // (the clip is set by the n/paint that follows)
+      if (path.length) {
+        const pts = [];
+        for (const j of path) { const pa = list[j].args.map(Number), pp = list[j].op; if (pp === 're') { const [x, y, w, h] = pa; pts.push(ap(ctm, x, y), ap(ctm, x + w, y), ap(ctm, x, y + h), ap(ctm, x + w, y + h)); } else for (let q2 = 0; q2 + 1 < pa.length; q2 += 2) pts.push(ap(ctm, pa[q2], pa[q2 + 1])); }
+        const d = pts.length ? boxDy(bboxOf(pts)) : 0, v = d ? local(ctm, d) : null;
+        if (v) {
+          for (const j of path) {
+            const pj = list[j], pa = pj.args.map(Number);
+            if (pj.op === 'h') continue;
+            const na = pj.op === 're' ? [pa[0] + v[0], pa[1] + v[1], pa[2], pa[3]] : pa.map((val, q2) => val + (q2 % 2 ? v[1] : v[0]));
+            edits.push({ start: pj.start, end: pj.end, text: `${na.map(fmt).join(' ')} ${pj.op}` });
+          }
+          moved++;
+        }
+      }
+      path = []; continue;
+    }
+    if (op === 'Do' && a[0]?.name) {
+      const xb = xBox(a[0].name); if (!xb) continue;
+      const fm = mul(xb.m, ctm), b = xb.box, d = boxDy(bboxOf([ap(fm, b[0], b[1]), ap(fm, b[2], b[1]), ap(fm, b[0], b[3]), ap(fm, b[2], b[3])])), v = d ? local(ctm, d) : null;
+      if (v) { edits.push({ start: o.start, end: o.start, text: ` q 1 0 0 1 ${fmt(v[0])} ${fmt(v[1])} cm ` }, { start: o.end, end: o.end, text: ' Q ' }); moved++; }
+      continue;
+    }
+    if (op === 'BI') {
+      const d = boxDy(bboxOf([ap(ctm, 0, 0), ap(ctm, 1, 0), ap(ctm, 0, 1), ap(ctm, 1, 1)])), v = d ? local(ctm, d) : null;
+      if (v) { edits.push({ start: o.start, end: o.start, text: ` q 1 0 0 1 ${fmt(v[0])} ${fmt(v[1])} cm ` }, { start: o.end, end: o.end, text: ' Q ' }); moved++; }
+    }
+  }
+  for (const k of dropSet) { const o = list[k]; edits.push({ start: o.start, end: o.end, text: o.op === "'" ? ' T* ' : o.op === '"' ? ` ${o.args[0]} Tw ${o.args[1]} Tc T* ` : ' ' }); }
+  if (!edits.length) return { removed: 0, moved: 0, keptIn, removedIn };
+  edits.sort((x, y) => x.start - y.start || x.end - y.end);
+  let out = '', at = 0;
+  for (const e of edits) { if (e.start < at) continue; out += src.slice(at, e.start) + e.text; at = e.end; }
+  out += src.slice(at);
+  const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
+  page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
+  return { removed, moved, keptIn, removedIn };
 }
