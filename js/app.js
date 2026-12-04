@@ -1,27 +1,27 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import * as Measure from './measure.js?v=2.41.2';
-import * as Flow from './flow.js?v=2.41.2';
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.41.2';
-import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize, balloonNext, subLetter } from './state.js?v=2.41.2';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.41.2';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.41.2';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.41.2';
-import { icon } from './icons.js?v=2.41.2';
-import { toast, clearToast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.41.2';
-import * as Panels from './panels.js?v=2.41.2';
-import * as Report from './report.js?v=2.41.2';
-import * as Scan from './scan.js?v=2.41.2';
-import * as ViewerMod from './viewer.js?v=2.41.2';
-import * as StateMod from './state.js?v=2.41.2';
-import * as SaveMod from './save.js?v=2.41.2';
-import * as Recent from './recent.js?v=2.41.2';
-import * as Basics from './basics.js?v=2.41.2';
-import * as Theme from './theme.js?v=2.41.2';
-import * as UserFonts from './userfonts.js?v=2.41.2';
-import * as Compare from './compare.js?v=2.41.2';
-import * as Ocr from './ocr.js?v=2.41.2';
-import * as DocInfo from './docinfo.js?v=2.41.2';
-import * as Isir from './isir.js?v=2.41.2';
+import * as Measure from './measure.js?v=2.41.3';
+import * as Flow from './flow.js?v=2.41.3';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, edgeFor } from './lib.js?v=2.41.3';
+import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize, balloonNext, subLetter } from './state.js?v=2.41.3';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.41.3';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.41.3';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.41.3';
+import { icon } from './icons.js?v=2.41.3';
+import { toast, clearToast, busy, modal, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.41.3';
+import * as Panels from './panels.js?v=2.41.3';
+import * as Report from './report.js?v=2.41.3';
+import * as Scan from './scan.js?v=2.41.3';
+import * as ViewerMod from './viewer.js?v=2.41.3';
+import * as StateMod from './state.js?v=2.41.3';
+import * as SaveMod from './save.js?v=2.41.3';
+import * as Recent from './recent.js?v=2.41.3';
+import * as Basics from './basics.js?v=2.41.3';
+import * as Theme from './theme.js?v=2.41.3';
+import * as UserFonts from './userfonts.js?v=2.41.3';
+import * as Compare from './compare.js?v=2.41.3';
+import * as Ocr from './ocr.js?v=2.41.3';
+import * as DocInfo from './docinfo.js?v=2.41.3';
+import * as Isir from './isir.js?v=2.41.3';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -44,7 +44,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark'], ['@control', 'Document control', 'stamp']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@word', 'Save as Word', 'word'], ['@excel', 'Save as Excel', 'excel'], ['@pdfa', 'Save as PDF/A', 'lock'], ['@ocr', 'Searchable (OCR)', 'search'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split'], ['@close', 'Close file', 'close']] },
 ];
-export const APP_VERSION = '2.41.2';
+export const APP_VERSION = '2.41.3';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -119,7 +119,7 @@ function init() {
     if (id === 'scan') { Scan.startScan(); return; }
     if (id === 'word') { wordStart(); return; }
     if (id === 'excel') { excelStart(); return; }
-    if (id === 'batch') { import('./batch.js?v=2.41.2').then(m => m.openBatch()).catch(e => toast('Batch could not start: ' + e.message, true)); return; }
+    if (id === 'batch') { import('./batch.js?v=2.41.3').then(m => m.openBatch()).catch(e => toast('Batch could not start: ' + e.message, true)); return; }
     pendingIntent = id; openPicker();
   } }));
   $('#bannerDone').onclick = () => setTool(TABS.find(t => t.id === curTab).def);
@@ -167,6 +167,9 @@ function init() {
   H.openText = (o, pv, isNew) => Panels.openText(o, pv, isNew);
   H.openNote = (o, pv, isNew) => Panels.openNote(o, pv, isNew);
   H.openBalloon = (o, pv, fresh) => Isir.openBalloon(o, fresh);
+  H.balloonPlaced = (o, pv) => { // "Spec sheet: Later": placed, its dimension read from the drawing in the background
+    Isir.prefill(o).then((got) => { emit('objs', pv.key); toast(`Balloon ${Isir.bLabel(o)} placed${got ? ` – ${[o.spec.nom, o.spec.unit].filter(Boolean).join(' ')} read from the drawing` : ''}. Tap it for its spec.`); renderProps(); });
+  };
   H.renderProps = () => renderProps();
   H.select = () => renderProps();
   H.pendingAsset = (t) => Panels.pendingAsset(t);
@@ -437,6 +440,8 @@ function renderPropsInner() {
       if (o.type === 'textedit' && o.srcFont) add(el('button', { type: 'button', class: 'info fontid' + (o.srcFont.kind === 'unknown' ? ' warn' : ''), 'data-kind': o.srcFont.kind, text: o.srcFont.short, title: o.srcFont.note, onclick: () => toast(o.srcFont.note, o.srcFont.kind === 'unknown') }));
       textControls(add, o, (k, v) => mutateSel(x => x[k] = v, k, k === 'color')); add(btn('edit', 'Edit text', () => Panels.openText(o, viewFor(V.selPage))));
       // 2.40: the text below moves when this text grows or shrinks (off: it stays where it is, as before)
+      if (o.clash) add(info('This text runs over other text on the page (marked red). Shorten it, or start a new line with Enter.', true));
+      { const si = StateMod.standIn(o); if ((o.type === 'textedit' || o.type === 'text') && si && FAMILIES[o.family]?.doc) add(info(`This PDF's font has no ${o.bold || o.spans?.some(z => z.b) ? 'bold' : 'italic'} – those letters use ${si}, its closest look-alike (on screen and saved).`)); }
       { const pe = S.pages.find(p => p.key === V.selPage); if (o.type === 'textedit' && o.flow !== false && pe?.flowOver) add(info(`${pe.flowOver} line${pe.flowOver > 1 ? 's' : ''} below no longer fit${pe.flowOver > 1 ? '' : 's'} (marked red)`, true)); }
       if (o.type === 'textedit' && !(o.rot || 0) && !o.moved) { const b = btn('down', o.flow === false ? 'Text below: stays' : 'Text below: moves', () => mutateSel(x => { x.flow = x.flow === false ? undefined : false; }, 'flow' + Date.now())); b.setAttribute('data-act', 'flow-toggle'); b.setAttribute('aria-pressed', String(o.flow !== false)); b.title = 'When this text gets more or fewer lines, move the lines below it in the column down or up to match'; add(b); }
       if (o.type === 'textedit' && o.line && !(o.rot || 0)) add(el('div', { class: 'grp line-up', role: 'group', 'aria-label': 'Line up on the old line' }, ...[['start', 'Start'], ['center', 'Centre'], ['end', 'End']].map(([k, l]) =>
@@ -471,7 +476,7 @@ function renderPropsInner() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.41.2').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.41.3').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -506,6 +511,8 @@ function renderPropsInner() {
       el('button', { type: 'button', class: 'tg', style: 'padding:0 10px', 'data-bmode': 'next', 'aria-pressed': String(balloonNext.mode === 'next'), text: `Next: ${max + 1}`, onclick: () => mode('next') }),
       el('button', { type: 'button', class: 'tg', style: 'padding:0 10px', 'data-bmode': 'sub', 'aria-pressed': String(balloonNext.mode === 'sub'), 'aria-disabled': String(!par), title: par ? `Sub-balloons of ${par.n}: ${nextSub}, …` : 'Place a balloon first', text: `Sub: ${nextSub || '–'}`, onclick: () => { if (!par) { toast('Place a numbered balloon first; its sub-balloons are 1a, 1b …'); return; } mode('sub'); } }),
       el('button', { type: 'button', class: 'tg', style: 'padding:0 10px', 'data-bmode': 'custom', 'aria-pressed': String(balloonNext.mode === 'custom'), text: 'Custom', onclick: () => mode('custom') })));
+    add(el('div', { class: 'grp line-up', role: 'group', 'aria-label': 'Spec sheet' }, el('span', { class: 'info', text: 'Spec sheet' }),
+      ...[[true, 'Ask', 'Each new balloon opens its spec sheet'], [false, 'Later', 'Keep tapping: balloons are placed without the sheet (the dimension is still read from the drawing); tap a balloon, or use the ISIR table, for its spec']].map(([v, l, tt]) => el('button', { type: 'button', class: 'tg', style: 'padding:0 10px', 'data-bask': String(v), 'aria-pressed': String(balloonNext.ask !== false ? v : !v), title: tt, text: l, onclick: () => { balloonNext.ask = v; try { localStorage.setItem('pdfstudio.balloonAsk', v ? 'ask' : 'later'); } catch { } toast(v ? 'Each new balloon opens its spec sheet.' : 'Quick ballooning: tap, tap, tap – fill the specs later (tap a balloon, or the ISIR table).'); renderProps(); } }))));
     add(el('div', { class: 'grp line-up', role: 'group', 'aria-label': 'New balloons turned' }, el('span', { class: 'info', text: 'Turn' }),
       ...[[0, 'Upright'], [90, '90°'], [180, '180°'], [270, '270°']].map(([d, l]) => el('button', { type: 'button', class: 'tg', style: 'padding:0 8px', 'data-bturn': d, 'aria-pressed': String((balloonNext.turn || 0) === d), title: d ? `New balloons turned ${d}° clockwise (for a drawing printed sideways)` : 'New balloons read upright on screen', text: l, onclick: () => { balloonNext.turn = d; renderProps(); } }))));
     if (balloonNext.mode === 'custom') {
@@ -573,7 +580,7 @@ function textControls(add, o, set) {
     else x[k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'color'] = v;
   }, k + Date.now());
   const on = (k) => { const c = Panels.chosenStyle(k); if (c != null) return c; return o.spans?.length ? o.spans.every(z => z[k]) : !!o[k === 'b' ? 'bold' : 'italic']; };
-  const press = (k, v) => { if (Panels.styleChosen(k, v)) { renderProps(); return; } whole(k, k === 'c' ? v : !on(k)); renderProps(); };
+  const press = (k, v) => { if (Panels.styleChosen(k, v)) { renderProps(); return; } whole(k, k === 'c' ? v : !on(k)); renderProps(); Panels.refocusTyping(); };
   const hold = (b) => {
     for (const ev of ['pointerdown', 'mousedown']) b.addEventListener(ev, (e) => { const pick = e.target.tagName === 'INPUT'; Panels.holdTyping(pick ? 120000 : 900); if (e.type === 'mousedown' && !pick) e.preventDefault(); });
     b.querySelector?.('input[type=color]')?.addEventListener('change', () => setTimeout(() => Panels.releaseTyping(), 50)); // the colour chooser closed
@@ -636,10 +643,10 @@ async function excelToPdfFiles(files) {
     if (/\.xls$/i.test(f.name)) { toast(`“${f.name}” is an old Excel file (.xls). Save it as .xlsx in Excel first.`, true); continue; }
     busy(`Making a PDF from “${f.name}”…`);
     try {
-      const X = await import('./xlpdf.js?v=2.41.2');
+      const X = await import('./xlpdf.js?v=2.41.3');
       const base = f.name.replace(/\.(xlsx|xlsm|csv)$/i, '');
       let r;
-      if (/\.csv$/i.test(f.name) || /text\/csv/.test(f.type)) { const { readCsv } = await import('./xlsx.js?v=2.41.2'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(await readFile(f)), { raw: true }), onProgress: (m) => busy(m) }); }
+      if (/\.csv$/i.test(f.name) || /text\/csv/.test(f.type)) { const { readCsv } = await import('./xlsx.js?v=2.41.3'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(await readFile(f)), { raw: true }), onProgress: (m) => busy(m) }); }
       else r = await X.xlsxToPdf(await readFile(f), { name: base, onProgress: (m) => busy(m) });
       out.push(new File([r.bytes], base + '.pdf', { type: 'application/pdf' }));
       const sh = r.sheets.filter(x => x.pages);
@@ -659,7 +666,7 @@ async function wordToPdfFiles(files) {
     if (!/\.docx$/i.test(f.name) && f.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { out.push(f); continue; }
     busy(`Making a PDF from “${f.name}”…`);
     try {
-      const W = await import('./word.js?v=2.41.2');
+      const W = await import('./word.js?v=2.41.3');
       const r = await W.docxToPdf(await readFile(f), { onProgress: (m) => busy(m) });
       out.push(new File([r.bytes], f.name.replace(/\.docx$/i, '') + '.pdf', { type: 'application/pdf' }));
       setTimeout(() => toast(`“${f.name}” → ${r.pages} page${r.pages > 1 ? 's' : ''} of PDF.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''} Check it, then Save.`, !!r.warnings.length), 400);
@@ -688,7 +695,7 @@ export async function openFiles(files, handle) {
 // A damaged PDF: rebuild it (repair.js) and open the rebuilt copy, saying what happened
 async function openRepaired(bytes, name, why) {
   busy(`“${name}” is damaged – repairing it…`);
-  const { repairPdf } = await import('./repair.js?v=2.41.2');
+  const { repairPdf } = await import('./repair.js?v=2.41.3');
   let r;
   try { r = await repairPdf(bytes, { onProgress: (m) => busy(m) }); }
   catch (e) { throw new Error(/not a PDF/.test(e.message) ? 'it is not a PDF file (nothing in it is PDF data)' : `it is damaged and could not be repaired (${e.message || e})`); }
@@ -701,7 +708,7 @@ async function openRepaired(bytes, name, why) {
 // opens and shows, but its structure is too broken to write back: rebuild it underneath, same pages
 async function repairForSaving(src, name) {
   try {
-    const { repairPdf } = await import('./repair.js?v=2.41.2');
+    const { repairPdf } = await import('./repair.js?v=2.41.3');
     const r = await repairPdf(src.bytes);
     if (r.how !== 'qpdf' || r.pages !== src.count) throw new Error('not the same pages');
     await replaceSourceBytes(src, r.bytes); src.encrypted = false; src.repaired = r;
@@ -727,10 +734,10 @@ export async function insertFiles(files, at, fresh) {
         const mine = []; for (let i = 0; i < src.count; i++) mine.push(newEntry(src.id, i));
         entries.push(...mine);
         // saved here before with ISIR balloons? they come back as live balloons
-        try { const IsirData = await import('./isirdata.js?v=2.41.2'); const data = await IsirData.readData(bytes); const nb = data ? IsirData.restore(src, mine, data) : 0; if (nb) setTimeout(() => toast(`${nb} ISIR balloon${nb > 1 ? 's' : ''} from the last save ${nb > 1 ? 'are' : 'is'} back, with ${nb > 1 ? 'their' : 'its'} specs and measured values (Comment → Balloon / ISIR).`), 700); } catch (err) { console.warn(err); }
+        try { const IsirData = await import('./isirdata.js?v=2.41.3'); const data = await IsirData.readData(bytes); const nb = data ? IsirData.restore(src, mine, data) : 0; if (nb) setTimeout(() => toast(`${nb} ISIR balloon${nb > 1 ? 's' : ''} from the last save ${nb > 1 ? 'are' : 'is'} back, with ${nb > 1 ? 'their' : 'its'} specs and measured values (Comment → Balloon / ISIR).`), 700); } catch (err) { console.warn(err); }
         if (fresh) Recent.remember(bytes, f.name, src.count, src.pdf); // the start screen's Recent list (this device only)
         // digitally signed? check its signatures (in the background) and say so
-        import('./sign.js?v=2.41.2').then(m => m.checkSource(src)).then(list => {
+        import('./sign.js?v=2.41.3').then(m => m.checkSource(src)).then(list => {
           if (!list?.length) return;
           const good = list.filter(r => r.intact && r.valid).length;
           setTimeout(() => toast(good === list.length ? `“${f.name}” is digitally signed (${list.length === 1 ? 'by ' + (list[0].name || 'someone') : list.length + ' signatures'}) – unchanged since signing. Fill & Sign → Check signatures for details.` : `“${f.name}”: ${list.length - good} of ${list.length} signature${list.length > 1 ? 's are' : ' is'} BROKEN – the file was changed after signing. Fill & Sign → Check signatures.`, good !== list.length), 900);
@@ -853,7 +860,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.41.2').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.41.3').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }
