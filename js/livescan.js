@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.2';
-import { S, emit } from './state.js?v=2.43.2';
-import { toast } from './ui.js?v=2.43.2';
-import { icon } from './icons.js?v=2.43.2';
-import { showEmpty, updateChrome } from './app.js?v=2.43.2';
-import { scrollToPage } from './viewer.js?v=2.43.2';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.43.2';
-import * as Report from './report.js?v=2.43.2';
-import * as Ocr from './ocr.js?v=2.43.2';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.3';
+import { S, emit } from './state.js?v=2.43.3';
+import { toast } from './ui.js?v=2.43.3';
+import { icon } from './icons.js?v=2.43.3';
+import { showEmpty, updateChrome } from './app.js?v=2.43.3';
+import { scrollToPage } from './viewer.js?v=2.43.3';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf } from './scan.js?v=2.43.3';
+import * as Report from './report.js?v=2.43.3';
+import * as Ocr from './ocr.js?v=2.43.3';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -300,19 +300,20 @@ function showReview() {
   clearTimeout(c.timer); c.timer = 0; draw(null);
   const pic = el('div', { class: 'cam-review-pic' });
   const render = () => {
-    if (p.photo) { pic.replaceChildren(el('img', { src: p.url, alt: 'The photo just taken' })); return; }
+    if (p.photo) { pic.replaceChildren(el('img', { src: p.url, alt: 'The photo just taken', draggable: 'false' })); zoom.apply(); return; }
     try { reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scale: 2 }); } catch (e) { if (!(e instanceof RangeError)) throw e; reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen); } // (no memory for twice the size: the photo's own) // (black & white at twice the size: smooth edges; kept as is when the page is kept)
     const cv = el('canvas', { 'aria-label': 'The page just captured, straightened and cleaned' }); cv.width = reviewEnhanced.width; cv.height = reviewEnhanced.height; cv.getContext('2d').putImageData(reviewEnhanced, 0, 0);
     for (const old of pic.querySelectorAll('canvas')) freeCanvas(old);
-    pic.replaceChildren(cv);
+    pic.replaceChildren(cv); zoom.apply();
   };
+  const zoom = zoomable(pic);
   render();
   const n = c.pages.length + 1, what = p.photo ? `Photo ${n}` : `Page ${n}`;
   const modes = p.photo ? null : el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); render(); } })));
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
     el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}${!p.photo && p.angle ? ` – text levelled ${Math.abs(p.angle).toFixed(1)}°` : ''}` }),
     p.warn ? el('div', { class: 'cam-review-warn', 'data-cam': 'warn', text: `${p.warn.split(' – ')[0]}: check it can be read, or Retake.` }) : null,
-    pic, modes,
+    el('div', { class: 'cam-review-zoomhint', 'data-cam': 'zoom-hint', text: 'Pinch or double-tap to zoom in and check the words can be read' }), pic, modes,
     el('div', { class: 'cam-row cam-review-acts' },
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-retake', html: icon('undo') + '<span>Retake</span>', onclick: () => reviewAct('retake') }),
       p.src ? el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-adjust', html: icon('crop') + '<span>Corners</span>', onclick: () => openAdjust(box, render) }) : null,
@@ -320,6 +321,39 @@ function showReview() {
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-done', text: 'Done', onclick: () => reviewAct('done') })));
   c.reviewBox = box; c.root.append(box); c.root.dataset.mode = 'review';
   c.hint(''); box.querySelector('[data-act="cam-review-keep"]').focus({ preventScroll: true });
+}
+// the page in the check, looked at closely (2.43.3): pinch, double-tap (double-click) or Ctrl + wheel to zoom, one
+// finger (or the mouse) to move around while zoomed; "Fit" puts it back
+function zoomable(pic) {
+  let k = 1, tx = 0, ty = 0; const pts = new Map(); let pinch = null, pan = null, lastTap = 0;
+  const fit = el('button', { type: 'button', class: 'cam-chip cam-zoom-fit', 'data-act': 'cam-zoom-fit', hidden: '', text: 'Fit', onclick: (e) => { e.stopPropagation(); set(1, 0, 0); } });
+  const pct = el('span', { class: 'cam-zoom-pct', 'data-cam': 'zoom', hidden: '' });
+  const kid = () => pic.querySelector('canvas, img');
+  const clamp = () => { const r = pic.getBoundingClientRect(), c = kid(); if (!c) return; const w = c.offsetWidth * k, h = c.offsetHeight * k; const mx = Math.max(0, (w - r.width) / 2), my = Math.max(0, (h - r.height) / 2); tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty)); };
+  const apply = () => { const c = kid(); if (!c) return; if (!pic.contains(fit)) pic.append(fit, pct); clamp(); c.style.transform = k === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`; fit.hidden = k === 1; pct.hidden = k === 1; pct.textContent = Math.round(k * 100) + '%'; pic.classList.toggle('zoomed', k > 1); };
+  const set = (nk, nx, ny) => { k = Math.min(6, Math.max(1, nk)); tx = k === 1 ? 0 : nx; ty = k === 1 ? 0 : ny; apply(); };
+  // zoom about a point (client px): the point under the finger stays under it
+  const about = (nk, cx, cy) => { const r = pic.getBoundingClientRect(), ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2); const f = Math.min(6, Math.max(1, nk)) / k; set(nk, ox - (ox - tx) * f, oy - (oy - ty) * f); };
+  pic.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]); try { pic.setPointerCapture(e.pointerId); } catch { }
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k, cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, tx, ty }; pan = null; }
+    else if (pts.size === 1) {
+      const now = Date.now(); if (now - lastTap < 320) { lastTap = 0; if (k > 1) set(1, 0, 0); else about(2.5, e.clientX, e.clientY); return; } lastTap = now;
+      if (k > 1) pan = { x: e.clientX, y: e.clientY, tx, ty };
+    }
+  });
+  pic.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && pts.size >= 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]), cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+      const r = pic.getBoundingClientRect(), ox = pinch.cx - (r.left + r.width / 2), oy = pinch.cy - (r.top + r.height / 2), nk = Math.min(6, Math.max(1, pinch.k * d / Math.max(1, pinch.d))), f = nk / pinch.k;
+      set(nk, ox - (ox - pinch.tx) * f + (cx - pinch.cx), oy - (oy - pinch.ty) * f + (cy - pinch.cy)); }
+    else if (pan) set(k, pan.tx + e.clientX - pan.x, pan.ty + e.clientY - pan.y);
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) pan = null; else if (pts.size === 1 && k > 1) { const [q] = [...pts.values()]; pan = { x: q[0], y: q[1], tx, ty }; } };
+  pic.addEventListener('pointerup', up); pic.addEventListener('pointercancel', up);
+  pic.addEventListener('wheel', (e) => { if (!e.ctrlKey && k === 1) return; e.preventDefault(); if (e.ctrlKey) about(k * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); else set(k, tx - e.deltaX, ty - e.deltaY); }, { passive: false });
+  return { apply, set, get k() { return k; } };
 }
 const dropSrc = (p) => { if (p?.src) { freeCanvas(p.src.canvas); p.src = null; } };
 // move the page's corners by hand, then straighten again from them (when the outline found was a little off)
