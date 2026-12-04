@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.41.2';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.41.3';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -65,12 +65,19 @@ export function fontOptions(sel, value) {
 for (const f of Object.values(FAMILIES)) { f.has = f.woff ? f.woff.map(Boolean) : [1, 1, 1, 1]; f.name = f.css; }
 // The style actually used (screen and PDF agree): bold-italic → bold → italic → regular when missing.
 export function fontIndex(o) {
-  const f = FAMILIES[o.family] || FAMILIES.sans;
+  const f = FAMILIES[famOf(o)];
   const want = (o.bold ? 1 : 0) + (o.italic ? 2 : 0);
   for (const i of [want, want & 1, want & 2, 0]) if (f.has[i]) return i;
   return Math.max(0, f.has.findIndex(Boolean)); // a family you added may have only, say, its bold
 }
-export const famOf = (o) => FAMILIES[o.family] ? o.family : 'sans';
+// a PDF's own font has only the faces the PDF used (usually just regular): bold or italic asked of it is set in its
+// look-alike, which has them (2.41.3: else B on the whole text did nothing to such a font)
+export const famOf = (o) => {
+  const k = FAMILIES[o.family] ? o.family : 'sans', f = FAMILIES[k], want = (o.bold ? 1 : 0) + (o.italic ? 2 : 0);
+  return want && f.doc && !f.has[want] && f.fallback && FAMILIES[f.fallback] ? f.fallback : k;
+};
+// the look-alike stands in for a style of the PDF's own font: its name (for the notice), else null
+export const standIn = (o) => { const k = FAMILIES[o.family] ? o.family : 'sans'; const sp = o.spans?.length ? o.spans : [{ b: o.bold, i: o.italic }]; for (const z of sp) { const g = famOf({ family: k, bold: z.b, italic: z.i }); if (g !== k) return FAMILIES[g].name; } return null; };
 export function cssFont(o) { const i = fontIndex(o); return { family: FAMILIES[famOf(o)].css, weight: i & 1 ? 700 : 400, style: i & 2 ? 'italic' : 'normal' }; }
 export const ASC = 0.8;        // first baseline sits ASC*size below the box top (same on screen and in the PDF)
 export const LINE = 1.2;       // line height factor
@@ -425,7 +432,7 @@ export function setBalloonLook(l) { try { localStorage.setItem('pdfstudio.balloo
 // a balloon's label: typed by you (A1, 12b …), or its number with a sub-letter (3, 3a, 3b …)
 export const bLabel = (o) => (o.label ? String(o.label) : String(o.n) + (o.sub || ''));
 // what the Balloon tool puts down next: a new number, a sub-balloon (3a, 3b …) of the last one, or your own label
-export const balloonNext = { mode: 'next', parent: null, custom: '', turn: 0 }; // turn: new balloons turned this many degrees clockwise from upright on screen (a drawing printed sideways)
+export const balloonNext = { mode: 'next', parent: null, custom: '', turn: 0, ask: (() => { try { return localStorage.getItem('pdfstudio.balloonAsk') !== 'later'; } catch { return true; } })() }; // turn: new balloons turned this many degrees clockwise from upright on screen (a drawing printed sideways)
 // "1a" → "1b", "A9" → "A10", "Z" → "AA", anything else → itself + "-2"
 export function nextLabel(s) {
   s = String(s || ''); let m;

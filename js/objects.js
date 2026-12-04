@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.41.2';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.41.2';
-import * as SH from './shapes.js?v=2.41.2';
-import * as Measure from './measure.js?v=2.41.2';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.41.3';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.41.3';
+import * as SH from './shapes.js?v=2.41.3';
+import * as Measure from './measure.js?v=2.41.3';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -217,7 +217,11 @@ export function drawObj(o, g, entry, covered) {
     case 'text':
       if (o.id !== S.editingId || o.spans || S.editDocked) textGroup(o, root); // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
       // a line pushed down (Flow) that no longer fits: marked on screen (never saved)
-      if (o.over) svgEl('rect', { x: o.rect[0] - 1, y: o.rect[1] - 1, width: o.rect[2] - o.rect[0] + 2, height: o.rect[3] - o.rect[1] + 2, fill: 'rgba(220,40,40,.08)', stroke: '#d42828', 'stroke-width': 1.2, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'flow-over', style: 'pointer-events:none' }, root);
+      if (o.over || o.clash) { // (marked in words too, not by colour alone)
+        svgEl('rect', { x: o.rect[0] - 1, y: o.rect[1] - 1, width: o.rect[2] - o.rect[0] + 2, height: o.rect[3] - o.rect[1] + 2, fill: 'rgba(220,40,40,.08)', stroke: '#d42828', 'stroke-width': 1.2, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'flow-over', style: 'pointer-events:none' }, root);
+        const fs = Math.max(5, Math.min(9, (o.size || 9) * 0.75)), lab = svgEl('text', { x: 0, y: 0, transform: `matrix(1 0 0 -1 ${o.rect[0]} ${o.rect[3] + 2.5})`, fill: '#b71c1c', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700, stroke: '#ffffff', 'stroke-width': fs * 0.3, 'paint-order': 'stroke', class: 'flow-over-label', style: 'pointer-events:none' }, root);
+        lab.textContent = o.over ? '⚠ no room – pushed off' : '⚠ runs over other text';
+      }
       hitRect(o.rect, root);
       break;
     case 'image': {
