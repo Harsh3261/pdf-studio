@@ -3,10 +3,10 @@
 // pages are paired even when pages were added or removed, and each pair is overlaid: only in the older version red,
 // only in the newer one blue, unchanged grey. A comparison report (PDF) can be saved, and the changes can be added to
 // this document as comments. Nothing leaves the phone.
-import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=2.41.0';
-import { S, linesFromContent, charOffsets, checkpoint, emit } from './state.js?v=2.41.0';
-import { toast, modal, deliverFile } from './ui.js?v=2.41.0';
-import { icon } from './icons.js?v=2.41.0';
+import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=2.41.1';
+import { S, linesFromContent, charOffsets, checkpoint, emit } from './state.js?v=2.41.1';
+import { toast, modal, deliverFile } from './ui.js?v=2.41.1';
+import { icon } from './icons.js?v=2.41.1';
 
 export const RED = [214, 40, 40], BLUE = [31, 95, 214];
 const MAX_PAGES = 400;
@@ -533,7 +533,7 @@ async function saveReport() {
   try {
     const bytes = await reportBytes(R, (i, n) => { if (say) say.textContent = `Making the report… page ${i + 1} of ${n}`; });
     if (say) say.textContent = was;
-    (await import('./panels.js?v=2.41.0')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
+    (await import('./panels.js?v=2.41.1')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
   } catch (e) { if (say) say.textContent = was; toast('The report could not be made: ' + (e.message || e), true); }
   finally { if (btn) btn.disabled = false; }
 }

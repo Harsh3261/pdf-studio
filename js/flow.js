@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.0';
-import { padRect, uid } from './lib.js?v=2.41.0';
+import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.1';
+import { padRect, uid } from './lib.js?v=2.41.1';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -46,7 +46,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.1');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -122,6 +122,12 @@ export function paragraphOf(all, L, rules = []) {
     lead ??= g; P.unshift(pv); maxW = Math.max(maxW, pv.w);
   }
   if (P.length < 2) return null;
+  // running text: the lines before the last carry several words across some width (not a column of figures or units)
+  if (P.slice(0, -1).some(a => a.str.trim().split(/\s+/).length < 3 || a.w < a.size * 8) || P.some(a => /\S {3,}\S/.test(a.str) || (a.items || []).some(it => !it.str.trim() && it.w > a.size * 1.2))) return null;
+  // columns: cells after a wide gap starting at the same x on most of the lines (a table with no rules between rows)
+  const starts = P.map(a => { const r = []; (a.items || []).forEach((it, k) => { if (!it.str.trim() && it.w > a.size * 0.5 && a.items[k + 1]) r.push(a.items[k + 1].x); }); return r; });
+  const need = Math.max(2, Math.ceil(P.length * 0.6));
+  if (starts.flat().some(x => starts.filter(r => r.some(v => Math.abs(v - x) < 0.8)).length >= need)) return null;
   const rest = P.slice(1), left = Math.min(...rest.map(a => a.x));
   const indent = P[0].x - left > P[0].size * 0.5 && P[0].x - left < P[0].size * 8 ? P[0].x - left : 0;
   const lefts = rest.map(a => a.x), rights = P.slice(0, -1).map(right);
@@ -142,7 +148,11 @@ export function paragraphOf(all, L, rules = []) {
   return { lines: P, text, lead: leads.reduce((s2, v) => s2 + v, 0) / leads.length, left: align === 'center' ? x0 : left, width, indent: align === 'center' ? 0 : indent, align };
 }
 // sync, for the tap (the iPhone keyboard only opens inside it): uses the lines the page view already has
+// Edit by paragraph ('para', the default) or line by line ('line'): kept on this device
+let by = (() => { try { return localStorage.getItem('pdfstudio.editBy') === 'line' ? 'line' : 'para'; } catch { return 'para'; } })();
+export function editBy(v) { if (v === 'line' || v === 'para') { by = v; try { localStorage.setItem('pdfstudio.editBy', v); } catch { } } return by; }
 export function paragraphFor(pv, L) {
+  if (by === 'line') return null;
   const all = pv.lines; if (!all?.length || !pv.entry.src) return null;
   try { return paragraphOf(all, L, ready.get(pv.entry.key)?.rules || []); } catch { return null; }
 }
@@ -175,7 +185,7 @@ export function layout(ctx, objs) {
   const edits = objs.filter(o => o.type === 'textedit' && !o.moved);
   const sources = edits.map(o => ({ id: o.id, cover: home(o), delta: deltaOf(o) })).filter(s => s.delta);
   const owned = new Set(); for (const o of edits) for (const id of (o.lineIds || [o.lineId])) owned.add(id);
-  const below = (t, sb, whole) => (whole ? t.box[3] <= sb[1] + 1 : center(t.box)[1] < sb[1]) && xover(sb, t.box) && t.box[3] >= ctx.floor;
+  const below = (t, sb, whole) => (whole ? t.box[3] <= sb[1] + 1 : center(t.box)[1] < sb[1]) && xover(sb, t.box) && (whole ? t.box[1] >= ctx.floor : t.box[3] >= ctx.floor); // a block reaching into the footer zone stays
   const dyOf = (t, whole, self) => { let d = 0; for (const s of sources) if (s.id !== self && below(t, s.cover, whole)) d -= s.delta; return d; };
   const blockDy = ctx.blocks.map((box) => dyOf({ box }, true));
   // an edit inside a block goes with the block; else by its own place

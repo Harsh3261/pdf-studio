@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.41.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.41.1';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -284,6 +284,8 @@ export function linesFromContent(tc) {
     for (const r of runs) {
       if (!r.str.trim() && !lines.length) continue;
       const L = lines[lines.length - 1];
+      // a "space" as wide as a column gap (tables written as one run per row): the row's cells are separate lines
+      if (!r.str.trim() && r.w > r.size * 1.6) { if (L) L.eol = true; continue; }
       if (L && L.angle === r.angle && L.angle === 0 && Math.abs(L.y - r.y) < r.size * 0.25 && Math.abs(L.size - r.size) < r.size * 0.3 && !L.eol) {
         const gap = r.x - (L.x + L.w);
         if (gap > -r.size * 0.5 && gap < r.size * 1.6) {
