@@ -57,4 +57,24 @@ for (const mobile of [false, true]) {
   ok(!errs.length, `${tag} no page errors ${errs.join('; ')}`);
   await b.close();
 }
+// 2.43.1: a tall header repeated on both pages (a report's patient block, its table's title bar): carried text goes
+// under all of it, not into it; the header does not move
+{
+  spawnSync('python3', [new URL('./nextpage-fixture.py', import.meta.url).pathname, `${OUT}/tall.pdf`, 'tall']);
+  const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(BASE); await p.waitForSelector('.tile');
+  await p.setInputFiles('#fileOpen', `${OUT}/tall.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(1200);
+  await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForTimeout(800);
+  const pt = await p.evaluate(() => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const [vx, vy] = pv.vp.convertToViewportPoint(100, 153); V.scroller.scrollTop = pv.el.offsetTop + vy - V.scroller.clientHeight / 2; const r0 = pv.el.getBoundingClientRect(); return [r0.left + vx, r0.top + vy]; });
+  await p.mouse.click(...pt); await p.waitForSelector('textarea');
+  await p.evaluate(() => { const a = document.querySelector('textarea'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); }); await p.keyboard.type(' Any reading outside the limits stops the tube, and the honing machine is checked before the next tube is cut.');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(700); for (let k = 0; k < 3; k++) { await p.evaluate(() => window.__pdfstudio.Flow.settled()); await p.waitForTimeout(300); }
+  const s = await p.evaluate(async () => { const { S, Flow } = window.__pdfstudio; const b2 = S.pages[1]; const c2 = await Flow.pageCtx(b2); const P2 = Flow.layout(c2, b2.objs); const dy = (t) => { const L = c2.lines.find(l => l.str.trim().startsWith(t)); return L ? +(P2.lineDy.get(L.id) || 0).toFixed(1) : null; };
+    return { carried: b2.objs.filter(o => o.carried).map(o => [o.text, +o.rect[3].toFixed(1), +o.rect[1].toFixed(1)]), head: ['Part: HX-100 Cylinder', 'Date: Dec 01 2026', 'Test'].map(dy), body: dy('Second page body line A'), blocks: P2.blockDy.filter(Boolean).length }; });
+  ok(s.carried.length === 1 && s.carried[0][1] < 660 && s.carried[0][1] > 640, `[tall header] the carried line goes under the repeated header and its title bar, not into it (${JSON.stringify(s.carried)})`);
+  ok(s.head.every(d => d === 0) && !s.blocks && s.body < -8, `[tall header] the header lines and the bar stay; the body moves down (${JSON.stringify(s.head)}, body ${s.body})`);
+  ok(!errs.length, `[tall header] no page errors ${errs.join('; ')}`);
+  await b.close();
+}
 const f = results.filter(r => !r).length; console.log(`nextpage: ${results.length - f}/${results.length} passed`); process.exit(f ? 1 : 0);
