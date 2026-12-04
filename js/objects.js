@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.43.5';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.43.5';
-import * as SH from './shapes.js?v=2.43.5';
-import * as Measure from './measure.js?v=2.43.5';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.43.6';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.43.6';
+import * as SH from './shapes.js?v=2.43.6';
+import * as Measure from './measure.js?v=2.43.6';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -71,6 +71,7 @@ export const setHitPad = (v) => { HP = v; };
 // the page's own box: an edit's white cover never shows past the page's edge (2.43.4: text set right at the page's
 // side had its cover's padding poke out as a white tab beside the page)
 let PAGE = null; export const setPageBox = (v) => { PAGE = v || null; };
+let SEL = null; export const setSelectedId = (id) => { SEL = id || null; }; // (the item chosen: a balloon shows where its text was read)
 const inPage = (r) => PAGE ? [Math.max(r[0], PAGE[0]), Math.max(r[1], PAGE[1]), Math.min(r[2], PAGE[2]), Math.min(r[3], PAGE[3])] : r;
 const coverRect = (o, attrs, g) => { const r = inPage(o.cover); if (r[2] <= r[0] || r[3] <= r[1]) return null; return svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: o.coverColor, ...attrs }, g); };
 // Two-level grab areas: the item's own box (exact) is drawn with the item; the finger-sized padding around it goes in a
@@ -230,7 +231,7 @@ export function drawObj(o, g, entry, covered) {
       hitRect(o.rect, root);
       break;
     case 'image': {
-      const a = S.assets.get(o.asset);
+      const a = o.block ? (o.block.snap ? { url: o.block.snap } : null) : S.assets.get(o.asset); // (a table or picture carried from the page before: its picture there)
       const f = frame(o.rect, o.rot || 0);
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})`, opacity: op }, root);
       // local frame is y-down; image draws top-down, matching
@@ -253,6 +254,8 @@ export function drawObj(o, g, entry, covered) {
       // tilt (2.40.3): the number turned freely inside its circle, degrees (a dimension drawn at an angle)
       const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700, ...(o.tilt ? { transform: `rotate(${o.tilt} ${f.W / 2} ${f.H / 2})` } : {}) }, tg);
       t.textContent = lab;
+      // chosen: where its dimension was read on the drawing (2.43.6) – a wrong read is seen at once
+      if (o.balloon && o.readAt && (SEL === o.id || S.balloonShown === o.id)) { const q = o.readAt; svgEl('rect', { x: q[0] - 1.5, y: q[1] - 1.5, width: q[2] - q[0] + 3, height: q[3] - q[1] + 3, fill: 'rgba(37,99,235,.10)', stroke: '#2563eb', 'stroke-width': 1.2, 'stroke-dasharray': '3 2', 'vector-effect': 'non-scaling-stroke', class: 'read-at', 'data-read-at': '', style: 'pointer-events:none' }, root); }
       hitRect(o.rect, root);
       break;
     }
