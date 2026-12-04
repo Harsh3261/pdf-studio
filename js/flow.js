@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.43.0';
-import { padRect, uid } from './lib.js?v=2.43.0';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.43.1';
+import { padRect, uid } from './lib.js?v=2.43.1';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -49,7 +49,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.1');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -484,7 +484,7 @@ export async function reconcile(pv) {
       }
       if ((o.fit ?? null) !== fit) { if (fit == null) delete o.fit; else o.fit = fit; changed = true; }
     }
-    if (next) nextChanged = await carryTo(pv, e, next, carry ? [...tails, ...ctx.lines.filter(L => P.offLines.has(L.id)).map(L => ({ L, top: L.rect[3] + (P.lineDy.get(L.id) || 0) }))] : []);
+    if (next) nextChanged = await carryTo(pv, e, next, ctx, carry ? [...tails, ...ctx.lines.filter(L => P.offLines.has(L.id)).map(L => ({ L, top: L.rect[3] + (P.lineDy.get(L.id) || 0) }))] : []);
     e.flowLineDy = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && (P.lineDy.get(L.id) || P.lineDx.get(L.id))).map(L => [L.id, P.lineDy.get(L.id) || 0]));
     e.flowLineDx = new Map(ctx.lines.filter(L => ctx.inBlock.has(L.id) && P.lineDx.get(L.id)).map(L => [L.id, P.lineDx.get(L.id)]));
     if (JSON.stringify(blocks) !== JSON.stringify(e.flowBlocks || [])) { e.flowBlocks = blocks; changed = true; }
@@ -502,14 +502,21 @@ function nextOf(e) { const i = S.pages.indexOf(e); const n = i >= 0 ? S.pages[i 
 function clearCarried(next, from) { const n0 = next.objs.length; next.objs = next.objs.filter(o => o.carried?.from !== from); return next.objs.length !== n0; }
 // Put what goes on to the next page there: under its header, top to bottom as it was, the same look (the PDF's font);
 // the next page's own text and drawings below that place move down to make room (layout: the 'carry' source).
-async function carryTo(pv, e, next, items) {
+async function carryTo(pv, e, next, c1, items) {
   const was = JSON.stringify(next.objs.filter(o => o.carried?.from === e.key).map(o => [o.text, o.rect.map(v => +v.toFixed(1))]));
   const made = [];
   if (items.length) {
     const c2 = await pageCtx(next); if (!c2) return false;
+    // the next page's header: what it repeats of this page in the same place (a report's patient block, its logo, a
+    // table's title row), in its upper part – else its top 8 % (2.43.1: a tall header was taken for the body)
+    const same = (a, b) => Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 && Math.abs(a[2] - b[2]) < 2 && Math.abs(a[3] - b[3]) < 2;
+    const upper = c2.floor + (c2.ceil - c2.floor) * 0.45;
+    const rep = [...c2.lines.filter(L => L.rect[1] > upper && c1.lines.some(M => M.str.trim() === L.str.trim() && same(M.rect, L.rect))).map(L => L.rect[1]),
+      ...c2.blocks.filter(b => b[1] > upper && c1.blocks.some(B => same(B, b))).map(b => b[1])];
+    const headBottom = Math.min(c2.ceil, ...rep);
     // the next page's first content under its header: the carried text goes just above it
-    const tops = [...c2.lines.filter(L => !L.ocr).map(L => L.rect[3]), ...c2.blocks.map(b => b[3])].filter(t => t < c2.ceil);
-    const y = (tops.length ? Math.max(...tops) : c2.ceil) + 0.5;
+    const tops = [...c2.lines.filter(L => !L.ocr).map(L => L.rect[3]), ...c2.blocks.map(b => b[3])].filter(t => t < headBottom - 0.3);
+    const y = (tops.length ? Math.max(...tops) : headBottom) + 0.5;
     items.sort((a, b) => b.top - a.top);
     let cur = y, prevBottom = null;
     for (const it of items) {
