@@ -99,7 +99,14 @@ async function run(mobile) {
   ok(Math.hypot(q[0][0] - CORNERS[0][0], q[0][1] - CORNERS[0][1]) / diag < 0.025, `${tag} "Detect again" puts it back on the page corner`);
   await click('#sheet [data-act="scan-next"]');
   await p.waitForSelector('#sheet[data-kind="scan"] canvas.scan-prev', { timeout: 30000 }); await p.waitForTimeout(400);
-  ok(await p.$$eval('#sheet .scan-modes button', n => n.map(x => x.textContent).join('|')) === 'Auto (white page)|Grayscale|Black & white|Original' && await p.isVisible('#sheet input[aria-label="Contrast"]') && await p.isVisible('#sheet input[aria-label="Sharpen"]'), `${tag} look: Auto / Grayscale / B&W / Original, contrast + sharpen`);
+  ok(await p.$$eval('#sheet .look-modes button', n => n.map(x => x.textContent).join('|')) === 'Auto|Colour pop|Whiteboard|Light text|Grayscale|Black & white|Original', `${tag} look: the presets (2.43.7)`);
+  await click('#sheet [data-act="look-adjust"]'); await p.waitForTimeout(200);
+  ok(await p.$$eval('#sheet .look-adj input[type=range]', n => n.map(x => x.getAttribute('aria-label')).join('|')) === 'Brightness|Contrast|Shadows|Highlights|Colour|Warmth|Sharpness' && await p.isVisible('#sheet input[aria-label="Brightness"]'), `${tag} Adjust: brightness, contrast, shadows, highlights, colour, warmth, sharpness`);
+  { const px = () => p.evaluate(() => { const c = document.querySelector('#sheet canvas.scan-prev'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i]; return s / (d.length / 4); });
+    const a0 = await px(); await p.$eval('#sheet input[aria-label="Brightness"]', (r) => { r.value = -60; r.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(400); const a1 = await px();
+    ok(a1 < a0 - 15, `${tag} Brightness down: the preview darker (${a0.toFixed(0)} → ${a1.toFixed(0)})`);
+    await click('#sheet [data-act="look-reset"]'); await p.waitForTimeout(400); const a2 = await px();
+    ok(Math.abs(a2 - a0) < 2, `${tag} Reset: as before (${a2.toFixed(0)})`); }
   await click('#sheet [data-act="scan-add"]');
   await p.waitForSelector('#sheet[data-kind="scan-done"]', { timeout: 30000 });
   const pg = await p.evaluate(() => { const { S } = window.__pdfstudio; const e = S.pages[0]; return { n: S.pages.length, w: e.blank.w, h: e.blank.h, name: S.fileName }; });
@@ -128,8 +135,8 @@ async function run(mobile) {
   await fc2.setFiles('/tmp/scan-photo.jpg');
   await p.waitForSelector('#sheet[data-kind="scan"] .scan-h', { timeout: 20000 });
   await click('#sheet [data-act="scan-next"]'); await p.waitForSelector('#sheet canvas.scan-prev', { timeout: 30000 });
-  await click('#sheet .scan-modes [data-mode="bw"]');
-  ok(await p.isHidden('#sheet .scan-modes ~ .col') === false, `${tag} B&W keeps contrast + sharpen`);
+  await click('#sheet .look-modes [data-mode="bw"]');
+  ok(await p.isVisible('#sheet .look-bwnote') || await p.isHidden('#sheet .look-adj'), `${tag} B&W: tones and colour are said not to apply`);
   await click('#sheet [data-act="scan-add"]'); await p.waitForSelector('#sheet[data-kind="scan-done"]', { timeout: 30000 });
   const bw = await p.evaluate(async () => { const { S } = window.__pdfstudio; const a = S.assets.get(S.pages[1].objs[0].asset); const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = a.url; }); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let ext = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 7) { n++; if (d[i] < 40 || d[i] > 215) ext++; } return ext / n; });
   ok(bw > 0.95, `${tag} B&W page: ${(bw * 100).toFixed(1)}% of pixels pure black or white`);

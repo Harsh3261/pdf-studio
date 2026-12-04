@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.43.6';
-import { S, emit, checkpoint } from './state.js?v=2.43.6';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.43.6';
-import { icon } from './icons.js?v=2.43.6';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.43.6';
-import { scrollToPage } from './viewer.js?v=2.43.6';
-import * as Live from './livescan.js?v=2.43.6';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.43.7';
+import { S, emit, checkpoint } from './state.js?v=2.43.7';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.43.7';
+import { icon } from './icons.js?v=2.43.7';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.43.7';
+import { scrollToPage } from './viewer.js?v=2.43.7';
+import * as Live from './livescan.js?v=2.43.7';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -221,7 +221,7 @@ export function skewOf(img) {
 // stroke's edge is put halfway between its ink and the paper right next to it, so soft-focus letters keep their weight
 // and are not hollowed out; broad grey areas (a shaded header) stay paper; how big a difference must be is set by the
 // noise measured on the page itself.
-export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
+function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   // (memory, 2.40.1: a black & white page needs no colour copy of the photo, and each big working buffer is let go as
   // soon as it has been used – about half the peak memory of 2.39.2–2.40.0, the same result to the pixel)
   const w = img.width, h = img.height;
@@ -376,9 +376,111 @@ export function pageFor(W, H) {
 }
 
 // ---------------- the Scan screen ----------------
-export const MODES = [['auto', 'Auto (white page)'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
 let st = null; // { img (full ImageData ≤ 3000px), small (ImageData for detection), quad (full coords), mode, contrast, sharpen }
-export const prefs = { mode: 'auto', contrast: 0.5, sharpen: 0.5 };
+// ---------- the look of a scanned page (2.43.7) ----------
+// Presets as in a scanning app (a white page; whiteboard; light text: pencil, faded print; grey; black & white; the
+// photo as taken), then fine adjustments on top: brightness, contrast, shadows, highlights, colour, warmth, sharpness.
+// The page's straightened picture is kept, so any of it can be changed again later without losing anything.
+export const MODES = [['auto', 'Auto (white page)'], ['color', 'Colour pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
+export const ADJ0 = { brightness: 0, contrast: 0, shadows: 0, highlights: 0, saturation: 0, warmth: 0, sharpness: 0 };
+export const ADJ_SLIDERS = [['brightness', 'Brightness', -1, 1], ['contrast', 'Contrast', -1, 1], ['shadows', 'Shadows', -1, 1], ['highlights', 'Highlights', -1, 1], ['saturation', 'Colour', -1, 1], ['warmth', 'Warmth', -1, 1], ['sharpness', 'Sharpness', 0, 1]];
+export const neutralAdj = (a) => !a || ADJ_SLIDERS.every(([k]) => !a[k]);
+const loadAdj = () => { try { const a = JSON.parse(localStorage.getItem('pdfstudio.scanAdj') || 'null'); return a ? { ...ADJ0, ...a } : { ...ADJ0 }; } catch { return { ...ADJ0 }; } };
+export const prefs = { mode: (() => { try { const m = localStorage.getItem('pdfstudio.scanMode'); return MODES.some(([k]) => k === m) ? m : 'auto'; } catch { return 'auto'; } })(), contrast: 0.5, sharpen: 0.5, adj: loadAdj() };
+export function rememberLook() { try { localStorage.setItem('pdfstudio.scanMode', prefs.mode); localStorage.setItem('pdfstudio.scanAdj', JSON.stringify(prefs.adj)); } catch { } }
+// a preset: one of the clean-ups, with its own touch
+export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
+  const adj = opts.adj === undefined ? prefs.adj : opts.adj;
+  let out;
+  if (mode === 'color') out = finish(enhance0(img, 'auto', contrast, sharpen, opts), { saturation: 0.45, contrast: 0.1 });
+  else if (mode === 'whiteboard') out = finish(enhance0(img, 'auto', Math.max(contrast, 0.85), sharpen, opts), { saturation: 0.7, highlights: 0.4, shadows: -0.2 });
+  else if (mode === 'lighttext') out = finish(enhance0(img, 'gray', Math.min(1, contrast + 0.3), Math.max(sharpen, 0.6), opts), { shadows: -0.55, contrast: 0.25, brightness: -0.05 });
+  else out = enhance0(img, mode, contrast, sharpen, opts);
+  if (out && mode !== 'bw' && !neutralAdj(adj)) out = finish(out, adj);
+  return out;
+}
+// fine adjustments on a picture (in place where it can be): each value 0 = as it is
+export function finish(img, a) {
+  if (!img || neutralAdj(a)) return img;
+  const A = { ...ADJ0, ...a }, w = img.width, h = img.height, d = img.data;
+  // a curve for brightness / contrast / shadows / highlights, worked out once for the 256 levels
+  const lut = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let v = i / 255;
+    if (A.shadows) { const s = 1 - v; v = A.shadows > 0 ? v + A.shadows * 0.6 * v * s * s * 2 : v + A.shadows * 0.6 * v * s * s * 1.6; } // (lifts or deepens the dark half)
+    if (A.highlights) { v = A.highlights > 0 ? v - A.highlights * 0.5 * v * v * (1 - v) * 2 : v - A.highlights * 0.5 * v * v * (1 - v) * 2; } // (holds back or opens the light half)
+    if (A.contrast) { const k = Math.tan((A.contrast * 0.9 + 1) * Math.PI / 4); v = (v - 0.5) * k + 0.5; }
+    if (A.brightness) v = A.brightness > 0 ? v + (1 - v) * A.brightness * 0.6 : v * (1 + A.brightness * 0.6);
+    lut[i] = clamp(v, 0, 1) * 255;
+  }
+  const sat = 1 + A.saturation * (A.saturation > 0 ? 1.2 : 1), wr = A.warmth * 18;
+  for (let o = 0; o < d.length; o += 4) {
+    let r = lut[d[o]], g = lut[d[o + 1]], b = lut[d[o + 2]];
+    if (sat !== 1) { const y = 0.299 * r + 0.587 * g + 0.114 * b; r = y + (r - y) * sat; g = y + (g - y) * sat; b = y + (b - y) * sat; }
+    if (wr) { r += wr; b -= wr; }
+    d[o] = r; d[o + 1] = g; d[o + 2] = b; // (Uint8Clamped: kept in 0–255)
+  }
+  if (A.sharpness > 0) {
+    // unsharp mask on brightness: edges of letters crisper, flat paper untouched
+    const L = gray(img), bl = boxBlur(L, w, h, Math.max(1, Math.round(Math.min(w, h) / 900))), amt = A.sharpness * 1.4;
+    for (let i = 0, o = 0; i < L.length; i++, o += 4) { const k = amt * (L[i] - bl[i]); if (Math.abs(k) < 2) continue; d[o] += k; d[o + 1] += k; d[o + 2] += k; }
+  }
+  return img;
+}
+// the look controls: presets, then Adjust (sliders), Reset, and Before (held: the page as photographed). change() is
+// called after each change (the caller redraws its preview); before(on) shows or hides the photo as taken.
+export function lookControls({ change, before, chip = 'cam-chip', look = prefs }) {
+  const box = el('div', { class: 'look', role: 'group', 'aria-label': 'Look of the page' });
+  const modes = el('div', { class: 'cam-modes look-modes', role: 'group', 'aria-label': 'Preset' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: chip, 'data-mode': k, 'aria-pressed': String(look.mode === k), text: l.replace(' (white page)', ''), onclick: () => {
+    look.mode = k; if (look === prefs) rememberLook(); modes.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === k))); syncBw(); change(); } })));
+  const sl = {};
+  const panel = el('div', { class: 'look-adj', hidden: '' }, ...ADJ_SLIDERS.map(([k, label, lo, hi]) => {
+    const out = el('output', { class: 'look-val' }); const r = el('input', { type: 'range', min: lo * 100, max: hi * 100, step: 1, value: Math.round((look.adj[k] || 0) * 100), 'aria-label': label, 'data-adj': k });
+    const show = () => { const v = +r.value; out.textContent = v > 0 && lo < 0 ? '+' + v : String(v); };
+    let t; r.addEventListener('input', () => { look.adj[k] = +r.value / 100; show(); clearTimeout(t); t = setTimeout(() => { if (look === prefs) rememberLook(); change(); }, 60); });
+    r.addEventListener('dblclick', () => { r.value = 0; look.adj[k] = 0; show(); if (look === prefs) rememberLook(); change(); }); // (a double tap puts one back)
+    show(); sl[k] = { r, show };
+    return el('label', { class: 'look-row' }, el('span', { class: 'look-name', text: label }), r, out);
+  }));
+  const reset = el('button', { type: 'button', class: chip, 'data-act': 'look-reset', text: 'Reset', onclick: () => { Object.assign(look.adj, ADJ0); for (const k in sl) { sl[k].r.value = 0; sl[k].show(); } if (look === prefs) rememberLook(); change(); toast('Adjustments reset – the preset as it is.'); } });
+  const adjB = el('button', { type: 'button', class: chip, 'data-act': 'look-adjust', 'aria-expanded': 'false', text: 'Adjust', onclick: () => { panel.hidden = !panel.hidden; adjB.setAttribute('aria-expanded', String(!panel.hidden)); adjB.classList.toggle('on', !panel.hidden); } });
+  const bef = before ? el('button', { type: 'button', class: chip, 'data-act': 'look-before', text: 'Hold: before', title: 'Hold to see the page as photographed' }) : null;
+  if (bef) { const on = (e) => { e.preventDefault(); before(true); bef.classList.add('on'); }, off = () => { before(false); bef.classList.remove('on'); };
+    bef.addEventListener('pointerdown', on); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) bef.addEventListener(ev, off);
+    bef.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); before(true); } }); bef.addEventListener('keyup', () => off()); }
+  // black & white: a page of black and white only – colour, warmth and the tone sliders do nothing to it
+  const syncBw = () => { const bw = look.mode === 'bw'; for (const k of ['saturation', 'warmth', 'shadows', 'highlights', 'brightness', 'contrast', 'sharpness']) sl[k].r.disabled = bw; panel.classList.toggle('bw', bw); bwNote.hidden = !bw; };
+  const bwNote = el('p', { class: 'hint look-bwnote', text: 'Black & white: only the clean-up preset applies – choose another preset to adjust tones and colour.' });
+  panel.append(bwNote);
+  box.append(modes, el('div', { class: 'cam-row look-tools' }, adjB, reset, bef), panel);
+  syncBw();
+  return box;
+}
+// a magnifier while a corner is dragged (2.43.7): the picture around the corner, enlarged ×3.5 with cross hairs, shown
+// above the finger (which would hide the very spot) – the corner set exactly on the page's corner
+export function loupe(src) {
+  const D = 132, Z = 3.5, cv = el('canvas', { class: 'loupe', 'aria-hidden': 'true', 'data-scan': 'loupe' }); cv.width = cv.height = Math.round(D * (window.devicePixelRatio || 1)); cv.hidden = true;
+  Object.assign(cv.style, { width: D + 'px', height: D + 'px' }); document.body.append(cv);
+  return {
+    show(ix, iy, cx, cy, scale) { // ix, iy: the corner in src pixels; cx, cy: the finger on screen; scale: src pixels per screen px
+      cv.hidden = false; const g = cv.getContext('2d'), k = cv.width / D, half = D / 2 / Z * scale;
+      g.fillStyle = '#222'; g.fillRect(0, 0, cv.width, cv.height);
+      try { g.imageSmoothingEnabled = true; g.drawImage(src, ix - half, iy - half, half * 2, half * 2, 0, 0, cv.width, cv.height); } catch { }
+      g.strokeStyle = '#7c6cff'; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(cv.width / 2, 0); g.lineTo(cv.width / 2, cv.height); g.moveTo(0, cv.height / 2); g.lineTo(cv.width, cv.height / 2); g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 1 * k; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, 6 * k, 0, Math.PI * 2); g.stroke();
+      const x = Math.min(window.innerWidth - D - 6, Math.max(6, cx - D / 2)), y = cy - D - 48 < 6 ? cy + 48 : cy - D - 48; // (above the finger; below it at the top edge)
+      Object.assign(cv.style, { left: x + 'px', top: y + 'px' });
+    },
+    hide() { cv.hidden = true; },
+    remove() { cv.remove(); },
+  };
+}
+// the picture turned a quarter clockwise (dir 1) or back (−1)
+export function turnImage(img, dir = 1) {
+  const w = img.width, h = img.height, out = new ImageData(h, w), s = new Uint32Array(img.data.buffer, img.data.byteOffset, w * h), t = new Uint32Array(out.data.buffer);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) t[dir > 0 ? x * h + (h - 1 - y) : (w - 1 - x) * h + y] = s[y * w + x];
+  return out;
+}
 async function loadPhoto(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -421,9 +523,10 @@ function cropStage() {
     let drag = null;
     svg.addEventListener('pointerdown', (e) => { const t = e.target.closest?.('.scan-h'); const r = svg.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width * W, py = (e.clientY - r.top) / r.height * H;
       let i = t ? +t.dataset.i : -1; if (i < 0) { let bd = Infinity; st.quad.forEach((q, k) => { const dd = Math.hypot(q[0] - px, q[1] - py); if (dd < bd) { bd = dd; i = k; } }); if (bd > Math.max(W, H) * 0.12) return; }
-      e.preventDefault(); drag = { i, id: e.pointerId }; try { svg.setPointerCapture(e.pointerId); } catch { } });
-    svg.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; const r = svg.getBoundingClientRect(); st.quad[drag.i] = [clamp((e.clientX - r.left) / r.width * W, 0, W), clamp((e.clientY - r.top) / r.height * H, 0, H)]; draw(); });
-    const end = () => { drag = null; }; svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+      e.preventDefault(); drag = { i, id: e.pointerId }; try { svg.setPointerCapture(e.pointerId); } catch { } lp.show(st.quad[i][0], st.quad[i][1], e.clientX, e.clientY, W / r.width); });
+    svg.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; const r = svg.getBoundingClientRect(); st.quad[drag.i] = [clamp((e.clientX - r.left) / r.width * W, 0, W), clamp((e.clientY - r.top) / r.height * H, 0, H)]; draw();  lp.show(st.quad[drag.i][0], st.quad[drag.i][1], e.clientX, e.clientY, W / r.width); });
+    const lp = loupe(st.canvas); const end = () => { drag = null; lp.hide(); }; svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    const gone = new MutationObserver(() => { if (!document.contains(svg)) { lp.remove(); gone.disconnect(); } }); gone.observe(document.body, { childList: true, subtree: true });
     box.append(el('div', { class: 'scan-frame' }, img, svg)); draw();
     b.append(el('p', { class: 'hint', text: st.found ? 'Page found. Drag a corner to adjust.' : 'Couldn’t find the page edges – drag the corners onto the page’s corners.' }), box,
       el('div', { class: 'row' },
@@ -445,9 +548,10 @@ function lookStage() {
       const small = (() => { const c = document.createElement('canvas'); c.width = flat.width; c.height = flat.height; c.getContext('2d').putImageData(flat, 0, 0); const s = document.createElement('canvas'); s.width = pw; s.height = ph; s.getContext('2d').drawImage(c, 0, 0, pw, ph); const d = s.getContext('2d').getImageData(0, 0, pw, ph); freeCanvas(c); freeCanvas(s); return d; })();
       prev.width = pw; prev.height = ph;
       let t; const show = () => { clearTimeout(t); t = setTimeout(() => prev.getContext('2d').putImageData(enhance(small, st.mode, st.contrast, st.sharpen), 0, 0), 30); };
-      const chips = el('div', { class: 'seg scan-modes', role: 'group' }, ...MODES.map(([k, l]) => el('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(st.mode === k), text: l, onclick: (e) => { st.mode = prefs.mode = k; chips.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === k))); sliders.hidden = k === 'original'; show(); } })));
-      const slider = (label, key) => { const r = el('input', { type: 'range', min: 0, max: 100, value: Math.round(st[key] * 100), 'aria-label': label }); r.addEventListener('input', () => { st[key] = prefs[key] = r.value / 100; show(); }); return el('label', { class: 'scan-sl' }, el('span', { text: label }), r); };
-      const sliders = el('div', { class: 'col' }, slider('Contrast', 'contrast'), slider('Sharpen', 'sharpen')); sliders.hidden = st.mode === 'original';
+      // the look (2.43.7): presets, Adjust, Reset, Before held (the photo straightened, as taken)
+      const smallImg = small.getContext ? small.getContext('2d').getImageData(0, 0, small.width, small.height) : small;
+      const look = lookControls({ change: () => { st.mode = prefs.mode; show(); }, before: (on) => { clearTimeout(t); if (on) prev.getContext('2d').putImageData(smallImg, 0, 0); else show(); }, chip: 'tg' });
+      const chips = look, sliders = '';
       b.append(el('div', { class: 'scan-box' }, prev), st.angle ? el('p', { class: 'hint', 'data-scan': 'level', text: `The text was sloping: page turned ${Math.abs(st.angle).toFixed(1)}° to level it.` }) : '', chips, sliders,
         el('div', { class: 'save-actions' },
           el('button', { type: 'button', class: 'btn big', 'data-act': 'scan-back', html: icon('left') + '<span>Edges</span>', onclick: () => cropStage() }),
@@ -457,6 +561,63 @@ function lookStage() {
   }, 30);
 }
 // Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
+// a picture → { bytes, mime, w, h, url } (or null: no memory for it)
+async function encodeImg(img, mime, q) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  try { c.getContext('2d').putImageData(img, 0, 0); const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) return null; const bytes = new Uint8Array(await blob.arrayBuffer()); return { bytes, mime, w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: mime })) }; }
+  catch { return null; } finally { freeCanvas(c); }
+}
+async function imageOf(asset) {
+  const a = S.assets.get(asset); if (!a) return null;
+  const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('picture could not be read')); i.src = a.url; });
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+  const out = g.getImageData(0, 0, c.width, c.height); freeCanvas(c); return out;
+}
+// ---------- the look of a page already in the document (2.43.7): a scan made here (from its picture as taken), or a
+// photo page (from its picture). Presets and adjustments, Before held, Apply – or Apply to every scanned page.
+export async function adjustPage(e) {
+  const base = e?.objs?.find(o => o.base && o.type === 'image');
+  if (!base) { toast(e?.src ? 'Adjust works on scanned and photo pages – this page is a PDF page (its text and drawings are not a picture).' : 'This page has no picture to adjust.', true); return; }
+  busy('Opening the page…');
+  let srcImg = null;
+  try { srcImg = await imageOf(e.look?.src || base.asset); } catch { } finally { busy(null); }
+  if (!srcImg) { toast('The page’s picture could not be read on this device.', true); return; }
+  const look = { mode: e.look?.mode || (e.scan ? 'auto' : 'original'), contrast: e.look?.contrast ?? 0.5, sharpen: e.look?.sharpen ?? 0.5, adj: { ...ADJ0, ...(e.look?.adj || {}) } };
+  const n = S.pages.indexOf(e) + 1;
+  const pk = Math.min(1, 900 / Math.max(srcImg.width, srcImg.height));
+  const small = (() => { const a = document.createElement('canvas'); a.width = srcImg.width; a.height = srcImg.height; a.getContext('2d').putImageData(srcImg, 0, 0); const b = document.createElement('canvas'); b.width = Math.round(srcImg.width * pk); b.height = Math.round(srcImg.height * pk); const g = b.getContext('2d', { willReadFrequently: true }); g.drawImage(a, 0, 0, b.width, b.height); const out = g.getImageData(0, 0, b.width, b.height); freeCanvas(a); freeCanvas(b); return out; })();
+  openSheet(`Adjust page ${n}`, (b) => {
+    const prev = el('canvas', { class: 'scan-prev', 'data-scan': 'adjust-prev' }); prev.width = small.width; prev.height = small.height;
+    let t; const show = () => { clearTimeout(t); t = setTimeout(() => { try { prev.getContext('2d').putImageData(enhance(small, look.mode, look.contrast, look.sharpen, { adj: look.adj }), 0, 0); } catch { } }, 30); };
+    const ctl = lookControls({ change: show, before: (on) => { clearTimeout(t); if (on) prev.getContext('2d').putImageData(small, 0, 0); else show(); }, chip: 'tg', look });
+    const others = S.pages.filter(p => p !== e && p.look?.src);
+    b.append(el('div', { class: 'scan-box' }, prev), el('p', { class: 'hint', text: e.look?.src ? 'Changed from the page’s picture as it was taken – nothing is lost, and it can be changed again.' : 'Changed from the page’s picture as it is now.' }), ctl,
+      el('div', { class: 'save-actions' },
+        others.length ? el('button', { type: 'button', class: 'btn big', 'data-act': 'look-all', text: `Apply to all ${others.length + 1} scanned pages`, onclick: () => apply([e, ...others]) }) : null,
+        el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'look-apply', html: icon('check') + '<span>Apply</span>', onclick: () => apply([e]) })));
+    show();
+  }, { kind: 'adjust' });
+  async function apply(pages) {
+    busy(pages.length > 1 ? `Applying to ${pages.length} pages…` : 'Applying…');
+    let done = 0, failed = 0;
+    try {
+      checkpoint();
+      for (const p of pages) {
+        const bo = p.objs.find(o => o.base && o.type === 'image'); if (!bo) continue;
+        const img = p === e ? srcImg : await imageOf(p.look?.src || bo.asset).catch(() => null); if (!img) { failed++; continue; }
+        const make = (scale) => { try { return enhance(img, look.mode, look.contrast, look.sharpen, { adj: look.adj, scale }); } catch (er) { if (scale > 1 && er instanceof RangeError) return null; throw er; } };
+        const res = (look.mode === 'bw' ? make(2) : null) || make(1);
+        const enc = await encodeImg(res, look.mode === 'bw' ? 'image/png' : 'image/jpeg', 0.85); if (!enc) { failed++; continue; }
+        const id = uid('a'); S.assets.set(id, { id, ...enc, ...(look.mode === 'bw' ? { bw: true } : {}) });
+        bo.asset = id; p.look = { ...(p.look || {}), src: p.look?.src || null, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: { ...look.adj } };
+        if (!p.look.src) { delete p.look.src; } // (a photo page: changed from its picture as it is)
+        done++;
+      }
+    } finally { busy(null); }
+    emit('pages'); S.dirty = true; updateChrome(); closeSheet();
+    toast(failed ? `${done} page${done === 1 ? '' : 's'} changed; ${failed} could not be (not enough memory).` : `${done === 1 ? 'Page' : `${done} pages`} changed – Undo puts ${done === 1 ? 'it' : 'them'} back.`, !!failed);
+  }
+}
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
   const pre = arguments[4] && arguments[4].enhanced;
   // the page picture → PNG / JPEG. Black & white is made at up to twice the photo's resolution; if this device has
@@ -475,11 +636,14 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   if (!blob) throw new Error('this device ran out of memory for the picture');
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
+  // the straightened picture, as taken, kept with the page: its look can be changed later from it, nothing lost (2.43.7)
+  let look = null;
+  try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; } } catch { }
   const [pw, ph] = pageFor(cw, ch);
   const fresh = !S.pages.length;
   if (fresh) startDoc('Scan.pdf'); else checkpoint();
   const key = uid('p');
-  S.pages.push({ key, src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
+  S.pages.push({ key, src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, ...(look ? { look } : {}), objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
   showEmpty(false); emit('pages'); S.dirty = true; updateChrome();
   const n = S.pages.length; if (scroll) setTimeout(() => scrollToPage(n - 1), 80);
   return { n, key, url, asset: id };
