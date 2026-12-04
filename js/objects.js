@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.42.1';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.42.1';
-import * as SH from './shapes.js?v=2.42.1';
-import * as Measure from './measure.js?v=2.42.1';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.43.0';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.43.0';
+import * as SH from './shapes.js?v=2.43.0';
+import * as Measure from './measure.js?v=2.43.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -104,7 +104,7 @@ function textGroup(o, g) {
   const f = frame(o.rect, o.rot || 0);
   const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
   if (o.spans) { // rich text: one <text> per line, a <tspan> per bold/italic/colour segment (real faces, no synthesis)
-    layoutRich(o).forEach((L, i) => {
+    layoutRich(o).slice(0, o.fit ?? Infinity).forEach((L, i) => { // (o.fit: the lines that fit on this page – the rest continues on the next)
       const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
       const nsp = L.segs.reduce((n, sg) => n + (sg.t.match(/\s+/g) || []).length, 0);
       const jw = o.align === 'justify' && !L.end && nsp ? (f.W - 1 - ind - L.w) / nsp : 0;
@@ -114,7 +114,7 @@ function textGroup(o, g) {
     if (!o.text && o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: 'rgba(124,108,255,.06)', stroke: '#8b7bff', 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg); }
     return tg;
   }
-  const lines = layoutLines(o), ends = o.align === 'justify' ? paraEnds(o) : null;
+  const lines = layoutLines(o).slice(0, o.fit ?? Infinity), ends = o.align === 'justify' ? paraEnds(o) : null;
   const cf = cssFont(o);
   lines.forEach((ln, i) => {
     // justified: the gaps between words widened so the line reaches the box's right edge (not the paragraph's last line)
