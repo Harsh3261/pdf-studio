@@ -54,6 +54,7 @@ async function run(mobile, flow) {
   };
   await dragItem("o.type === 'text' && o.text === 'Drag me'", 60, 40, 'text on the photo');
   // a drag that starts on bare photo pans the page; the photo itself never moves
+  await p.evaluate(() => { const sc = window.__pdfstudio.V.scroller; sc.scrollTop = Math.max(0, sc.scrollTop - 150); }); await p.waitForTimeout(200); // (room to pan)
   const imgB = await get('o.base'), st0 = await p.evaluate(() => window.__pdfstudio.V.scroller.scrollTop);
   const [bx, by] = await onImg(0.8, 0.8);
   if (mobile) { for (let i = 0; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: bx, y: by - i * 15, id: 1 }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }

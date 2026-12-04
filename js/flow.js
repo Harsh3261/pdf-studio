@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.1';
-import { padRect, uid } from './lib.js?v=2.41.1';
+import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.41.2';
+import { padRect, uid } from './lib.js?v=2.41.2';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -46,7 +46,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.41.2');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -83,6 +83,7 @@ export function blocksOf(items) {
 }
 
 // ---------- paragraphs ----------
+export const mainFont = (L) => { const n = new Map(); for (const it of L.items || []) if (it.str?.trim()) n.set(it.fontName || L.fontName, (n.get(it.fontName || L.fontName) || 0) + it.str.trim().length); let best = L.fontName, m = -1; for (const [k, v] of n) if (v > m) { best = k; m = v; } return best; };
 const styleOf = (L) => [...new Set((L.items || []).filter(it => it.str && it.str.trim()).map(it => it.fontName || L.fontName))].join('|') || L.fontName;
 const right = (L) => L.x + L.w;
 // The paragraph a line belongs to: the lines above and below it in the same style, evenly spaced, lined up on the left
@@ -90,8 +91,9 @@ const right = (L) => L.x + L.w;
 // when the line stands alone (a heading, a table cell, a line with mixed bold/plain words: edited as a line).
 export function paragraphOf(all, L, rules = []) {
   if (L.angle !== 0 || L.ocr) return null;
-  const st = styleOf(L); if (st.includes('|')) return null; // bold or italic words inside: kept as a line edit (their look would be lost)
-  const like = (a) => a !== L && a.angle === 0 && !a.ocr && Math.abs(a.size - L.size) < L.size * 0.06 && styleOf(a) === st;
+  // lines of one paragraph share their main font (a bold or italic word inside keeps its look when edited: 2.41.2)
+  const main = mainFont(L);
+  const like = (a) => a !== L && a.angle === 0 && !a.ocr && Math.abs(a.size - L.size) < L.size * 0.06 && mainFont(a) === main;
   const xo = (a, b) => Math.min(right(a), right(b)) - Math.max(a.x, b.x);
   const near = (a, b) => xo(a, b) > Math.min(a.w, b.w) * 0.5; // same column
   const ruled = (a, b) => { const hi = Math.max(a.y, b.y), lo = Math.min(a.y, b.y); return rules.some(r => (r[1] + r[3]) / 2 < hi && (r[1] + r[3]) / 2 > lo && r[0] < Math.min(right(a), right(b)) && r[2] > Math.max(a.x, b.x)); }; // a rule between them

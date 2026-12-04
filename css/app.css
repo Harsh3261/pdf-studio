@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.41.1');
+@import url('fonts.css?v=2.41.2');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -262,6 +262,7 @@ mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
 #banner { pointer-events: none; } #banner button { pointer-events: auto; } /* taps pass through the pill to the page */
 
 /* on-page text editor */
+.inl-ed.inl-dock { position: fixed; left: 8px; right: 8px; width: auto !important; z-index: 40; padding: 10px 12px; font-size: 17px; line-height: 1.4; white-space: pre-wrap; overflow-y: auto; border-radius: 12px; outline: 0; border: 1.5px solid var(--accent); background: var(--raised, var(--bg)); color: var(--text); box-shadow: 0 6px 24px rgba(0,0,0,.18); transform: none; text-indent: 0; text-align: left; }
 .inl-ed { position: absolute; z-index: 6; margin: 0; padding: 0; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; background: rgba(139,123,255,.06); resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; caret-color: var(--accent); font-synthesis: none; }
 @media (pointer: coarse) { .inl-ed { font-size: inherit; } }
 
@@ -640,3 +641,6 @@ body.inl-open #banner { opacity: 0; visibility: hidden; pointer-events: none; tr
 
 /* Photo Measure: the loupe over the finger */
 .loupe { position: fixed; width: 132px; height: 132px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 6px 24px rgba(0,0,0,.45); pointer-events: none; z-index: 60; background: #fff; }
+
+/* 2.41.2: while typing in the docked box (phone), tips show at the bottom, clear of it */
+body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) + 140px) !important; }
