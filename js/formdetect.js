@@ -3,14 +3,14 @@
 // their top or left, and checkboxes (drawn squares or ☐ characters) — and propose a field for each, named from its
 // label. Nothing is added by itself: the proposals are shown on the pages and listed, and only the ones you keep
 // become fields. Scans and photos have no drawn lines or text to read, so they are reported, not guessed at.
-import { el, uid, isPhotoPage } from './lib.js?v=2.43.3';
-import { S, checkpoint, emit, pageMeta, textLines, pageAnnots, linesFromContent } from './state.js?v=2.43.3';
-import { V, redrawAll, scrollToPage } from './viewer.js?v=2.43.3';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.43.3';
+import { el, uid, isPhotoPage } from './lib.js?v=2.43.4';
+import { S, checkpoint, emit, pageMeta, textLines, pageAnnots, linesFromContent } from './state.js?v=2.43.4';
+import { V, redrawAll, scrollToPage } from './viewer.js?v=2.43.4';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.43.4';
 
 // ---------- what the page draws: horizontal / vertical rules and rectangles (page space, y up) ----------
 export async function pageShapes(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.3');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.4');
   const ol = await page.getOperatorList();
   const PAINT = new Set([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const H = [], Vs = [], rects = [];
@@ -338,7 +338,7 @@ export async function findFields(onProgress) {
   for (const e of S.pages) for (const o of e.objs) if (o.type === 'field') taken.add(o.name);
   // the document as it would be saved: a form built here (text boxes, lines, boxes on a blank page) counts too
   onProgress?.('Reading the pages…');
-  const { buildPdf } = await import('./save.js?v=2.43.3'), { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.43.3');
+  const { buildPdf } = await import('./save.js?v=2.43.4'), { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.43.4');
   const built = await buildPdf({});
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: built.bytes }).promise;
   try {

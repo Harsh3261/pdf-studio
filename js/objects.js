@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.43.3';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.43.3';
-import * as SH from './shapes.js?v=2.43.3';
-import * as Measure from './measure.js?v=2.43.3';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.43.4';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.43.4';
+import * as SH from './shapes.js?v=2.43.4';
+import * as Measure from './measure.js?v=2.43.4';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -68,6 +68,11 @@ export function resizeObj(o, r) {
 // Invisible grab area around placed items, in page units (the viewer sets it from zoom + touch/mouse).
 let HP = 4;
 export const setHitPad = (v) => { HP = v; };
+// the page's own box: an edit's white cover never shows past the page's edge (2.43.4: text set right at the page's
+// side had its cover's padding poke out as a white tab beside the page)
+let PAGE = null; export const setPageBox = (v) => { PAGE = v || null; };
+const inPage = (r) => PAGE ? [Math.max(r[0], PAGE[0]), Math.max(r[1], PAGE[1]), Math.min(r[2], PAGE[2]), Math.min(r[3], PAGE[3])] : r;
+const coverRect = (o, attrs, g) => { const r = inPage(o.cover); if (r[2] <= r[0] || r[3] <= r[1]) return null; return svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: o.coverColor, ...attrs }, g); };
 // Two-level grab areas: the item's own box (exact) is drawn with the item; the finger-sized padding around it goes in a
 // layer UNDER every item (before the page's '.pads-end' marker). So a touch inside any item's own box always gets that
 // item, and the padding only catches touches that miss every item — neighbours' padding can never steal a touch.
@@ -146,7 +151,7 @@ export function drawCovers(objs, g, which = 'all') {
     if (!coverShown(o)) continue;
     out.add(o.id);
     if (which === 'home' && o.cover0) continue; else if (which === 'shifted' && !o.cover0) continue;
-    svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor, class: 'te-cover', style: 'pointer-events:none' }, g);
+    coverRect(o, { class: 'te-cover', style: 'pointer-events:none' }, g);
   }
   return out;
 }
@@ -212,7 +217,7 @@ export function drawObj(o, g, entry, covered) {
       if (o.moved) { hitRect(o.rect, root); break; } // (shown as the page's own picture of the line, moved: page view)
       // the covers of all edited lines are drawn first, under every text (drawCovers): a line moved down onto the place
       // of the next one must not be hidden by that one's cover
-      if (!o.coverDrawn) svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);
+      if (!o.coverDrawn) coverRect(o, {}, root);
     // fallthrough
     case 'text':
       if (o.id !== S.editingId || o.spans || S.editDocked) textGroup(o, root); // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
