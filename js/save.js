@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.42.0';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.42.0';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.42.0';
-import * as Flow from './flow.js?v=2.42.0';
-import * as SH from './shapes.js?v=2.42.0';
-import * as UserFonts from './userfonts.js?v=2.42.0';
-import * as DocFonts from './docfonts.js?v=2.42.0';
-import * as Marks from './marks.js?v=2.42.0';
-import * as DocInfo from './docinfo.js?v=2.42.0';
-import * as IsirData from './isirdata.js?v=2.42.0';
-import * as Measure from './measure.js?v=2.42.0';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.42.1';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.42.1';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.42.1';
+import * as Flow from './flow.js?v=2.42.1';
+import * as SH from './shapes.js?v=2.42.1';
+import * as UserFonts from './userfonts.js?v=2.42.1';
+import * as DocFonts from './docfonts.js?v=2.42.1';
+import * as Marks from './marks.js?v=2.42.1';
+import * as DocInfo from './docinfo.js?v=2.42.1';
+import * as IsirData from './isirdata.js?v=2.42.1';
+import * as Measure from './measure.js?v=2.42.1';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -589,7 +589,7 @@ export async function buildPdf(opts = {}) {
     if (te.length || flowPlan) {
       const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => Flow.home(o));
       try {
-        const TS = await import('./textstrip.js?v=2.42.0');
+        const TS = await import('./textstrip.js?v=2.42.1');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? flowPlan.blockDy[k] : 0; } : () => 0;
