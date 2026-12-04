@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.43.5';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.43.5';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.43.5';
-import * as Flow from './flow.js?v=2.43.5';
-import * as SH from './shapes.js?v=2.43.5';
-import * as UserFonts from './userfonts.js?v=2.43.5';
-import * as DocFonts from './docfonts.js?v=2.43.5';
-import * as Marks from './marks.js?v=2.43.5';
-import * as DocInfo from './docinfo.js?v=2.43.5';
-import * as IsirData from './isirdata.js?v=2.43.5';
-import * as Measure from './measure.js?v=2.43.5';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.43.6';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.43.6';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.43.6';
+import * as Flow from './flow.js?v=2.43.6';
+import * as SH from './shapes.js?v=2.43.6';
+import * as UserFonts from './userfonts.js?v=2.43.6';
+import * as DocFonts from './docfonts.js?v=2.43.6';
+import * as Marks from './marks.js?v=2.43.6';
+import * as DocInfo from './docinfo.js?v=2.43.6';
+import * as IsirData from './isirdata.js?v=2.43.6';
+import * as Measure from './measure.js?v=2.43.6';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -328,6 +328,26 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     }
     return;
   }
+  if (o.type === 'image' && o.block) { // a table or picture pushed on from the page before (2.43.6): the page's own drawing of it, exact
+    const B = o.block.box, src = srcById(o.block.src); if (!src) return;
+    // the file as opened (this page's drawings are being changed in this save), with the page's words outside the box
+    // taken out – the box shows only its part, and search and copy find only its words
+    const fk = 'fresh:' + o.block.src + ':' + o.block.idx + ':' + B.join();
+    if (!imgCache.has(fk)) imgCache.set(fk, (async () => {
+      const fd = await PDFDocument.load(src.bytes.slice(), { updateMetadata: false });
+      try {
+        const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
+        const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
+        const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
+        if (drop.length) { const TS = await import('./textstrip.js?v=2.43.6'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+      } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
+      return fd;
+    })());
+    const fd = await imgCache.get(fk);
+    const emb = await doc.embedPage(fd.getPage(o.block.idx), { left: B[0], bottom: B[1], right: B[2], top: B[3] });
+    page.drawPage(emb, { x: o.rect[0], y: o.rect[1], width: B[2] - B[0], height: B[3] - B[1] });
+    return;
+  }
   if (o.type === 'image') {
     const a = S.assets.get(o.asset); if (!a) return;
     if (a.bw) { // a black & white scan: written as a 1-bit picture (sharp, and a fraction of the size)
@@ -590,11 +610,13 @@ export async function buildPdf(opts = {}) {
       const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => Flow.home(o));
       // lines carried on to the next page (2.43.0): taken out of this one (they are written there)
       if (flowPlan?.offLines?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offLines.has(L.id)) drop.push(L.rect);
+      for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
+      if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.43.5');
+        const TS = await import('./textstrip.js?v=2.43.6');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
-        const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? flowPlan.blockDy[k] : 0; } : () => 0;
+        const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
         // stretched tables: a drawing inside one moves point by point (below the growing row: down; above: stays)
         const warpOf = flowPlan?.stretch?.length ? (b) => { const ws = flowPlan.stretch.filter(w => b[0] >= w.box[0] - 1.5 && b[1] >= w.box[1] - 1.5 && b[2] <= w.box[2] + 1.5 && b[3] <= w.box[3] + 1.5); return ws.length ? (x, y) => ws.reduce((d, w) => [d[0] + (w.bx != null && x > w.bx - 0.5 ? w.dx : 0), d[1] + (w.by != null && y < w.by + 0.5 ? w.dy : 0)], [0, 0]) : null; } : () => null;
         // (sideways: a widened column's cells, by the line each show starts in)
@@ -622,7 +644,7 @@ export async function buildPdf(opts = {}) {
     }
     // balloons drawn by an earlier save of this file are live again here: their old drawing goes
     if (srcById(e.src)?.balloonsLive) { try { IsirData.stripOld(base, page); } catch (err) { warn('Balloons from the earlier save could not be replaced: ' + err.message); } }
-    const objs0 = (hf.length ? [...printObjs(e), ...hf] : printObjs(e)).filter(o => !(flowMoved && o.moved)); // (moved in the page itself)
+    const objs0 = (hf.length ? [...printObjs(e), ...hf] : printObjs(e)).filter(o => !(flowMoved && o.moved && !o.retype)); // (moved in the page itself; a split header's parts are retyped)
     // ISIR balloons last, together, in their own optional-content group (and their data kept for reopening)
     const bal = objs0.filter(o => o.type === 'marker' && o.balloon), objs = objs0.filter(o => !(o.type === 'marker' && o.balloon));
     if (bal.length) balloonPages.push({ i, page, bal });
