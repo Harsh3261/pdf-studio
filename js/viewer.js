@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.41.4';
-import { drawMarks } from './marks.js?v=2.41.4';
-import * as IsirData from './isirdata.js?v=2.41.4';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.41.4';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.41.4';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.41.5';
+import { drawMarks } from './marks.js?v=2.41.5';
+import * as IsirData from './isirdata.js?v=2.41.5';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.41.5';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.41.5';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {

@@ -71,7 +71,7 @@ async function run(mobile) {
   const st = await p.textContent('.save-status'), warn = await p.evaluate(() => document.querySelector('#sheet').textContent);
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
   const f = `${OUT}/saved-${mobile ? 't' : 'd'}.pdf`; await dl.saveAs(f);
-  ok(/Ready/.test(st) && /not in .*fallback|fallback font/i.test(warn), `${tag} saved; the save says letters missing from a PDF font used a fallback`);
+  ok(/Ready/.test(st) && /has only the letters the PDF used – “[^”]+” (was|were) saved in /i.test(warn), `${tag} saved; the save names the letters missing from the PDF font and the font used instead (${warn.slice(0, 90)})`);
   const fonts = sh('pdffonts', [f]).stdout;
   ok(/No syntax or stream encoding errors/.test(sh('qpdf', ['--check', f]).stdout), `${tag} qpdf: clean`);
   const txt1 = sh('pdftotext', ['-f', '1', '-l', '1', f, '-']).stdout, txt2 = sh('pdftotext', ['-f', '2', '-l', '2', f, '-']).stdout;
