@@ -61,12 +61,13 @@ for (const mobile of [false, true]) {
   const re = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit').map(o => o.spans ? JSON.stringify(o.spans) : null));
   ok(!un2.some(Boolean) && re.includes(JSON.stringify(styled.spans)), `${tag} undo once more: no bold word; redo: the bold word back exactly`);
   // 4) a cell grown over the next one: marked, labelled, noted on Save
-  const cx = await p.evaluate(async () => { const { S, state } = window.__pdfstudio; const ls = await state.textLines(S.pages[0]); return ls.filter(l => Math.abs(l.y - 700) < 1 && l.x > 320).sort((a, b) => a.x - b.x)[1].x; });
-  ok(await tap(700, cx + 3), `${tag} a cell opens`);
-  await p.evaluate(() => { const t = document.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }); await p.keyboard.type(' was retested after the gauge was recalibrated'); await esc();
-  o = await last();
+  // (a table's cell wraps in its column since 2.42.0 and never runs over: a line beside a second column does)
+  const yL = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.moved && o.text === 'Left note'); return 200 + (o?.flowDy || 0); }); // (pushed down by the paragraph edited above)
+  ok(await tap(yL, 70), `${tag} a line with a second column beside it opens`);
+  await p.evaluate(() => { const t = document.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }); await p.keyboard.type(' was retested after the gauge was recalibrated at the start of the shift'); await esc();
+  o = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(x => x.type === 'textedit' && /^Left note/.test(x.text)); return { clash: !!o?.clash }; });
   const lab = await p.evaluate(() => [...document.querySelectorAll('.flow-over-label')].map(t => t.textContent));
-  ok(o.clash && lab.some(t => /runs over other text/.test(t)), `${tag} the grown cell runs over the next ones: marked red with a label (${JSON.stringify(lab)})`);
+  ok(o.clash && lab.some(t => /runs over other text/.test(t)), `${tag} the line grown into the second column runs over it: marked red with a label (${JSON.stringify(lab)})`);
   await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 });
   const sn = await p.evaluate(() => document.querySelector('#sheet [data-flow="clash"]')?.textContent || '');
   const dlT = await p.evaluate(() => document.querySelector('#sheet [data-act="save-download"]')?.textContent.trim());

@@ -56,6 +56,19 @@ for (const mobile of [false, true]) {
   const gone = tab(A).filter(w => !tab(B).includes(w)), added = tab(B).filter(w => !tab(A).includes(w));
   ok(gone.length === 1 && /\|5\.8$/.test(gone[0]) && added.length === 1 && /\|6\.1$/.test(added[0]), `${tag} saved: only the edited cell changed in the table (its old letters taken out) (gone ${gone}, added ${added})`);
   ok(B.some(w => w[2] === 'Footer') && B.filter(w => /further/.test(w[2])).length === 1, `${tag} saved: the added sentence is in, the footer where it was`);
+  // 2.42.0: widen a column of a table whose rows are one TJ each (cells apart by large kerns): the cells right of the
+  // column move right inside the row's own TJ, the first column stays
+  await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(300);
+  ok(await tap(700, 333), `${tag} the first cell of a TJ row opens`);
+  for (let k = 0; k < 2; k++) { const e2 = await p.waitForSelector('#propbar [data-act="col-wider"]', { state: 'visible' }); if (mobile) await e2.tap(); else await e2.click(); await p.waitForTimeout(350); }
+  await p.keyboard.press('Escape'); await p.waitForTimeout(700); await p.evaluate(() => window.__pdfstudio.Flow.settled()); await p.waitForTimeout(300);
+  const dl3 = p.waitForEvent('download'); await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 }); await p.waitForTimeout(600); await p.click('#sheet [data-act="save-download"]');
+  const f3 = `${OUT}/wide-${mobile ? 't' : 'd'}.pdf`; await (await dl3).saveAs(f3); await p.click('#sheetClose').catch(() => { });
+  const W3 = JSON.parse(cells(f3)), A3 = JSON.parse(cells(`${OUT}/t.pdf`));
+  const at3 = (W, t, top) => W.filter(w => w[2] === t && w[0] > 320 && Math.abs(w[1] - top) < 2).map(w => w[0]);
+  const tops = A3.filter(w => w[2] === 'Bravo' && w[0] > 320).map(w => w[1]);
+  const shiftB = (at3(W3, '4.92', tops[0])[0] ?? 0) - (at3(A3, '4.92', tops[0])[0] ?? 0), keepB = (at3(W3, 'Bravo', tops[0])[0] ?? -99) - (at3(A3, 'Bravo', tops[0])[0] ?? 0);
+  ok(Math.abs(shiftB - 12) < 1 && Math.abs(keepB) < 0.6 && at3(W3, 'x', tops[0]).length === 1, `${tag} saved: in a TJ row the cells right of the widened column moved 12 pt inside the row, its first cell stayed, nothing doubled (${shiftB.toFixed(1)}, ${keepB.toFixed(1)})`);
   ok(!errs.length, `${tag} no page errors ${errs.join('; ')}`);
   await b.close();
 }
