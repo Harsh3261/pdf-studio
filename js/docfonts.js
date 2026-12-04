@@ -3,8 +3,8 @@
 // the PDF's own code → Unicode table. The result is a font family for this session ("Your PDF's fonts"): on screen
 // through a FontFace, in the saved file embedded like any other font. Letters the subset never contained fall back
 // to the matched look-alike (the save says so).
-import { fontkit } from './lib.js?v=2.42.0';
-import { FAMILIES } from './state.js?v=2.42.0';
+import { fontkit } from './lib.js?v=2.42.1';
+import { FAMILIES } from './state.js?v=2.42.1';
 
 const recs = new Map();      // id → { data, cff, cps:Set }
 const byFont = new Map();    // pdf.js loadedName + source → Promise<family key | null>

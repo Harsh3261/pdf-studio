@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.42.0';
-import { padRect, uid } from './lib.js?v=2.42.0';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.42.1';
+import { padRect, uid } from './lib.js?v=2.42.1';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -40,14 +40,14 @@ export function pageCtx(entry) {
     const bottom = v ? v[1] : 0, h = v ? v[3] - v[1] : 792;
     // the footer zone: the lowest 7 % of the page (page numbers, revision lines) is never pushed
     const floor = bottom + h * 0.07;
-    const out = { key: entry.key, lines, blocks, inBlock, floor, rules, vrules, right: v ? v[2] : 612 };
+    const out = { key: entry.key, lines, blocks, inBlock, floor, rules, vrules, items, right: v ? v[2] : 612 };
     ready.set(entry.key, out); return out;
   })());
   return ctxs.get(entry.key);
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.42.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.42.1');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -366,22 +366,49 @@ export function layout(ctx, objs) {
 // Apply the flow on a page: make, move and remove the moved lines, shift the edits below, list the moved blocks
 // (shown moved by the page view). Called after every change to a page's objects (cheap when nothing flows).
 let busy = 0;
-// An edit whose text now runs over other text of the page (a cell grown into the next one, a line into a label): marked
-// (o.clash), so it is never silent (2.41.3). Only text that stays (not covered by an edit, not moved) counts.
+// Text that now runs over something (2.41.3, widened 2.42.1): an edit, or a text box added, over the page's text (any
+// direction), its drawings (lines, boxes, pictures – not the box or frame it sits in, nor what its own line already
+// touched), or the items added on it (balloons, stamps, notes, pictures, other text boxes). Marked red with words that
+// say what it runs over (o.clash: 'text' | 'drawing' | 'a balloon' …) – never silent. Where things now are counts:
+// moved down or sideways by an edit.
+const OWN = { marker: (o) => o.balloon ? 'a balloon' : 'a marker', stamp: () => 'a stamp', note: () => 'a note', image: () => 'a picture', field: () => 'a form field', mark: () => 'a mark', text: () => 'a text box' };
 async function clashes(e) {
-  const eds = e.objs.filter(o => o.type === 'textedit' && !o.moved && !(o.rot || 0) && !isInert(o));
+  const cands = e.objs.filter(o => (o.type === 'textedit' && !o.moved && !isInert(o)) || (o.type === 'text' && (o.text || '').trim() && !o.description && !S.report));
   let changed = false;
-  if (eds.length) {
+  if (cands.length) {
     const ctx = await pageCtx(e); if (!ctx) return false;
     const P = layout(ctx, e.objs);
-    // (the page's text where it now is: text pushed down counts at its new place – 2.42.0)
-    const still = ctx.lines.filter(L => !P.owned.has(L.id) && !L.ocr).map(L => { const d = P.lineDy.get(L.id) || 0, dx = P.lineDx?.get(L.id) || 0; return { size: L.size, rect: d || dx ? [L.rect[0] + dx, L.rect[1] + d, L.rect[2] + dx, L.rect[3] + d] : L.rect }; }); // (and moved sideways: a widened column)
-    for (const o of eds) {
-      const r = o.rect, hit = still.some(L => { const q = L.rect, w = Math.min(r[2], q[2]) - Math.max(r[0], q[0]), h = Math.min(r[3], q[3]) - Math.max(r[1], q[1]); return w > Math.min(L.size, 4) && h > (q[3] - q[1]) * 0.4; });
-      if (!!o.clash !== hit) { if (hit) o.clash = true; else delete o.clash; changed = true; }
+    const all = (await textLines(e)).filter(L => !L.ocr);
+    const ids = new Set(ctx.lines.map(L => L.id));
+    const at = (L) => { const d = ids.has(L.id) ? (P.lineDy.get(L.id) || 0) : 0, dx = ids.has(L.id) ? (P.lineDx?.get(L.id) || 0) : 0; return d || dx ? [L.rect[0] + dx, L.rect[1] + d, L.rect[2] + dx, L.rect[3] + d] : L.rect; };
+    const lines = all.filter(L => !P.owned.has(L.id) && L.rect).map(L => ({ size: L.size, rect: at(L), up: Math.abs(L.angle % 180) === 90 })); // (up: written sideways – its thickness is across x)
+    // the page's drawings where they now are (in a moved block: moved; in a stretched table: by its corners)
+    const ws = P.stretch || [];
+    const drawn = (ctx.items || []).map(b => {
+      const k = ctx.blocks.findIndex(B => b[0] >= B[0] - 0.5 && b[1] >= B[1] - 0.5 && b[2] <= B[2] + 0.5 && b[3] <= B[3] + 0.5);
+      const mv = k >= 0 ? (P.blockDy[k] || 0) : 0;
+      const W = (x, y) => ws.filter(w => w.block === k).reduce((d, w) => [d[0] + (w.bx != null && x > w.bx - 0.5 ? w.dx : 0), d[1] + (w.by != null && y < w.by + 0.5 ? w.dy : 0)], [0, mv]);
+      const a = W(b[0], b[1]), z = W(b[2], b[3]);
+      const t = 0.6, B2 = [b[0] - t, b[1] - t, b[2] + t, b[3] + t]; // (a drawn line has its stroke's width: a box of no width is never met)
+      return { home: B2, now: [B2[0] + a[0], B2[1] + a[1], B2[2] + z[0], B2[3] + z[1]] };
+    });
+    const ov = (r, q) => [Math.min(r[2], q[2]) - Math.max(r[0], q[0]), Math.min(r[3], q[3]) - Math.max(r[1], q[1])];
+    const holds = (q, r) => q[0] <= r[0] + 0.6 && q[1] <= r[1] + 0.6 && q[2] >= r[2] - 0.6 && q[3] >= r[3] - 0.6;
+    for (const o of cands) {
+      const r = o.rect, home0 = o.type === 'textedit' ? home(o) : null, size = o.size || 10;
+      let hit = null;
+      // the page's text
+      if (lines.some(L => { const [w, h] = ov(r, L.rect); return L.up ? h > Math.min(L.size, 4) && w > (L.rect[2] - L.rect[0]) * 0.4 : w > Math.min(L.size, 4) && h > (L.rect[3] - L.rect[1]) * 0.4; })) hit = 'text';
+      // its drawings: one that holds the text (a cell's box, a frame) or that its own line already touched is not new
+      // (an added text box sits on a form's lines and boxes by design: only text and items count for it; an edit's
+      // underline – a thin rule across its bottom – is no overlap either)
+      if (!hit && o.type === 'textedit' && drawn.some(d => { const [w, h] = ov(r, d.now); if (w <= 0.8 || h <= 0.8) return false; if (d.now[3] - d.now[1] <= 2.6 && (d.now[1] + d.now[3]) / 2 < r[1] + (r[3] - r[1]) * 0.3) return false; if (holds(d.now, r) || holds(d.home, r)) return false; if (home0) { const [w0, h0] = ov(home0, d.home); if (w0 > 0 && h0 > 0) return false; } const area = (d.now[2] - d.now[0]) * (d.now[3] - d.now[1]); return area < 4 || w * h > Math.min(area, size * size) * 0.15; })) hit = 'drawing';
+      // the items added on the page
+      if (!hit) for (const x of e.objs) { if (x === o || !OWN[x.type] || x.moved || (x.type === 'text' && !(x.text || '').trim())) continue; const [w, h] = ov(r, x.rect); if (w > 2 && h > 2) { hit = OWN[x.type](x); break; } }
+      if ((o.clash || null) !== hit) { if (hit) o.clash = hit; else delete o.clash; changed = true; }
     }
   }
-  for (const o of e.objs) if (o.clash && !eds.includes(o)) { delete o.clash; changed = true; }
+  for (const o of e.objs) if (o.clash && !cands.includes(o)) { delete o.clash; changed = true; }
   const n = e.objs.filter(o => o.clash).length; if (n !== (e.clashes || 0)) { e.clashes = n; changed = true; }
   return changed;
 }
