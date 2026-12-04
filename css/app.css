@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.41.3');
+@import url('fonts.css?v=2.41.4');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -644,3 +644,12 @@ body.inl-open #banner { opacity: 0; visibility: hidden; pointer-events: none; tr
 
 /* 2.41.2: while typing in the docked box (phone), tips show at the bottom, clear of it */
 body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) + 140px) !important; }
+
+/* 2.41.4: a page still being drawn (heavy scans) */
+.page-busy { position: absolute; left: 50%; top: min(40%, 220px); transform: translateX(-50%); z-index: 3; background: var(--toast-bg); color: var(--toast-fg); padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; max-width: 80%; text-align: center; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.25); animation: pbusy 1.6s ease-in-out infinite; }
+@keyframes pbusy { 50% { opacity: .65; } }
+
+/* 2.41.4: Pick the text on the drawing */
+.pick-cover { position: fixed; inset: 0; z-index: 150; cursor: crosshair; touch-action: none; background: rgba(20,16,60,.08); }
+.pick-cover.busy { cursor: progress; }
+.pick-band { position: fixed; display: none; border: 2px dashed var(--accent); background: rgba(124,108,255,.14); border-radius: 3px; pointer-events: none; }

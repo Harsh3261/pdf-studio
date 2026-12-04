@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.41.3';
-import { drawMarks } from './marks.js?v=2.41.3';
-import * as IsirData from './isirdata.js?v=2.41.3';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.41.3';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.41.3';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.41.4';
+import { drawMarks } from './marks.js?v=2.41.4';
+import * as IsirData from './isirdata.js?v=2.41.4';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.41.4';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.41.4';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -69,7 +69,10 @@ class PageView {
       await syncStorage(this.entry);
       const src = srcById(this.entry.src), oc = src?.balloonsLive ? await IsirData.ocConfig(src) : null; // saved balloons are live objects here: their drawn copies stay hidden
       this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE, ...(oc ? { optionalContentConfigPromise: Promise.resolve(oc) } : {}) });
-      try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') { freeCanvas(c); return; } console.warn(e); }
+      // a page still blank after a moment (a heavy scan: its picture layers take seconds to unpack) says so (2.41.4)
+      const busyT = !this.renderedScale ? setTimeout(() => { if (this.renderedScale || this.el.querySelector(':scope > .page-busy')) return; this.el.append(el('div', { class: 'page-busy', role: 'status', text: 'Drawing this page… (a scanned page can take a few seconds)' })); }, 900) : 0;
+      try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') { clearTimeout(busyT); freeCanvas(c); return; } console.warn(e); }
+      clearTimeout(busyT); this.el.querySelector(':scope > .page-busy')?.remove();
       this.task = null;
     }
     c.className = 'pcanvas';
