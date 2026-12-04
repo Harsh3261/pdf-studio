@@ -1,12 +1,12 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.41.0';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.41.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage } from './lib.js?v=2.41.1';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.41.1';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.41.0';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.41.0';
-import * as SH from './shapes.js?v=2.41.0';
-import * as Measure from './measure.js?v=2.41.0';
+import { V, viewFor, redraw } from './viewer.js?v=2.41.1';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.41.1';
+import * as SH from './shapes.js?v=2.41.1';
+import * as Measure from './measure.js?v=2.41.1';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -107,7 +107,8 @@ function onDown(e, pv) {
       // A press on an item always starts a MOVE; only a tap that does not move opens the editor (decided on release).
       const edit = (o.type === 'text' && o.placeholder && !o.text) ? 'text'
         : (was && (o.type === 'text' || o.type === 'textedit')) ? 'text' // click/tap an already-selected text = edit it (dblclick can't be relied on: the redraw replaces the clicked node)
-          : (was && o.type === 'note') ? 'note' : null;
+          : (was && o.type === 'note') ? 'note'
+            : o.balloon ? 'balloon' : null; // a tap on a balloon opens its spec & results
       if (o.type !== 'markup') startDrag(e, pv, { mode: 'move', id, x0: x, y0: y, moved: false, editOnTap: edit });
       return;
     }
@@ -115,6 +116,11 @@ function onDown(e, pv) {
     return;
   }
   e.preventDefault();
+  if (t === 'balloon') { // Balloon tool on an existing balloon: open (or drag) it — never stack a new one on top
+    // (items take no pointer events while a drawing tool is on, so the balloon is found by position)
+    const o = entry.objs.filter(b => b.balloon).reverse().find(b => { const [x0, y0, x1, y1] = b.rect, m = 2; return x >= Math.min(x0, x1) - m && x <= Math.max(x0, x1) + m && y >= Math.min(y0, y1) - m && y <= Math.max(y0, y1) + m; });
+    if (o) { select(pv.key, o.id); startDrag(e, pv, { mode: 'move', id: o.id, x0: x, y0: y, moved: false, editOnTap: 'balloon' }); return; }
+  }
   const rot = effRot(entry, pv.meta);
   const tapOnly = ['note', 'stamp', 'text', 'image', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'marker', 'balloon'];
   if (tapOnly.includes(t)) { startDrag(e, pv, { mode: 'tap', x0: x, y0: y, rot }); return; }
@@ -230,6 +236,7 @@ function onUp(e, pv) {
     const o = findObj(pv.key, d.id);
     if (o && d.editOnTap === 'text') H.openText?.(o, pv); // focus inside the tap's release: iPhone opens the keyboard
     else if (o && d.editOnTap === 'note') H.openNote?.(o, pv);
+    else if (o && d.editOnTap === 'balloon') H.openBalloon?.(o, pv);
     return;
   }
   if (d.mode === 'ink') {
@@ -345,7 +352,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.41.0');
+  const { pageAnnots } = await import('./state.js?v=2.41.1');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }
