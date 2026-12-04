@@ -69,6 +69,29 @@ for (const mobile of [false, true]) {
     const lay = await p.evaluate(() => ['[data-act="cam-review-retake"]', '[data-act="cam-review-keep"]', '[data-act="cam-review-done"]'].map(q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, Math.round(r.height)]; }));
     ok(lay.every(([inside, h]) => inside && h >= 44), `${tag} the three buttons are on screen and finger-sized ${JSON.stringify(lay)}`);
   }
+  // the page looked at closely (2.43.3): double-tap / pinch zooms about the point, one finger moves it, Fit puts it back
+  { const zr = () => p.evaluate(() => { const c = document.querySelector('.cam-review-pic canvas'); const m = /scale\(([\d.]+)\)/.exec(c.style.transform || ''); return { k: m ? +m[1] : 1, pct: document.querySelector('[data-cam="zoom"]')?.hidden === false ? document.querySelector('[data-cam="zoom"]').textContent : '', fit: !document.querySelector('[data-act="cam-zoom-fit"]')?.hidden, hint: !!document.querySelector('[data-cam="zoom-hint"]') }; });
+    const box = await p.evaluate(() => { const r = document.querySelector('.cam-review-pic').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    ok((await zr()).hint, `${tag} the check says it can be zoomed`);
+    if (mobile) {
+      const cdp = await p.context().newCDPSession(p);
+      const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      await touch('touchStart', [[box[0] - 30, box[1]], [box[0] + 30, box[1]]]);
+      for (let i = 1; i <= 6; i++) await touch('touchMove', [[box[0] - 30 - i * 15, box[1]], [box[0] + 30 + i * 15, box[1]]]);
+      await touch('touchEnd', []); await p.waitForTimeout(200);
+      const z = await zr(); ok(z.k > 2 && z.fit && /%$/.test(z.pct), `${tag} pinch: the page zooms in (${JSON.stringify(z)})`);
+    } else {
+      await p.mouse.dblclick(box[0], box[1]); await p.waitForTimeout(200);
+      let z = await zr(); ok(z.k === 2.5 && z.fit && z.pct === '250%', `${tag} double-click: zoomed in (${JSON.stringify(z)})`);
+      await p.mouse.move(box[0], box[1]); await p.mouse.down(); await p.mouse.move(box[0] + 60, box[1] + 40, { steps: 4 }); await p.mouse.up();
+      const moved = await p.evaluate(() => document.querySelector('.cam-review-pic canvas').style.transform);
+      ok(/translate\((?!0px, 0px)/.test(moved), `${tag} dragged while zoomed: the page moves (${moved})`);
+      await p.mouse.move(box[0], box[1]); await p.keyboard.down('Control'); await p.mouse.wheel(0, -200); await p.keyboard.up('Control'); await p.waitForTimeout(150);
+      z = await zr(); ok(z.k > 2.5, `${tag} Ctrl + wheel zooms further (${z.k.toFixed(2)})`);
+    }
+    await tap('[data-act="cam-zoom-fit"]'); await p.waitForTimeout(150);
+    const z = await zr(); ok(z.k === 1 && !z.fit, `${tag} Fit: the whole page again (${JSON.stringify(z)})`);
+  }
   await tap('[data-act="cam-review-retake"]');
   s = await st();
   ok(!s.reviewing && s.count === 0 && !(await p.$('.cam-review')), `${tag} Retake: nothing added, back to the camera ("${s.hint}")`);

@@ -4,9 +4,9 @@
 // each time it is drawn, so moving the reference ends or changing its length updates every measure on that photo.
 // The scale is kept per photo (per page for a PDF page). Values are only as good as the reference, and only true for
 // features in the same plane as it – the app says so where the scale is set.
-import { el, svgEl } from './lib.js?v=2.43.2';
-import { S, checkpoint, emit } from './state.js?v=2.43.2';
-import { openSheet, closeSheet, toast, seg } from './ui.js?v=2.43.2';
+import { el, svgEl } from './lib.js?v=2.43.3';
+import { S, checkpoint, emit } from './state.js?v=2.43.3';
+import { openSheet, closeSheet, toast, seg } from './ui.js?v=2.43.3';
 
 export const HONEST = 'Only as accurate as the reference, and only true for features in the same plane as it.';
 export const isMeasure = (o) => o?.type === 'line' && !!o.measure;
@@ -103,9 +103,9 @@ export function openReference(o, entry, { fresh = false } = {}) {
 }
 
 // ---------- drawing a measure: drag from end to end, or tap one end then the other ----------
-import { addObj, P } from './tools.js?v=2.43.2';
-import { V, redraw } from './viewer.js?v=2.43.2';
-import { frame } from './lib.js?v=2.43.2';
+import { addObj, P } from './tools.js?v=2.43.3';
+import { V, redraw } from './viewer.js?v=2.43.3';
+import { frame } from './lib.js?v=2.43.3';
 let pend = null;
 export const pending = () => pend;
 export function finish(pv, entry, d, big) {
