@@ -9,8 +9,8 @@
 // - drawings and pictures do not move: a rule, a table or a picture below in the column stops the flow there, and the
 //   footer zone at the bottom of the page is never pushed. Text pushed into them is reported (it does not fit).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.40.2';
-import { padRect } from './lib.js?v=2.40.2';
+import { S, ASC, lineH, lookOf, layoutLines, textLines, pageMeta, effView } from './state.js?v=2.40.3';
+import { padRect } from './lib.js?v=2.40.3';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(); // page key → Promise<{ lines, obst, floor }>
@@ -24,7 +24,7 @@ export function pageCtx(entry) {
     const meta = await pageMeta(entry), page = meta.page;
     const obst = [];
     try {
-      const { pageShapes } = await import('./formdetect.js?v=2.40.2');
+      const { pageShapes } = await import('./formdetect.js?v=2.40.3');
       const sh = await pageShapes(page);
       for (const h of sh.H) obst.push([h.x0, h.y - 0.4, h.x1, h.y + 0.4]);
       for (const v of sh.V) obst.push([v.x - 0.4, v.y0, v.x + 0.4, v.y1]);
@@ -40,7 +40,7 @@ export function pageCtx(entry) {
   return ctxs.get(entry.key);
 }
 async function pictures(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.40.2');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.40.3');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -195,7 +195,9 @@ export async function reconcile(pv) {
       if (o.flowDy !== d) { shift(o, d - (o.flowDy || 0)); o.flowDy = d; changed = true; }
       const nr = [t.L.rect[0], t.L.rect[1] + d, t.L.rect[2], t.L.rect[3] + d];
       const hits = (b) => b[0] < nr[2] && b[2] > nr[0] && b[1] < nr[3] - 0.5 && b[3] > nr[1] + 0.5;
-      if (nr[1] < ctx.floor || ctx.obst.some(b => hits(b) && !(b[1] > t.L.rect[1] - 0.5 && b[3] < t.L.rect[3] + 0.5)) || lineT.some(u => !dy.get(u.key) && u !== t && hits(u.L.rect))) overflow++;
+      const bad = nr[1] < ctx.floor || ctx.obst.some(b => hits(b) && !(b[1] > t.L.rect[1] - 0.5 && b[3] < t.L.rect[3] + 0.5)) || lineT.some(u => !dy.get(u.key) && u !== t && hits(u.L.rect));
+      if (bad) overflow++;
+      if (!!o.over !== bad) { if (bad) o.over = true; else delete o.over; changed = true; } // (marked red on the page until it fits again)
     }
     // edits below a source move with the text around them
     for (const t of objT) {
@@ -204,7 +206,8 @@ export async function reconcile(pv) {
     }
     if (changed) hooks.redraw?.(e.key);
     const was = e.flowOver || 0; e.flowOver = overflow;
-    if (overflow > was) hooks.toast?.(`${overflow} line${overflow > 1 ? 's' : ''} pushed down no longer fit${overflow > 1 ? '' : 's'} – into a drawing, the footer or past the page end. Shorten the text, or move ${overflow > 1 ? 'them' : 'it'}.`, true);
+    if (overflow !== was) hooks.props?.();
+    if (overflow > was) hooks.toast?.(`${overflow} line${overflow > 1 ? 's' : ''} pushed down no longer fit${overflow > 1 ? '' : 's'} – into a drawing, the footer or past the page end. They are marked red: shorten the text, or choose “Text below: stays”.`, true);
     return { overflow, changed };
   } finally { busy--; }
 }

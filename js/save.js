@@ -1,14 +1,14 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.40.2';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.40.2';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.40.2';
-import * as SH from './shapes.js?v=2.40.2';
-import * as UserFonts from './userfonts.js?v=2.40.2';
-import * as DocFonts from './docfonts.js?v=2.40.2';
-import * as Marks from './marks.js?v=2.40.2';
-import * as DocInfo from './docinfo.js?v=2.40.2';
-import * as IsirData from './isirdata.js?v=2.40.2';
-import * as Measure from './measure.js?v=2.40.2';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.40.3';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.40.3';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.40.3';
+import * as SH from './shapes.js?v=2.40.3';
+import * as UserFonts from './userfonts.js?v=2.40.3';
+import * as DocFonts from './docfonts.js?v=2.40.3';
+import * as Marks from './marks.js?v=2.40.3';
+import * as DocInfo from './docinfo.js?v=2.40.3';
+import * as IsirData from './isirdata.js?v=2.40.3';
+import * as Measure from './measure.js?v=2.40.3';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -269,7 +269,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const cx = f.W / 2, cy = f.H / 2, rr = d / 2 - 0.75;
     page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m), ...(o.color ? [fillRgb(o.color)] : []), strokeRgb(o.edge || '#ffffff'), PL.setLineWidth(1.5),
       ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), o.color ? PL.fillAndStroke() : PL.stroke(), // no fill: a ring (ISIR balloons over a drawing)
-      fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), PL.setTextMatrix(1, 0, 0, -1, cx - tw / 2, cy + fs * 0.36), PL.showText(font.encodeText(label.replace(/[^\x20-\x7e]/g, '?'))), PL.endText(), PL.popGraphicsState());
+      fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), (() => { const th = (o.tilt || 0) * Math.PI / 180, co = Math.cos(th), si = Math.sin(th); return PL.setTextMatrix(co, si, si, -co, cx - co * tw / 2 - si * fs * 0.36, cy - si * tw / 2 + co * fs * 0.36); })(), PL.showText(font.encodeText(label.replace(/[^\x20-\x7e]/g, '?'))), PL.endText(), PL.popGraphicsState());
     return;
   }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
@@ -571,7 +571,7 @@ export async function buildPdf(opts = {}) {
     // true edit (2.40): the old letters of the lines retyped here are taken out of the page, not only covered – before
     // anything else is added to the page (a watermark or footer is never touched)
     const te = e.src ? printObjs(e).filter(o => o.type === 'textedit' && o.cover && !/^O/.test(o.lineId || '')) : [];
-    if (te.length) { try { strippedLines += (await import('./textstrip.js?v=2.40.2')).stripPage(base, page, te.map(o => o.cover)).removed; } catch (err) { console.warn('The old text could not be taken out (it stays covered):', err); } }
+    if (te.length) { try { strippedLines += (await import('./textstrip.js?v=2.40.3')).stripPage(base, page, te.map(o => o.cover)).removed; } catch (err) { console.warn('The old text could not be taken out (it stays covered):', err); } }
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)
     const pm = S.marks?.hf || S.marks?.wm || S.marks?.ctrl ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
