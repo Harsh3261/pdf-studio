@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.42.1';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.42.1';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.42.1';
-import * as Flow from './flow.js?v=2.42.1';
-import * as SH from './shapes.js?v=2.42.1';
-import * as UserFonts from './userfonts.js?v=2.42.1';
-import * as DocFonts from './docfonts.js?v=2.42.1';
-import * as Marks from './marks.js?v=2.42.1';
-import * as DocInfo from './docinfo.js?v=2.42.1';
-import * as IsirData from './isirdata.js?v=2.42.1';
-import * as Measure from './measure.js?v=2.42.1';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.43.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.43.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.43.0';
+import * as Flow from './flow.js?v=2.43.0';
+import * as SH from './shapes.js?v=2.43.0';
+import * as UserFonts from './userfonts.js?v=2.43.0';
+import * as DocFonts from './docfonts.js?v=2.43.0';
+import * as Marks from './marks.js?v=2.43.0';
+import * as DocInfo from './docinfo.js?v=2.43.0';
+import * as IsirData from './isirdata.js?v=2.43.0';
+import * as Measure from './measure.js?v=2.43.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -281,7 +281,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const f = frame(o.rect, o.rot || 0);
     const color = rgb(...hexToRgb(o.color));
     if (o.spans) { // rich text: each bold/italic/colour segment drawn with that real face, positions from the shared layout
-      const L = layoutRich(o);
+      const L = layoutRich(o).slice(0, o.fit ?? Infinity); // (o.fit: the rest continues on the next page)
       for (let i = 0; i < L.length; i++) {
         const v = ASC * o.size + i * lineH(o), bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
         const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
@@ -300,7 +300,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
       }
       return;
     }
-    const lines = layoutLines(o), ends = o.align === 'justify' ? paraEnds(o) : null;
+    const lines = layoutLines(o).slice(0, o.fit ?? Infinity), ends = o.align === 'justify' ? paraEnds(o) : null;
     for (let i = 0; i < lines.length; i++) {
       const ln = lines[i]; if (!ln) continue;
       const v = ASC * o.size + i * lineH(o);
@@ -588,8 +588,10 @@ export async function buildPdf(opts = {}) {
     const needCover = new Set(te); let flowMoved = false;
     if (te.length || flowPlan) {
       const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => Flow.home(o));
+      // lines carried on to the next page (2.43.0): taken out of this one (they are written there)
+      if (flowPlan?.offLines?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offLines.has(L.id)) drop.push(L.rect);
       try {
-        const TS = await import('./textstrip.js?v=2.42.1');
+        const TS = await import('./textstrip.js?v=2.43.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? flowPlan.blockDy[k] : 0; } : () => 0;
