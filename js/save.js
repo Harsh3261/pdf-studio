@@ -1,14 +1,14 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.40.1';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.40.1';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.40.1';
-import * as SH from './shapes.js?v=2.40.1';
-import * as UserFonts from './userfonts.js?v=2.40.1';
-import * as DocFonts from './docfonts.js?v=2.40.1';
-import * as Marks from './marks.js?v=2.40.1';
-import * as DocInfo from './docinfo.js?v=2.40.1';
-import * as IsirData from './isirdata.js?v=2.40.1';
-import * as Measure from './measure.js?v=2.40.1';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.40.2';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich } from './state.js?v=2.40.2';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.40.2';
+import * as SH from './shapes.js?v=2.40.2';
+import * as UserFonts from './userfonts.js?v=2.40.2';
+import * as DocFonts from './docfonts.js?v=2.40.2';
+import * as Marks from './marks.js?v=2.40.2';
+import * as DocInfo from './docinfo.js?v=2.40.2';
+import * as IsirData from './isirdata.js?v=2.40.2';
+import * as Measure from './measure.js?v=2.40.2';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -571,7 +571,7 @@ export async function buildPdf(opts = {}) {
     // true edit (2.40): the old letters of the lines retyped here are taken out of the page, not only covered – before
     // anything else is added to the page (a watermark or footer is never touched)
     const te = e.src ? printObjs(e).filter(o => o.type === 'textedit' && o.cover && !/^O/.test(o.lineId || '')) : [];
-    if (te.length) { try { strippedLines += (await import('./textstrip.js?v=2.40.1')).stripPage(base, page, te.map(o => o.cover)).removed; } catch (err) { console.warn('The old text could not be taken out (it stays covered):', err); } }
+    if (te.length) { try { strippedLines += (await import('./textstrip.js?v=2.40.2')).stripPage(base, page, te.map(o => o.cover)).removed; } catch (err) { console.warn('The old text could not be taken out (it stays covered):', err); } }
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)
     const pm = S.marks?.hf || S.marks?.wm || S.marks?.ctrl ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
