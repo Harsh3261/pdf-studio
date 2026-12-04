@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.41.4';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.41.4';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.41.5';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.41.5';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.41.4', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.41.5', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.41.4', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.41.5', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -29,18 +29,23 @@ export async function fontkit() {
 // The app's own storage on this device (IndexedDB "pdfstudio"): v1 recent files, v2 + your fonts.
 let _db = null;
 export function idb() {
-  return _db ??= new Promise((res, rej) => {
+  if (_db) return _db;
+  const mine = _db = new Promise((res, rej) => {
     let r; try { r = indexedDB.open('pdfstudio', 2); } catch (e) { rej(e); return; }
     const t = setTimeout(() => rej(new Error('Storage is busy (another PDF Studio tab is updating it).')), 6000);
     r.onupgradeneeded = () => { const d = r.result; for (const n of ['recent', 'fonts']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
-    r.onsuccess = () => { clearTimeout(t); const d = r.result; d.onversionchange = () => { d.close(); _db = null; }; res(d); };
+    r.onsuccess = () => { clearTimeout(t); const d = r.result; const drop = () => { if (_db === mine) _db = null; }; d.onversionchange = () => { d.close(); drop(); }; d.onclose = drop; res(d); };
     r.onerror = () => { clearTimeout(t); rej(r.error); };
-  }).catch((e) => { _db = null; throw e; });
+  }).catch((e) => { if (_db === mine) _db = null; throw e; });
+  return mine;
 }
 // run fn(store) in one transaction; resolves with fn's result once the transaction has completed
-export async function idbTx(store, mode, fn) {
+// (a connection closed under us – another tab upgraded or cleared the storage, the browser closed it – is opened anew
+// and the transaction tried once more: 2.41.5, else "The database connection is closing" until the app was reloaded)
+export async function idbTx(store, mode, fn, again = true) {
   const d = await idb();
-  return new Promise((res, rej) => { const t = d.transaction(store, mode), st = t.objectStore(store); let out; Promise.resolve(fn(st)).then(v => { out = v; }); t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+  let t; try { t = d.transaction(store, mode); } catch (e) { if (again && e?.name === 'InvalidStateError') { if (_db) _db = null; try { d.close(); } catch { } return idbTx(store, mode, fn, false); } throw e; }
+  return new Promise((res, rej) => { const st = t.objectStore(store); let out; Promise.resolve(fn(st)).then(v => { out = v; }); t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
 }
 export const idbReq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 export const $ = (s, r = document) => r.querySelector(s);

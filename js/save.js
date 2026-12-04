@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.41.4';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.41.4';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.41.4';
-import * as Flow from './flow.js?v=2.41.4';
-import * as SH from './shapes.js?v=2.41.4';
-import * as UserFonts from './userfonts.js?v=2.41.4';
-import * as DocFonts from './docfonts.js?v=2.41.4';
-import * as Marks from './marks.js?v=2.41.4';
-import * as DocInfo from './docinfo.js?v=2.41.4';
-import * as IsirData from './isirdata.js?v=2.41.4';
-import * as Measure from './measure.js?v=2.41.4';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.41.5';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.41.5';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.41.5';
+import * as Flow from './flow.js?v=2.41.5';
+import * as SH from './shapes.js?v=2.41.5';
+import * as UserFonts from './userfonts.js?v=2.41.5';
+import * as DocFonts from './docfonts.js?v=2.41.5';
+import * as Marks from './marks.js?v=2.41.5';
+import * as DocInfo from './docinfo.js?v=2.41.5';
+import * as IsirData from './isirdata.js?v=2.41.5';
+import * as Measure from './measure.js?v=2.41.5';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -171,7 +171,8 @@ async function fontRuns(doc, cache, o, text) {
     if (last && last.k === k) last.text += ch; else runs.push({ k, text: ch });
   }
   if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
-  if (fam.woff && runs.some(r => r.k > 0)) cache.warn?.(`Some characters are not in ${fam.name}; they were saved in a fallback font.`);
+  // (a PDF carries only the letters it used: name the ones that were not there, as typed; spaces alone are no news)
+  { const miss = [...new Set(runs.filter(r => r.k > 0).map(r => r.text).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name} in this PDF has only the letters the PDF used – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.fallback]?.label || 'a look-alike font'} instead.`); }
   return runs.map(r => ({ text: r.text, font: fonts[r.k] }));
 }
 async function getFont(doc, cache, family, idx, text, warn) {
@@ -588,7 +589,7 @@ export async function buildPdf(opts = {}) {
     if (te.length || flowPlan) {
       const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => Flow.home(o));
       try {
-        const TS = await import('./textstrip.js?v=2.41.4');
+        const TS = await import('./textstrip.js?v=2.41.5');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? flowPlan.blockDy[k] : 0; } : () => 0;
