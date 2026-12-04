@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.40.3';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.40.3';
-import * as SH from './shapes.js?v=2.40.3';
-import * as Measure from './measure.js?v=2.40.3';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.41.0';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.41.0';
+import * as SH from './shapes.js?v=2.41.0';
+import * as Measure from './measure.js?v=2.41.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -132,9 +132,19 @@ function textGroup(o, g) {
   return tg;
 }
 
-export function drawCovers(objs, g) {
+// which: 'all' (no flow on the page), 'home' (covers at an edit's own place: drawn under the moved pictures of the page by
+// the page view) or 'shifted' (covers moved with a block: drawn above them, here). A moved line has no cover of its own
+// on screen: the page view moves the page's picture of it.
+export const coverShown = (o) => o.type === 'textedit' && o.cover && !o.moved && !(isInert(o) && o.id !== S.editingId);
+export function drawCovers(objs, g, which = 'all') {
   const out = new Set();
-  for (const o of objs) if (o.type === 'textedit' && o.cover && !(isInert(o) && o.id !== S.editingId)) { svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor, class: 'te-cover', style: 'pointer-events:none' }, g); out.add(o.id); }
+  for (const o of objs) {
+    if (o.type === 'textedit' && o.moved) { out.add(o.id); continue; }
+    if (!coverShown(o)) continue;
+    out.add(o.id);
+    if (which === 'home' && o.cover0) continue; else if (which === 'shifted' && !o.cover0) continue;
+    svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor, class: 'te-cover', style: 'pointer-events:none' }, g);
+  }
   return out;
 }
 // Draw one object into SVG group g (already in user space). Returns its root element.
@@ -196,6 +206,7 @@ export function drawObj(o, g, entry, covered) {
     case 'textedit':
       // a paragraph opened but left as it was changes nothing: the PDF's own text shows (covered only while typing)
       if (isInert(o) && o.id !== S.editingId) { hitRect(o.rect, root); break; }
+      if (o.moved) { hitRect(o.rect, root); break; } // (shown as the page's own picture of the line, moved: page view)
       // the covers of all edited lines are drawn first, under every text (drawCovers): a line moved down onto the place
       // of the next one must not be hidden by that one's cover
       if (!o.coverDrawn) svgEl('rect', { x: o.cover[0], y: o.cover[1], width: o.cover[2] - o.cover[0], height: o.cover[3] - o.cover[1], fill: o.coverColor }, root);

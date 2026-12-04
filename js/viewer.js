@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.40.3';
-import { drawMarks } from './marks.js?v=2.40.3';
-import * as IsirData from './isirdata.js?v=2.40.3';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.40.3';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.40.3';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.41.0';
+import { drawMarks } from './marks.js?v=2.41.0';
+import * as IsirData from './isirdata.js?v=2.41.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.41.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.41.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -76,6 +76,7 @@ class PageView {
     if (V.dragging === this.key) { if (this._pending !== c) freeCanvas(this._pending); this._pending = c; this.renderedScale = scale; this.renderedKey = key; return; } // never swap the canvas under a finger
     const old = this.canvas; old.replaceWith(c); this.canvas = c; freeCanvas(old);
     this.renderedScale = scale; this.renderedKey = key;
+    if (this.entry.flowBlocks?.length) this.drawOverlay(); // (moved blocks are pictures of the page as now rendered)
     V.hooks.rendered?.(this);
   }
   flushCanvas() { if (this._pending) { const old = this.canvas; old.replaceWith(this._pending); this.canvas = this._pending; this._pending = null; freeCanvas(old); } }
@@ -86,6 +87,33 @@ class PageView {
     freeCanvas(this._pending); this._pending = null;
     try { this.meta?.page?.cleanup?.(); } catch { } // let pdf.js drop the page's decoded images too
     this.renderedScale = 0; this.forms.innerHTML = ''; this.textBoxes.innerHTML = '';
+  }
+  // Flow (2.41): a block moved by an edit above it (a table, a picture, a rule) is shown as the page's own picture of it,
+  // taken from the rendered page: covered with the paper's colour where it was, drawn where it goes. Under every item.
+  drawShifted() {
+    let sg = this.shiftG;
+    if (!sg || sg.parentNode !== this.svg) { sg = this.shiftG = svgEl('g', { class: 'flowshift', style: 'pointer-events:none' }); this.svg.insertBefore(sg, this.g); }
+    sg.innerHTML = '';
+    const blocks = this.entry.flowBlocks || []; if (!blocks.length || !this.canvas?.width) return;
+    if (this._snapCanvas !== this.canvas) { this._snapCanvas = this.canvas; this._snaps = new Map(); }
+    const cv = this.canvas, k = cv.width / this.vp.width;
+    let paper = '#ffffff';
+    try { const g = cv.getContext('2d', { willReadFrequently: true }), b0 = this.vpRect(blocks[0].box), px = g.getImageData(Math.max(0, Math.round((b0[0] - 3) * k)), Math.max(0, Math.round((b0[1] - 3) * k)), 1, 1).data; paper = `rgb(${px[0]},${px[1]},${px[2]})`; } catch { }
+    const parts = blocks.map(b => ({ b, old: this.vpRect(b.box), now: this.vpRect([b.box[0], b.box[1] + b.dy, b.box[2], b.box[3] + b.dy]) }));
+    for (const { old } of parts) svgEl('rect', { x: old[0] - 0.5, y: old[1] - 0.5, width: old[2] - old[0] + 1, height: old[3] - old[1] + 1, fill: paper }, sg);
+    // the covers of edits at their own place (over the old letters there), under the moved pictures
+    { const hg = svgEl('g', { transform: `matrix(${this.vp.transform.join(' ')})` }, sg); drawCovers(this.entry.objs, hg, 'home'); }
+    for (const { b, old, now } of parts) {
+      const key = b.box.join(',');
+      let url = this._snaps.get(key);
+      if (!url) {
+        const w = Math.max(1, Math.round((old[2] - old[0] + 1) * k)), h = Math.max(1, Math.round((old[3] - old[1] + 1) * k)), c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(cv, Math.round((old[0] - 0.5) * k), Math.round((old[1] - 0.5) * k), w, h, 0, 0, w, h);
+        url = c.toDataURL('image/png'); freeCanvas(c); this._snaps.set(key, url);
+      }
+      svgEl('image', { href: url, x: now[0] - 0.5, y: now[1] - 0.5, width: now[2] - now[0] + 1, height: now[3] - now[1] + 1, preserveAspectRatio: 'none', class: 'flow-block' }, sg);
+      if (b.over) svgEl('rect', { x: now[0] - 2, y: now[1] - 2, width: now[2] - now[0] + 4, height: now[3] - now[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
+    }
   }
   drawOverlay() {
     if (!this.vp) return;
@@ -107,7 +135,8 @@ class PageView {
     }
     setHitPad((COARSE ? 14 : 6) / V.zoom);
     svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
-    const covered = drawCovers(this.entry.objs, this.g);
+    this.drawShifted();
+    const covered = drawCovers(this.entry.objs, this.g, this.entry.flowBlocks?.length ? 'shifted' : 'all');
     for (const o of this.entry.objs) drawObj(o, this.g, this.entry, covered);
     for (const a of this.foreign || []) {
       if (S.delAnnots[this.entry.src + '|' + a.id]) continue;
@@ -233,9 +262,10 @@ class PageView {
     }
     this.lines = lines; // (Flow reads the page's lines in the tap itself)
     const edited = new Set(this.entry.objs.filter(o => o.type === 'textedit').flatMap(o => o.lineIds || [o.lineId]));
+    const fdy = this.entry.flowLineDy || new Map();
     for (const L of lines) {
       if (edited.has(L.id) || L.angle % 90 !== 0) continue;
-      const [x1, y1, x2, y2] = this.vpRect(L.rect);
+      const dd = fdy.get(L.id) || 0, [x1, y1, x2, y2] = this.vpRect(dd ? [L.rect[0], L.rect[1] + dd, L.rect[2], L.rect[3] + dd] : L.rect);
       const b = el('div', { class: 'tbox', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px`, title: 'Edit this line' });
       b.addEventListener('click', (e) => { e.stopPropagation(); V.hooks.editLine?.(this, L); });
       this.textBoxes.append(b);
