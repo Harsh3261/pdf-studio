@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.40.2';
-import { icon } from './icons.js?v=2.40.2';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.40.3';
+import { icon } from './icons.js?v=2.40.3';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {

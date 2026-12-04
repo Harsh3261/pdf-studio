@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.40.2';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.40.2';
-import * as SH from './shapes.js?v=2.40.2';
-import * as Measure from './measure.js?v=2.40.2';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.40.3';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, measure, bLabel } from './state.js?v=2.40.3';
+import * as SH from './shapes.js?v=2.40.3';
+import * as Measure from './measure.js?v=2.40.3';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -202,6 +202,8 @@ export function drawObj(o, g, entry, covered) {
     // fallthrough
     case 'text':
       if (o.id !== S.editingId) textGroup(o, root);
+      // a line pushed down (Flow) that no longer fits: marked on screen (never saved)
+      if (o.over) svgEl('rect', { x: o.rect[0] - 1, y: o.rect[1] - 1, width: o.rect[2] - o.rect[0] + 2, height: o.rect[3] - o.rect[1] + 2, fill: 'rgba(220,40,40,.08)', stroke: '#d42828', 'stroke-width': 1.2, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'flow-over', style: 'pointer-events:none' }, root);
       hitRect(o.rect, root);
       break;
     case 'image': {
@@ -225,7 +227,8 @@ export function drawObj(o, g, entry, covered) {
       const d = Math.min(f.W, f.H), r = d / 2;
       svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color || 'none', stroke: o.edge || '#ffffff', 'stroke-width': 1.5 }, tg);
       const lab = o.balloon ? bLabel(o) : String(o.n), fs = markerFont(lab, d);
-      const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700 }, tg);
+      // tilt (2.40.3): the number turned freely inside its circle, degrees (a dimension drawn at an angle)
+      const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700, ...(o.tilt ? { transform: `rotate(${o.tilt} ${f.W / 2} ${f.H / 2})` } : {}) }, tg);
       t.textContent = lab;
       hitRect(o.rect, root);
       break;
