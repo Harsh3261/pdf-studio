@@ -82,12 +82,18 @@ async function run(mobile) {
   await end(); await p.keyboard.press('Enter'); await p.keyboard.type('Revision C'); await p.waitForTimeout(500);
   toastSeen = await p.textContent('#toast'); await esc();
   ok(/no longer fit/.test(toastSeen), `${tag} the line pushed into the table is reported (“${(toastSeen || '').slice(0, 80)}…”)`);
+  // 2.40.3: never jumbled without a word – the line that no longer fits is marked red, and Save says so first
+  const red = await p.evaluate(() => ({ n: window.__pdfstudio.S.pages[0].objs.filter(o => o.over).length, svg: document.querySelectorAll('.flow-over').length }));
+  await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status.ok', { timeout: 30000 });
+  const note = (await p.textContent('#sheet [data-flow="over"]').catch(() => '')) || ''; await p.click('#sheetClose');
+  ok(red.n >= 1 && red.svg >= 1 && /overlap/.test(note), `${tag} …marked red on the page (${red.n}) and named in the Save sheet before saving (“${note.slice(0, 60)}…”)`);
   all = await objs();
   const p1 = all.find(x => x.para && /^Measure the bore/.test(x.t));
   ok(Math.abs(p1.dy + 18) < 0.01 && Math.abs(moved(/^Parts that read/).dy + 32.5) < 0.01, `${tag} Enter in the heading: the paragraph below moves ${p1.dy} pt, the next one ${moved(/^Parts/).dy} pt (both edits add up)`);
   await p.evaluate(() => document.querySelector('#btnUndo').click()); await p.waitForTimeout(400); await p.evaluate(() => window.__pdfstudio.Flow?.settled?.()); await p.waitForTimeout(300);
   all = await objs();
   ok(!all.some(x => /Revision C/.test(x.t || '')) && Math.abs(moved(/^Parts that read/)?.dy + 14.5) < 0.01, `${tag} Undo: the heading as it was, the text below back to ${moved(/^Parts that read/)?.dy} pt`);
+  ok(await p.evaluate(() => !window.__pdfstudio.S.pages[0].objs.some(o => o.over) && !document.querySelector('.flow-over')), `${tag} …and the red marks are gone once everything fits again`);
 
   // 4) the flow switched off and on
   const p1id = all.find(x => x.para && /^Measure the bore/.test(x.t)).id;
