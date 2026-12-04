@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.42.0';
+import { PL } from './lib.js?v=2.42.1';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -248,7 +248,10 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
     }
     if (op === 'Do' && a[0]?.name) {
       const xb = xBox(a[0].name); if (!xb) continue;
-      const fm = mul(xb.m, ctm), b = xb.box, d = boxDy(bboxOf([ap(fm, b[0], b[1]), ap(fm, b[2], b[1]), ap(fm, b[0], b[3]), ap(fm, b[2], b[3])])), v = d ? local(ctm, d) : null;
+      const fm = mul(xb.m, ctm), b = xb.box, bb = bboxOf([ap(fm, b[0], b[1]), ap(fm, b[2], b[1]), ap(fm, b[0], b[3]), ap(fm, b[2], b[3])]);
+      // a picture in a stretched table (2.42.1): moved whole by where its middle is – the row's and column's move
+      const W = warpOf(bb), wd = W ? W((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2) : null;
+      const d = W ? 0 : boxDy(bb), v = wd ? ((wd[0] || wd[1]) ? local2(ctm, wd[0], wd[1]) : null) : d ? local(ctm, d) : null;
       if (v) { edits.push({ start: o.start, end: o.start, text: ` q 1 0 0 1 ${fmt(v[0])} ${fmt(v[1])} cm ` }, { start: o.end, end: o.end, text: ' Q ' }); moved++; }
       continue;
     }
