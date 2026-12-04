@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.41.5';
-import { drawMarks } from './marks.js?v=2.41.5';
-import * as IsirData from './isirdata.js?v=2.41.5';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.41.5';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.41.5';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.42.0';
+import { drawMarks } from './marks.js?v=2.42.0';
+import * as IsirData from './isirdata.js?v=2.42.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.42.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad } from './objects.js?v=2.42.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -102,11 +102,13 @@ class PageView {
     const cv = this.canvas, k = cv.width / this.vp.width;
     let paper = '#ffffff';
     try { const g = cv.getContext('2d', { willReadFrequently: true }), b0 = this.vpRect(blocks[0].box), px = g.getImageData(Math.max(0, Math.round((b0[0] - 3) * k)), Math.max(0, Math.round((b0[1] - 3) * k)), 1, 1).data; paper = `rgb(${px[0]},${px[1]},${px[2]})`; } catch { }
-    const parts = blocks.map(b => ({ b, old: this.vpRect(b.box), now: this.vpRect([b.box[0], b.box[1] + b.dy, b.box[2], b.box[3] + b.dy]) }));
-    for (const { old } of parts) svgEl('rect', { x: old[0] - 0.5, y: old[1] - 0.5, width: old[2] - old[0] + 1, height: old[3] - old[1] + 1, fill: paper }, sg);
+    // (a piece of a stretched table goes to its own place; a moved block or line by dx, dy; a paper item only covers)
+    const parts = blocks.map(b => ({ b, old: this.vpRect(b.box), now: this.vpRect(b.to || [b.box[0] + (b.dx || 0), b.box[1] + (b.dy || 0), b.box[2] + (b.dx || 0), b.box[3] + (b.dy || 0)]) }));
+    for (const { old, b } of parts) if (!b.piece) svgEl('rect', { x: old[0] - 0.5, y: old[1] - 0.5, width: old[2] - old[0] + 1, height: old[3] - old[1] + 1, fill: paper }, sg);
     // the covers of edits at their own place (over the old letters there), under the moved pictures
     { const hg = svgEl('g', { transform: `matrix(${this.vp.transform.join(' ')})` }, sg); drawCovers(this.entry.objs, hg, 'home'); }
     for (const { b, old, now } of parts) {
+      if (b.paper) continue;
       const key = b.box.join(',');
       let url = this._snaps.get(key);
       if (!url) {
@@ -115,7 +117,22 @@ class PageView {
         url = c.toDataURL('image/png'); freeCanvas(c); this._snaps.set(key, url);
       }
       svgEl('image', { href: url, x: now[0] - 0.5, y: now[1] - 0.5, width: now[2] - now[0] + 1, height: now[3] - now[1] + 1, preserveAspectRatio: 'none', class: 'flow-block' }, sg);
-      if (b.over) svgEl('rect', { x: now[0] - 2, y: now[1] - 2, width: now[2] - now[0] + 4, height: now[3] - now[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
+      if (b.over && !b.piece) svgEl('rect', { x: now[0] - 2, y: now[1] - 2, width: now[2] - now[0] + 4, height: now[3] - now[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
+    }
+    // a table redrawn in pieces: the edits in it that did not move cover their old letters again (the pieces were drawn
+    // over their covers), and a table that no longer fits is outlined whole, with words
+    const papers = blocks.filter(b => b.paper);
+    if (papers.length) {
+      const hg = svgEl('g', { transform: `matrix(${this.vp.transform.join(' ')})` }, sg);
+      const inP = (o) => { const h = o.cover0 || o.cover; if (!h) return false; const c = [(h[0] + h[2]) / 2, (h[1] + h[3]) / 2]; return papers.some(b => c[0] > b.box[0] && c[0] < b.box[2] && c[1] > b.box[1] && c[1] < b.box[3]); };
+      drawCovers(this.entry.objs.filter(o => o.type === 'textedit' && !o.cover0 && inP(o)), hg, 'all');
+      for (const pb of papers) {
+        const ps = parts.filter(x => x.b.piece && x.b.box[0] >= pb.box[0] - 0.01 && x.b.box[2] <= pb.box[2] + 0.01 && x.b.box[1] >= pb.box[1] - 0.01 && x.b.box[3] <= pb.box[3] + 0.01);
+        if (!ps.some(x => x.b.over)) continue;
+        const u = [Math.min(...ps.map(x => x.now[0])), Math.min(...ps.map(x => x.now[1])), Math.max(...ps.map(x => x.now[2])), Math.max(...ps.map(x => x.now[3]))];
+        svgEl('rect', { x: u[0] - 2, y: u[1] - 2, width: u[2] - u[0] + 4, height: u[3] - u[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
+        const t = svgEl('text', { x: u[0], y: u[1] - 5, fill: '#b71c1c', 'font-size': 11, 'font-weight': 700, stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', class: 'flow-over-label' }, sg); t.textContent = '⚠ the table no longer fits';
+      }
     }
   }
   drawOverlay() {
@@ -268,7 +285,7 @@ class PageView {
     const fdy = this.entry.flowLineDy || new Map();
     for (const L of lines) {
       if (edited.has(L.id) || L.angle % 90 !== 0) continue;
-      const dd = fdy.get(L.id) || 0, [x1, y1, x2, y2] = this.vpRect(dd ? [L.rect[0], L.rect[1] + dd, L.rect[2], L.rect[3] + dd] : L.rect);
+      const dd = fdy.get(L.id) || 0, dx = this.entry.flowLineDx?.get(L.id) || 0, [x1, y1, x2, y2] = this.vpRect(dd || dx ? [L.rect[0] + dx, L.rect[1] + dd, L.rect[2] + dx, L.rect[3] + dd] : L.rect);
       const b = el('div', { class: 'tbox', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px`, title: 'Edit this line' });
       b.addEventListener('click', (e) => { e.stopPropagation(); V.hooks.editLine?.(this, L); });
       this.textBoxes.append(b);

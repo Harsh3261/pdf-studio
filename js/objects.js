@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.41.5';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.41.5';
-import * as SH from './shapes.js?v=2.41.5';
-import * as Measure from './measure.js?v=2.41.5';
+import { svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect } from './lib.js?v=2.42.0';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.42.0';
+import * as SH from './shapes.js?v=2.42.0';
+import * as Measure from './measure.js?v=2.42.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -48,7 +48,7 @@ export function fitText(o) { // keep top-left anchor, recompute box from content
   // an edited line lined up on the old one: its start (as typed), its centre (a centred title) or its end
   if (o.type === 'textedit' && o.line && !(o.rot || 0) && (o.place === 'center' || o.place === 'end' || o.place === 'start')) {
     const [x0, x1] = o.line, w = W - 1;
-    ax = o.place === 'center' ? (x0 + x1) / 2 - w / 2 : o.place === 'end' ? x1 - w : x0;
+    ax = (o.place === 'center' ? (x0 + x1) / 2 - w / 2 : o.place === 'end' ? x1 - w : x0) + (o.flowDx || 0); // (a widened column moved it right)
   }
   o.rect = rectFromAnchor(ax, f.ay, W, H, o.rot || 0);
 }
