@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.43.1';
-import { padRect, uid } from './lib.js?v=2.43.1';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.43.2';
+import { padRect, uid } from './lib.js?v=2.43.2';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -49,7 +49,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.43.2');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -210,18 +210,27 @@ export function tableAt(ctx, r) {
       const fits = (a, b) => a.filter(x => b.some(v => Math.abs(v - x) < 2.5)).length;
       const r0 = rowAt(L0.y);
       if (r0.length >= 2) {
-        const rows = [r0], cols = starts(r0);
+        const rows = [r0], cols = starts(r0), seen = new Set(r0.map(L => L.id));
         for (const dir of [-1, 1]) { // down (y smaller), then up
           let cur = r0;
-          for (;;) {
-            const y = cur[0].y, sz = cur[0].size;
-            const cand = ctx.lines.filter(L => dir < 0 ? L.y < y - 0.5 && L.y > y - sz * 3 : L.y > y + 0.5 && L.y < y + sz * 3);
+          // (2.43.2: a row's lines can sit a fraction of a point apart – two columns of a paper – so the walk goes on
+          //  from the row's far edge and never takes a line twice; before, it could step back onto the same row for ever)
+          for (let n = 0; n < 400; n++) {
+            const ys = cur.map(L => L.y), y = dir < 0 ? Math.min(...ys) : Math.max(...ys), sz = cur[0].size;
+            const cand = ctx.lines.filter(L => !seen.has(L.id) && (dir < 0 ? L.y < y - 0.5 && L.y > y - sz * 3 : L.y > y + 0.5 && L.y < y + sz * 3));
             if (!cand.length) break;
             const ny = dir < 0 ? Math.max(...cand.map(L => L.y)) : Math.min(...cand.map(L => L.y));
-            const nr = rowAt(ny); if (nr.length < 2 || fits(starts(nr), cols) < 2) break;
+            const nr = rowAt(ny).filter(L => !seen.has(L.id)); if (nr.length < 2 || fits(starts(nr), cols) < 2) break;
+            for (const L of nr) seen.add(L.id);
             rows.push(nr); cur = nr;
           }
         }
+        // a header row just above (its words over the columns, not lined up with them: numbers set right-aligned) goes
+        // with the table (2.43.2)
+        if (rows.length >= 2) { const top = rows.reduce((a, r) => Math.max(a, ...r.map(L => L.y)), -1e9), sz = r0[0].size, all0 = rows.flat();
+          const x0 = Math.min(...all0.map(L => L.rect[0])) - 6, x1 = Math.max(...all0.map(L => L.rect[2])) + 6;
+          const cand = ctx.lines.filter(L => !seen.has(L.id) && L.y > top + 0.5 && L.y < top + sz * 3);
+          if (cand.length) { const hr = rowAt(Math.min(...cand.map(L => L.y))).filter(L => !seen.has(L.id)); if (hr.length >= 3 && hr.every(L => L.rect[0] >= x0 && L.rect[2] <= x1)) rows.push(hr); } }
         if (rows.length >= 2) { const all = rows.flat(); out = { box: padRect([Math.min(...all.map(L => L.rect[0])), Math.min(...all.map(L => L.rect[1])), Math.max(...all.map(L => L.rect[2])), Math.max(...all.map(L => L.rect[3]))], 1), kind: 'free', cells: all }; }
       }
     }
@@ -255,7 +264,7 @@ export function columnEdge(ctx, L) {
   // a table drawn as a box per cell: the right end of the cell's own box edge (its top or bottom line)
   const be = ctx.rules.filter(q => q[0] <= L.x + 1 && q[2] > L.rect[2] - 0.5 && Math.abs((q[1] + q[3]) / 2 - L.y) < L.size * 2.5 && q[2] < t.box[2] - 1 && q[2] - q[0] < (t.box[2] - t.box[0]) * 0.9).map(q => q[2]);
   if (be.length) return { table: t, bx: Math.min(...be) };
-  const nx = t.cells.filter(M => M.x > L.rect[2] - 0.5).map(M => M.x); if (!nx.length) return null;
+  const nx = t.cells.filter(M => M.x > L.rect[2] - 0.5).map(M => M.x); if (!nx.length) return { table: t, bx: +(t.box[2] - 0.5).toFixed(2), last: true }; // (the last column: its cells take more room; 2.43.2)
   const n = Math.min(...nx), own = Math.max(...t.cells.filter(M => Math.abs(M.x - L.x) < 2.5).map(M => M.rect[2]));
   return { table: t, bx: (Math.max(own, L.rect[2]) + n) / 2 };
 }
@@ -270,6 +279,7 @@ export function widen(entry, L, step) {
   const min = -(cellWidth(ctx, L) - L.w - 1); // (never narrower than the column's own text)
   w.dx = Math.max(min, +(w.dx + step).toFixed(2));
   if (!w.dx) entry.widen = entry.widen.filter(x => x !== w);
+  { const tot = entry.widen.filter(x => x.box.join() === ed.table.box.join()).reduce((d, x) => d + x.dx, 0); entry.widenPast = Math.max(0, +(ed.table.box[2] + tot - ((ctx.right ?? 612) - 2)).toFixed(0)); }
   // the column's edited cells: their wrap width follows
   for (const o of entry.objs) if (o.cell && o.wrapW0 == null) o.wrapW0 = o.wrapW;
   for (const o of entry.objs) if (o.cell) { const M = ctx.lines.find(l => l.id === o.lineId); if (M) o.wrapW = +((o.wrapW0) + colDx(entry, ctx, M)).toFixed(2); }
@@ -283,8 +293,13 @@ export function cellOf(entry, L) { const ctx = ready.get(entry?.key); return ctx
 export function cellWidth(ctx, L) {
   const t = tableAt(ctx, L.rect); if (!t) return 0;
   const gap = L.size * 0.6;
-  const next = t.cells.filter(M => Math.abs(M.y - L.y) < 1 && M.x > L.x + 2).map(M => M.x - gap);
-  const col = t.cells.filter(M => M.x > L.x + 2 && Math.abs(M.y - L.y) > 0.5).map(M => M.x - gap); // (the next column in other rows)
+  // the cell's own column: the cells lined up with it on the left or on the right (numbers set right-aligned start a
+  // little further right in each row – 2.43.2: before, those were taken for the next column, and a cell wrapped at the
+  // width of its own number, two letters a line)
+  const mates = t.cells.filter(M => Math.abs(M.x - L.x) < 2.5 || Math.abs(M.rect[2] - L.rect[2]) < 2.5);
+  const colR = Math.max(L.rect[2], ...mates.map(M => M.rect[2]));
+  const next = t.cells.filter(M => Math.abs(M.y - L.y) < 1 && M.x > L.x + 2 && M.x > colR - 0.5).map(M => M.x - gap);
+  const col = t.cells.filter(M => M.x > colR - 0.5 && Math.abs(M.y - L.y) > 0.5).map(M => M.x - gap); // (the next column in other rows)
   const vr = (ctx.vrules || []).filter(v => v[0] > L.x + 2 && v[1] < L.y + L.size && v[3] > L.y && v[0] < t.box[2] + 1).map(v => v[0] - 1.5);
   const edge = t.kind === 'ruled' ? t.box[2] - 2 : Math.max(...t.cells.filter(M => Math.abs(M.x - L.x) < 2.5).map(M => M.rect[2])); // (the last column: the table's edge, or its widest cell)
   let right = Math.min(...next, ...col, ...vr); if (!isFinite(right)) right = edge; else if (t.kind === 'ruled') right = Math.min(right, edge);
@@ -409,6 +424,8 @@ async function clashes(e) {
       // (an added text box sits on a form's lines and boxes by design: only text and items count for it; an edit's
       // underline – a thin rule across its bottom – is no overlap either)
       if (!hit && o.type === 'textedit' && drawn.some(d => { const [w, h] = ov(r, d.now); if (w <= 0.8 || h <= 0.8) return false; if (d.now[3] - d.now[1] <= 2.6 && (d.now[1] + d.now[3]) / 2 < r[1] + (r[3] - r[1]) * 0.3) return false; if (holds(d.now, r) || holds(d.home, r)) return false; if (home0) { const [w0, h0] = ov(home0, d.home); if (w0 > 0 && h0 > 0) return false; } const area = (d.now[2] - d.now[0]) * (d.now[3] - d.now[1]); return area < 4 || w * h > Math.min(area, size * size) * 0.15; })) hit = 'drawing';
+      // past the page's side (2.43.2: a line edited line by line grows sideways – it was cut off with no word said)
+      if (!hit && !(o.rot || 0) && (r[2] > ctx.right + 1 || r[0] < ctx.left - 1)) hit = 'the page edge';
       // the items added on the page
       if (!hit) for (const x of e.objs) { if (x === o || !OWN[x.type] || x.moved || (x.type === 'text' && !(x.text || '').trim())) continue; const [w, h] = ov(r, x.rect); if (w > 2 && h > 2) { hit = OWN[x.type](x); break; } }
       if ((o.clash || null) !== hit) { if (hit) o.clash = hit; else delete o.clash; changed = true; }
@@ -421,7 +438,7 @@ async function clashes(e) {
 export async function reconcile(pv) {
   const e = pv?.entry; if (!e?.src) return null;
   if (await clashes(e).catch(() => false)) { hooks.redraw?.(e.key); hooks.props?.(); }
-  const anyFlow = e.objs.some(o => (o.type === 'textedit' && (o.moved || o.flowDy || deltaOf(o) || o.fit != null)) || o.carried) || e.flowBlocks?.length;
+  const anyFlow = e.objs.some(o => (o.type === 'textedit' && (o.moved || o.flowDy || deltaOf(o) || o.fit != null)) || o.carried) || e.flowBlocks?.length || e.widen?.length; // (2.43.2: a column widened on its own moves things too)
   const next = nextOf(e);
   if (!anyFlow) { if (next && clearCarried(next, e.key)) hooks.changed?.(next.key); return null; }
   const ctx = await pageCtx(e); if (!ctx) return null;

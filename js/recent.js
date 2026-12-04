@@ -1,8 +1,9 @@
 // Recent files: the last PDFs opened or saved, kept on this device only (in the browser's own storage), so they reopen
 // with one tap. The copy is the file as it was opened or saved – unsaved changes are not kept. Remove one, clear all, or
 // turn the list off (that also deletes it).
-import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=2.43.1';
-import { icon } from './icons.js?v=2.43.1';
+import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=2.43.2';
+import { icon } from './icons.js?v=2.43.2';
+import { toast } from './ui.js?v=2.43.2';
 
 const MAX = 8, MAX_FILE = 60e6, MAX_TOTAL = 200e6, OFF = 'pdfstudio.recent.off';
 export const recentOn = () => { try { return localStorage.getItem(OFF) !== '1'; } catch { return true; } };
@@ -45,7 +46,7 @@ export async function render(open) {
   const box = $('#recent'); if (!box) return;
   if (!recentOn()) {
     box.hidden = false;
-    box.replaceChildren(el('p', { class: 'recent-off' }, el('span', { text: 'Recent files are off. ' }), el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-on', text: 'Turn on', onclick: () => { try { localStorage.removeItem(OFF); } catch { } render(open); } })));
+    box.replaceChildren(el('p', { class: 'recent-off' }, el('span', { text: 'Recent files are off (none are kept on this device). ' }), el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-on', text: 'Turn on', onclick: () => { try { localStorage.removeItem(OFF); } catch { } render(open); toast('Recent files on – files you open from now on are kept here (on this device only).'); } })));
     return;
   }
   await Promise.race([chain, new Promise(r => setTimeout(r, 3000))]);
@@ -55,9 +56,9 @@ export async function render(open) {
   box.replaceChildren(
     el('div', { class: 'recent-head' }, el('h2', { text: 'Recent' }), el('span', { class: 'recent-note', text: 'Kept on this device only' }),
       el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-clear', text: 'Clear', onclick: async () => { await clear(); render(open); } }),
-      el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-off', text: 'Turn off', onclick: async () => { try { localStorage.setItem(OFF, '1'); } catch { } await clear(); render(open); } })),
+      el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-off', text: 'Turn off', title: 'Stop keeping recent files – the list is deleted from this device', onclick: async () => { try { localStorage.setItem(OFF, '1'); } catch { } await clear(); render(open); toast('Recent files off – the list was deleted from this device. Turn on starts a new list.'); } })),
     el('ul', { class: 'recent-list' }, ...items.map(r => el('li', { class: 'recent-item' },
-      el('button', { type: 'button', class: 'recent-open', 'data-id': r.id, 'aria-label': `Open ${r.name}`, onclick: async () => { const x = await get(r.id); if (x?.data || x?.blob) open(new File([x.data || x.blob], x.name, { type: 'application/pdf' })); else render(open); } },
+      el('button', { type: 'button', class: 'recent-open', 'data-id': r.id, 'aria-label': `Open ${r.name}`, onclick: async () => { const x = await get(r.id).catch(() => null); if (x?.data || x?.blob) open(new File([x.data || x.blob], x.name, { type: 'application/pdf' })); else { toast(`“${r.name}” is no longer in Recent (removed, or the list was cleared in another tab). Open it from your files.`, true); render(open); } } },
         r.thumb ? el('img', { class: 'recent-thumb', src: r.thumb, alt: '' }) : el('span', { class: 'recent-thumb blank', html: icon('open') }),
         el('span', { class: 'recent-text' }, el('span', { class: 'recent-name', text: r.name }), el('span', { class: 'recent-meta', text: `${r.pages ? r.pages + ' page' + (r.pages > 1 ? 's' : '') + ' · ' : ''}${size(r.size)} · ${when(r.when)}` }))),
       el('button', { type: 'button', class: 'recent-x', 'data-act': 'recent-remove', 'aria-label': `Remove ${r.name} from Recent`, html: icon('close'), onclick: async () => { await remove(r.id); render(open); } })))));
