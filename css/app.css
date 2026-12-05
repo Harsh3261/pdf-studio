@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.43.7');
+@import url('fonts.css?v=2.43.8');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -377,7 +377,8 @@ body.desc-open #propbar { display: none !important; }
 
 /* live camera scan */
 .cam { position: fixed; inset: 0; z-index: 190; background: #000; color: #fff; display: flex; flex-direction: column; touch-action: manipulation; user-select: none; -webkit-user-select: none; overflow: hidden; }
-.cam-stage { position: absolute; inset: 0; }
+.cam-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.cam-zoomer { position: absolute; inset: 0; transform-origin: 50% 50%; transition: transform .12s ease-out; }
 .cam-video, .cam-ovl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .cam-video { object-fit: contain; background: #000; } /* the whole camera picture: what you see is what is captured */
 .cam-ovl { pointer-events: none; overflow: visible; }
@@ -676,3 +677,9 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 .cam-review .look-row { color: #fff; }
 .bcard { gap: 6px; }
 .bcard-row { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.cam-zoomrow { justify-content: center; }
+.cam-zoom { display: inline-flex; gap: 6px; background: rgba(0,0,0,.45); padding: 4px; border-radius: 20px; }
+.cam-zchip { min-width: 40px; height: 32px; border-radius: 16px; border: 0; background: transparent; color: #fff; font: 600 13px/1 var(--ui); }
+.cam-zchip[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #111; }
+.cam.photo .cam-zoom, .cam[data-mode="review"] .cam-zoom, .cam[data-mode="error"] .cam-zoom { }
+.cam[data-mode="review"] .cam-zoom, .cam[data-mode="error"] .cam-zoom { display: none; }

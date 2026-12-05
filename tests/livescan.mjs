@@ -57,6 +57,13 @@ async function session(mobile) {
   await show('desk');
   await p.click('.tile[data-tile="scan"]');
   const [s0] = await until(s => s?.running && s.vw === 1920, 6000);
+  // zoom (2.43.8): 2× then back to 1× (this camera has no zoom of its own: the view is enlarged)
+  { await tap('[data-zoom="2"]'); await p.waitForTimeout(250); const z = await st(); const tr = await p.evaluate(() => document.querySelector('.cam-zoomer').style.transform);
+    ok(z.zoom === 2 && /scale\(2\)/.test(tr) && await p.getAttribute('[data-zoom="2"]', 'aria-pressed') === 'true', `${tag} zoom 2×: the picture enlarged, 2× lit (${tr})`);
+    if (tag.includes('phone')) { const cdp = await p.context().newCDPSession(p); const T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      await T('touchStart', [[150, 400], [240, 400]]); for (let i = 1; i <= 5; i++) await T('touchMove', [[150 + i * 8, 400], [240 - i * 8, 400]]); await T('touchEnd', []); await p.waitForTimeout(200);
+      const z2 = await st(); ok(z2.zoom < 2 && z2.zoom >= 1, `${tag} pinch in: zoomed out (${z2.zoom})`); }
+    await tap('[data-zoom="1"]'); await p.waitForTimeout(250); ok((await st()).zoom === 1 && !(await p.evaluate(() => document.querySelector('.cam-zoomer').style.transform)), `${tag} 1×: back to the whole picture`); }
   const calls = await p.evaluate(() => window.__cam.calls);
   ok(s0?.running && s0.vw === 1920 && s0.vh === 1440 && await p.isVisible('#cam video'), `${tag} Scan opens the live camera (${s0?.vw}×${s0?.vh}), asking for the back camera at up to 4K (${JSON.stringify(calls[0]?.video?.facingMode)}, ${calls[0]?.video?.width?.ideal}×${calls[0]?.video?.height?.ideal})`);
   await p.waitForTimeout(700);
