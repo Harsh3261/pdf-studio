@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.7';
-import { S, emit } from './state.js?v=2.43.7';
-import { toast } from './ui.js?v=2.43.7';
-import { icon } from './icons.js?v=2.43.7';
-import { showEmpty, updateChrome } from './app.js?v=2.43.7';
-import { scrollToPage } from './viewer.js?v=2.43.7';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe } from './scan.js?v=2.43.7';
-import * as Report from './report.js?v=2.43.7';
-import * as Ocr from './ocr.js?v=2.43.7';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.43.8';
+import { S, emit } from './state.js?v=2.43.8';
+import { toast } from './ui.js?v=2.43.8';
+import { icon } from './icons.js?v=2.43.8';
+import { showEmpty, updateChrome } from './app.js?v=2.43.8';
+import { scrollToPage } from './viewer.js?v=2.43.8';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe } from './scan.js?v=2.43.8';
+import * as Report from './report.js?v=2.43.8';
+import * as Ocr from './ocr.js?v=2.43.8';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -25,7 +25,7 @@ export const liveSupported = () => !!navigator.mediaDevices?.getUserMedia && win
 let cam = null;
 export function liveState() { // for the tests
   if (!cam) return null;
-  return { burst: cam.lastBurst || null, shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
+  return { zoom: cam.zoom, zoomHw: !!cam.zoomHw, burst: cam.lastBurst || null, shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
 }
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -68,13 +68,17 @@ export async function openLive(opts = {}) {
   const modes = el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; rememberLook(); for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); } })));
   const errBox = el('div', { class: 'cam-err', hidden: '' });
   const reviewB = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-review', 'aria-pressed': String(reviewPref()), text: 'Check each page: ' + (reviewPref() ? 'on' : 'off') });
+  // zoom (2.43.8): pinch the picture, or 1× 2× 3×; the camera's own zoom where it has one (sharp), else the view
+  const zoomRow = el('div', { class: 'cam-zoom', role: 'group', 'aria-label': 'Zoom' }, ...[1, 2, 3].map(z => el('button', { type: 'button', class: 'cam-zchip', 'data-zoom': z, 'aria-pressed': String(z === 1), text: z + '×', onclick: () => setZoom(z, true) })));
+  const stage = el('div', { class: 'cam-stage' }, el('div', { class: 'cam-zoomer' }, video, svg));
   root.append(
-    el('div', { class: 'cam-stage' }, video, svg),
+    stage,
     el('div', { class: 'cam-top' },
       el('button', { type: 'button', class: 'cam-icon', 'data-act': 'cam-close', 'aria-label': 'Close the camera', html: icon('close') }),
       el('div', { class: 'cam-title', text: photo ? 'Photo' : 'Scan' }), photo ? null : reviewB, photo ? null : autoB),
     hintEl, errBox,
     el('div', { class: 'cam-bottom' },
+      el('div', { class: 'cam-row cam-zoomrow' }, zoomRow),
       photo ? null : el('div', { class: 'cam-row' }, modes),
       el('div', { class: 'cam-row' }, retake,
         el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-photos', html: icon('image') + '<span>Photos</span>' }),
@@ -91,6 +95,12 @@ export async function openLive(opts = {}) {
   retake.onclick = () => retakeLast();
   reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = 'Check each page: ' + (c.review ? 'on' : 'off'); };
   doneB.onclick = () => closeLive(); thumb.onclick = () => closeLive();
+  c.zoom = 1;
+  { const pts = new Map(); let pin = null;
+    stage.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) { const [a, b] = [...pts.values()]; pin = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: c.zoom }; } });
+    stage.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]); if (pin && pts.size >= 2) { const [a, b] = [...pts.values()]; setZoom(pin.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.max(1, pin.d)); } });
+    const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pin = null; }; stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+    stage.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(c.zoom * Math.exp(-e.deltaY / 300)); }, { passive: false }); }
   root.querySelector('[data-act="cam-close"]').onclick = () => closeLive();
   root.querySelector('[data-act="cam-photos"]').onclick = () => { closeLive(); $(photo ? '#fileReport' : '#fileScanPick').click(); };
   root.querySelector('[data-act="cam-native"]').onclick = () => { closeLive(); $(photo ? '#fileReport' : '#fileScan').click(); };
@@ -112,6 +122,8 @@ async function startStream() {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (cam !== c) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream; c.video.srcObject = stream;
+    try { const zc = stream.getVideoTracks()[0].getCapabilities?.().zoom; c.zoomHw = zc && zc.max > (zc.min || 1) ? { min: Math.max(1, zc.min || 1), max: Math.min(zc.max, 10) } : null; } catch { c.zoomHw = null; }
+    c.zoom = 1; applyZoomView(1);
     // keep focusing as the page moves, where the camera lets a page choose (Android; an iPhone focuses by itself)
     try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities?.(); if (cap?.focusMode?.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch { }
     await c.video.play().catch(() => { });
@@ -156,6 +168,21 @@ export function closeLive() {
 }
 
 const schedule = (ms) => { if (!cam) return; clearTimeout(cam.timer); cam.timer = setTimeout(tick, ms ?? Math.max(70, cam.cost * 1.5)); };
+// zoom: the camera's own (a sharper picture of a small page or far text) where it has one, else the view enlarged –
+// the whole picture is still read for the page's corners, so nothing is lost
+async function setZoom(z, say) {
+  const c = cam; if (!c?.stream) return;
+  const hw = c.zoomHw, max = hw ? hw.max : 4; z = Math.min(max, Math.max(1, Math.round(z * 20) / 20));
+  if (Math.abs(z - c.zoom) < 0.02 && !say) return;
+  c.zoom = z;
+  if (hw) { try { await c.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: Math.max(hw.min, z) }] }); applyZoomView(1); } catch { c.zoomHw = null; applyZoomView(z); } }
+  else applyZoomView(z);
+  c.hist = []; // (the picture changed: hold still again)
+  for (const b of c.root.querySelectorAll('[data-zoom]')) b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.zoom - z) < 0.06));
+  c.root.querySelector('.cam-zoom')?.setAttribute('data-level', z.toFixed(1) + '×');
+  if (say && !c.zoomHw && z > 1 && !c.zoomSaid) { c.zoomSaid = true; toast('This camera has no zoom of its own: the view is enlarged – the page is still captured at full size.'); }
+}
+function applyZoomView(z) { const zr = cam?.root.querySelector('.cam-zoomer'); if (zr) zr.style.transform = z > 1.001 ? `scale(${z})` : ''; }
 // a picture at another size (the check shows the page at twice its size for black & white)
 function scaleTo(img, w, h) { const a = document.createElement('canvas'); a.width = img.width; a.height = img.height; a.getContext('2d').putImageData(img, 0, 0); const b = document.createElement('canvas'); b.width = w; b.height = h; const g = b.getContext('2d'); g.drawImage(a, 0, 0, w, h); const out = g.getImageData(0, 0, w, h); freeCanvas(a); freeCanvas(b); return out; }
 // a short burst: a few frames in a row, the sharpest kept (2.43.6) – a picture taken while the camera was still
@@ -327,19 +354,35 @@ function showReview() {
   const c = cam, p = c.pending; if (!p) return;
   clearTimeout(c.timer); c.timer = 0; draw(null);
   const pic = el('div', { class: 'cam-review-pic' });
+  // a change of look shows at once on a screen-sized copy, then the full page is made while nothing else happens
+  // (2.43.8: before, each tap made the full page first – twice the photo's size for black & white – and the buttons
+  // lagged on a phone); Keep uses the full page if it is ready, else makes it
+  let lastPrev = null;
+  const show = (img) => { let cv = pic.querySelector('canvas'); if (!cv) { cv = el('canvas', { 'aria-label': 'The page just captured, straightened and cleaned' }); pic.replaceChildren(cv); } if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; } cv.getContext('2d').putImageData(img, 0, 0); zoom.apply(); };
   const render = () => {
     if (p.photo) { pic.replaceChildren(el('img', { src: p.url, alt: 'The photo just taken', draggable: 'false' })); zoom.apply(); return; }
-    try { reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scale: 2 }); } catch (e) { if (!(e instanceof RangeError)) throw e; reviewEnhanced = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen); } // (no memory for twice the size: the photo's own) // (black & white at twice the size: smooth edges; kept as is when the page is kept)
-    const cv = el('canvas', { 'aria-label': 'The page just captured, straightened and cleaned' }); cv.width = reviewEnhanced.width; cv.height = reviewEnhanced.height; cv.getContext('2d').putImageData(reviewEnhanced, 0, 0);
-    for (const old of pic.querySelectorAll('canvas')) freeCanvas(old);
-    pic.replaceChildren(cv); zoom.apply();
+    const gen = p.gen = (p.gen || 0) + 1; reviewEnhanced = null;
+    if (p.smallOf !== p.flat) { const k = Math.min(1, 900 / Math.max(p.flat.width, p.flat.height)); p.small = k < 1 ? scaleTo(p.flat, Math.round(p.flat.width * k), Math.round(p.flat.height * k)) : p.flat; p.smallOf = p.flat; }
+    requestAnimationFrame(() => setTimeout(() => {
+      if (gen !== p.gen || !cam?.pending) return;
+      try { lastPrev = enhance(p.small, prefs.mode, prefs.contrast, prefs.sharpen); show(lastPrev); } catch { }
+      if (zoom.k > 1.3) fullSoon(); // (already looking closely: the full page)
+    }, 0));
   };
-  const zoom = zoomable(pic);
+  // the full page: made only when it is looked at closely (zoomed in) – or made at Keep – never while presets are tried
+  let fullT = 0;
+  const fullSoon = () => { clearTimeout(fullT); const gen = p.gen; fullT = setTimeout(() => {
+    if (gen !== p.gen || !cam?.pending || reviewEnhanced) return;
+    let full = null; try { full = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scale: 2 }); } catch (e) { if (!(e instanceof RangeError)) return; try { full = enhance(p.flat, prefs.mode, prefs.contrast, prefs.sharpen); } catch { } } // (no memory for twice the size: the photo's own)
+    if (gen !== p.gen || !full) return;
+    reviewEnhanced = full; show(full);
+  }, 250); };
+  const zoom = zoomable(pic, () => { if (!reviewEnhanced) fullSoon(); });
   render();
   const n = c.pages.length + 1, what = p.photo ? `Photo ${n}` : `Page ${n}`;
   // the look (2.43.7): presets, Adjust (brightness, contrast, shadows, highlights, colour, warmth, sharpness), Reset,
   // and Before held (the page as photographed); Rotate a quarter turn
-  const before = (on) => { const cv = pic.querySelector('canvas'); if (!cv) return; if (on) cv.getContext('2d').putImageData(p.flat.width === cv.width ? p.flat : scaleTo(p.flat, cv.width, cv.height), 0, 0); else cv.getContext('2d').putImageData(reviewEnhanced, 0, 0); };
+  const before = (on) => { const cv = pic.querySelector('canvas'); if (!cv) return; if (on) cv.getContext('2d').putImageData(p.flat.width === cv.width ? p.flat : scaleTo(p.flat, cv.width, cv.height), 0, 0); else { const im = reviewEnhanced || lastPrev; if (im) show(im); } };
   const modes = p.photo ? null : lookControls({ change: () => { for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === prefs.mode)); render(); }, before });
   const turnB = p.photo ? null : el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-rotate', html: icon('rotr') + '<span>Rotate</span>', onclick: () => { p.flat = turnImage(p.flat, 1); p.turn = ((p.turn || 0) + 1) % 4; render(); } });
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
@@ -356,13 +399,13 @@ function showReview() {
 }
 // the page in the check, looked at closely (2.43.3): pinch, double-tap (double-click) or Ctrl + wheel to zoom, one
 // finger (or the mouse) to move around while zoomed; "Fit" puts it back
-function zoomable(pic) {
+function zoomable(pic, onClose) {
   let k = 1, tx = 0, ty = 0; const pts = new Map(); let pinch = null, pan = null, lastTap = 0;
   const fit = el('button', { type: 'button', class: 'cam-chip cam-zoom-fit', 'data-act': 'cam-zoom-fit', hidden: '', text: 'Fit', onclick: (e) => { e.stopPropagation(); set(1, 0, 0); } });
   const pct = el('span', { class: 'cam-zoom-pct', 'data-cam': 'zoom', hidden: '' });
   const kid = () => pic.querySelector('canvas, img');
   const clamp = () => { const r = pic.getBoundingClientRect(), c = kid(); if (!c) return; const w = c.offsetWidth * k, h = c.offsetHeight * k; const mx = Math.max(0, (w - r.width) / 2), my = Math.max(0, (h - r.height) / 2); tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty)); };
-  const apply = () => { const c = kid(); if (!c) return; if (!pic.contains(fit)) pic.append(fit, pct); clamp(); c.style.transform = k === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`; fit.hidden = k === 1; pct.hidden = k === 1; pct.textContent = Math.round(k * 100) + '%'; pic.classList.toggle('zoomed', k > 1); };
+  const apply = () => { const c = kid(); if (!c) return; if (!pic.contains(fit)) pic.append(fit, pct); clamp(); c.style.transform = k === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`; fit.hidden = k === 1; pct.hidden = k === 1; pct.textContent = Math.round(k * 100) + '%'; pic.classList.toggle('zoomed', k > 1); if (k > 1.3) onClose?.(); };
   const set = (nk, nx, ny) => { k = Math.min(6, Math.max(1, nk)); tx = k === 1 ? 0 : nx; ty = k === 1 ? 0 : ny; apply(); };
   // zoom about a point (client px): the point under the finger stays under it
   const about = (nk, cx, cy) => { const r = pic.getBoundingClientRect(), ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2); const f = Math.min(6, Math.max(1, nk)) / k; set(nk, ox - (ox - tx) * f, oy - (oy - ty) * f); };
