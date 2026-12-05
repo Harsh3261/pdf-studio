@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.43.8';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.43.8';
-import { redrawAll, V } from './viewer.js?v=2.43.8';
-import { select } from './tools.js?v=2.43.8';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.43.8';
-import { icon } from './icons.js?v=2.43.8';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.43.9';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.43.9';
+import { redrawAll, V } from './viewer.js?v=2.43.9';
+import { select } from './tools.js?v=2.43.9';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.43.9';
+import { icon } from './icons.js?v=2.43.9';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -126,7 +126,7 @@ export function parseDim(raw) {
 // A scanned drawing has no text to read: the patch around the balloon is read on this device (OCR), upright and turned a
 // quarter either way; the line nearest the balloon with a dimension in it wins. → { text, spec, scan: true } | null
 async function scanDimension(entry, cx, cy) {
-  const Ocr = await import('./ocr.js?v=2.43.8');
+  const Ocr = await import('./ocr.js?v=2.43.9');
   const R = await Ocr.pageRaster(entry); const [px, py] = R.vp.convertToViewportPoint(cx, cy);
   let best = null;
   let cutNow = false, boxNow = null; const consider = (score, text, spec) => { if (!best || score > best.score) best = { score, text, spec, cut: cutNow, box: boxNow }; };
@@ -319,7 +319,7 @@ export async function readBox(entry, box) {
   const own = lines.filter(L => { const r = L.rect || [L.x, L.y, L.x + L.w, L.y + L.size]; return inside((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); });
   if (own.length) return toSpec(own.sort((p, q) => q.y - p.y || p.x - q.x).map(L => L.str.trim()).join(' '), false);
   if (!entry.src) return null;
-  const Ocr = await import('./ocr.js?v=2.43.8');
+  const Ocr = await import('./ocr.js?v=2.43.9');
   const R = await Ocr.pageRaster(entry);
   const q1 = R.vp.convertToViewportPoint(box[0], box[1]), q2 = R.vp.convertToViewportPoint(box[2], box[3]);
   const x0 = Math.min(q1[0], q2[0]), y0 = Math.min(q1[1], q2[1]), x1 = Math.max(q1[0], q2[0]), y1 = Math.max(q1[1], q2[1]);
@@ -387,7 +387,7 @@ export function openBalloon(o, fromDrawing) {
       const r = result(o); verdict.textContent = `Balloon ${bLabel(o)}: ${RES[r] === '—' ? 'not measured yet' : RES[r]}`; verdict.className = 'isir-verdict ' + r;
     };
     // the balloon's look: filled disc or see-through ring, outline and number colours; kept for the next balloons
-    const PRESETS = [['Red disc', { color: '#d62828', edge: '#ffffff', ink: '#ffffff' }], ['Red ring', { color: null, edge: '#d62828', ink: '#d62828' }], ['Blue ring', { color: null, edge: '#1d4ed8', ink: '#1d4ed8' }], ['Black ring', { color: null, edge: '#111111', ink: '#111111' }]];
+    const PRESETS = [['Red disc', { color: '#d62828', edge: '#ffffff', ink: '#ffffff' }], ['Red ring', { color: null, edge: '#d62828', ink: '#d62828' }], ['Blue ring', { color: null, edge: '#1d4ed8', ink: '#1d4ed8' }], ['Black ring', { color: null, edge: '#111111', ink: '#111111' }], ['See-through', { color: '#d62828', edge: '#d62828', ink: '#7f1010', alpha: 0.25 }]]; // (2.43.9: a fill you see the drawing through)
     const COLS = ['#d62828', '#1d4ed8', '#15803d', '#111111', '#ffffff', '#f59e0b'];
     const look = el('details', { class: 'isir-look' });
     const preview = svgEl('svg', { viewBox: '0 0 30 30', width: 30, height: 30, 'aria-hidden': 'true' });
@@ -395,14 +395,19 @@ export function openBalloon(o, fromDrawing) {
     const all = el('label', { class: 'chk' }, el('input', { type: 'checkbox', 'data-look': 'all' }), el('span', { text: 'Use for all balloons' }));
     const setLook = (patch) => {
       touch(); Object.assign(o, patch); setBalloonLook(o);
-      if (all.firstChild.checked) for (const { o: x } of balloons()) Object.assign(x, { color: o.color, edge: o.edge, ink: o.ink });
+      if (all.firstChild.checked) for (const { o: x } of balloons()) Object.assign(x, { color: o.color, edge: o.edge, ink: o.ink, alpha: o.alpha ?? 1 });
       paintLook(); emit('objs', S.pages.find(e => e.objs.includes(o))?.key);
     };
-    const paintLook = () => { pc.setAttribute('fill', o.color || 'none'); pc.setAttribute('stroke', o.edge); pt.setAttribute('fill', o.ink); pt.textContent = bLabel(o); pt.setAttribute('font-size', bLabel(o).length > 2 ? 10 : 14); };
+    const paintLook = () => { pc.setAttribute('fill', o.color || 'none'); pc.setAttribute('fill-opacity', String(o.alpha ?? 1)); if (opRow) { opR.value = Math.round((o.alpha ?? 1) * 100); opOut.textContent = opR.value + '%'; opRow.hidden = !o.color; } pc.setAttribute('stroke', o.edge); pt.setAttribute('fill', o.ink); pt.textContent = bLabel(o); pt.setAttribute('font-size', bLabel(o).length > 2 ? 10 : 14); };
+    // how solid the fill is: 100 % hides the drawing under it; lower lets the text behind show through (2.43.9)
+    const opOut = el('output', { class: 'look-val' }), opR = el('input', { type: 'range', min: 10, max: 100, step: 5, value: Math.round((o.alpha ?? 1) * 100), 'aria-label': 'Fill strength', 'data-look': 'alpha' });
+    let opRow = null;
+    opR.addEventListener('input', () => { opOut.textContent = opR.value + '%'; setLook({ alpha: +opR.value / 100 }); });
+    opRow = el('div', { class: 'isir-lrow', 'data-look-row': 'alpha' }, el('span', { text: 'Strength' }), opR, opOut);
     const row = (label, key, none) => el('div', { class: 'isir-lrow' }, el('span', { text: label }), swatches(COLS, o[key] ?? null, (c) => setLook({ [key]: c }), none));
     look.append(el('summary', {}, preview, el('span', { text: 'Balloon look' })),
-      el('div', { class: 'isir-presets' }, ...PRESETS.map(([l, v]) => el('button', { type: 'button', class: 'cam-chip isir-preset', 'data-preset': l, text: l, onclick: () => { setLook(v); look.querySelectorAll('.isir-lrow').forEach(r => r.remove()); look.append(row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), all); } }))),
-      row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), all);
+      el('div', { class: 'isir-presets' }, ...PRESETS.map(([l, v]) => el('button', { type: 'button', class: 'cam-chip isir-preset', 'data-preset': l, text: l, onclick: () => { setLook({ alpha: 1, ...v }); look.querySelectorAll('.isir-lrow').forEach(r => r.remove()); look.append(row('Fill', 'color', true), row('Outline', 'edge'), opRow, row('Number', 'ink'), all); } }))),
+      row('Fill', 'color', true), row('Outline', 'edge'), row('Number', 'ink'), opRow, all);
     all.firstChild.addEventListener('change', () => { if (all.firstChild.checked) setLook({}); });
     paintLook();
     // its label: the number (3), a sub-balloon (3a), or anything you type (A1, 12-2 …); empty = back to the number
@@ -522,9 +527,9 @@ function isirRows(XL) {
 async function exportIsirXlsx() {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
   try {
-    const { makeXlsx } = await import('./xlsx.js?v=2.43.8');
-    const XL = await import('./xlsx.js?v=2.43.8'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
-    (await import('./panels.js?v=2.43.8')).offerFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '', 'Save the ISIR workbook');
+    const { makeXlsx } = await import('./xlsx.js?v=2.43.9');
+    const XL = await import('./xlsx.js?v=2.43.9'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    (await import('./panels.js?v=2.43.9')).offerFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '', 'Save the ISIR workbook');
   } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
 function pickImport(build) {
@@ -538,7 +543,7 @@ const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^
 export async function importActuals(file, build) {
   let rows;
   try {
-    const X = await import('./xlsx.js?v=2.43.8');
+    const X = await import('./xlsx.js?v=2.43.9');
     rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
   } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
   rows = rows.filter(r => r && r.some(v => v !== '' && v != null));
@@ -578,6 +583,6 @@ async function exportIsir(build) {
   const r = await build({ skipRedactConfirm: false, compress: null }); if (!r) return;
   try {
     const bytes = await tableBytes(r.bytes);
-    (await import('./panels.js?v=2.43.8')).offerFile(bytes, `${baseName(S.fileName || 'drawing')} - ISIR.pdf`, 'application/pdf', '', 'Save the ISIR report');
+    (await import('./panels.js?v=2.43.9')).offerFile(bytes, `${baseName(S.fileName || 'drawing')} - ISIR.pdf`, 'application/pdf', '', 'Save the ISIR report');
   } catch (e) { toast('The ISIR PDF could not be made: ' + (e.message || e), true); }
 }
