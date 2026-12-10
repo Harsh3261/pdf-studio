@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.8';
-import { S, emit } from './state.js?v=2.44.8';
-import { toast } from './ui.js?v=2.44.8';
-import { icon } from './icons.js?v=2.44.8';
-import { showEmpty, updateChrome } from './app.js?v=2.44.8';
-import { scrollToPage } from './viewer.js?v=2.44.8';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE } from './scan.js?v=2.44.8';
-import * as Report from './report.js?v=2.44.8';
-import * as Ocr from './ocr.js?v=2.44.8';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.9';
+import { S, emit } from './state.js?v=2.44.9';
+import { toast } from './ui.js?v=2.44.9';
+import { icon } from './icons.js?v=2.44.9';
+import { showEmpty, updateChrome } from './app.js?v=2.44.9';
+import { scrollToPage } from './viewer.js?v=2.44.9';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad } from './scan.js?v=2.44.9';
+import * as Report from './report.js?v=2.44.9';
+import * as Ocr from './ocr.js?v=2.44.9';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -82,6 +82,7 @@ export async function openLive(opts = {}) {
     hintEl, errBox,
     el('div', { class: 'cam-bottom' },
       el('div', { class: 'cam-row cam-zoomrow' }, zoomRow, flashB),
+      photo ? null : el('div', { class: 'cam-row' }, kindControls((k) => cam?.hint(k === 'book' ? 'Book: both facing pages in the frame – they become two pages' : k === 'id' ? 'ID card: the front first, then the back – both on one page, true size' : 'Document: one page per photo'))),
       photo ? null : el('div', { class: 'cam-row' }, modes),
       el('div', { class: 'cam-row' }, retake,
         el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-photos', html: icon('image') + '<span>Photos</span>' }),
@@ -168,6 +169,8 @@ export function closeLive() {
   document.removeEventListener('keydown', c.onKey); document.removeEventListener('visibilitychange', c.onVis);
   freeCanvas(c.det); freeCanvas(c.big); freeCanvas(c.shc);
   c.root.remove();
+  // an ID card's front with no back taken: added on its own, and said so (not lost)
+  if (scanKind.front && !c.photo) { const f = scanKind.front; scanKind.front = null; pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false }).then(() => toast('The card’s front was added as a page on its own – no back was taken.')).catch(e => toast('The card’s front could not be added: ' + (e.message || e), true)); }
   const n = c.pages.length;
   if (n && c.photo) { toast(`${n} photo${n > 1 ? 's' : ''} added to the report.`); return; }
   if (n) { setTimeout(() => scrollToPage(S.pages.findIndex(e => e.key === c.pages[0].key)), 60); toast(`${n} page${n > 1 ? 's' : ''} scanned into ${S.fileName || 'the PDF'}. Save when you’re ready.`); setTimeout(() => Ocr.offerAfterScan(c.pages.map(p => p.key)), 400); }
@@ -232,6 +235,7 @@ function tick() {
   const [img, k] = frameTo(c.det, DETECT);
   let q = null; try { q = detectQuad(img); } catch { q = null; }
   if (q) { q = orderQuad(q); if (!convex(q) || quadArea(q) < MIN_AREA * img.width * img.height) q = null; }
+  if (q && scanKind.k === 'book') q = spreadQuad(img, q); // (an open book: both pages, not the one the fold's shadow edges)
   c.raw = q && q.map(([x, y]) => [x / k, y / k]);
   update(c.raw, q && img, q, performance.now());
   c.cost = c.cost ? c.cost * 0.7 + (performance.now() - t0) * 0.3 : performance.now() - t0;
@@ -389,12 +393,14 @@ async function keepPending(enhanced) {
     c.hint(`Photo ${c.pages.length} added`); navigator.vibrate?.(30);
     return;
   }
-  const r = await pushScanPage(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced });
-  c.pages.push(r);
+  const got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced });
   c.lastSig = p.sig;
+  if (got.front) { c.retake.hidden = false; c.hint('Front of the card kept – now turn it over and capture the back'); navigator.vibrate?.(30); return; }
+  const shotId = Date.now(); for (const x of got.pages) x.shot = shotId; // (Retake takes back the whole shot: a book's two pages)
+  const r = got.pages.at(-1); c.pages.push(...got.pages);
   c.thumb.classList.remove('empty'); c.thumb.querySelector('img').src = r.url; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length);
   c.doneB.textContent = `Done (${c.pages.length})`; c.retake.hidden = false;
-  c.hint(`Page ${c.pages.length} added${p.found ? '' : ' (no page edge found – the whole picture was used)'}`);
+  c.hint(got.pages.length > 1 ? `Pages ${c.pages.length - 1} and ${c.pages.length} added (the two sides of the book)` : got.card ? `Page ${c.pages.length} added – both sides of the card` : `Page ${c.pages.length} added${p.found ? '' : ' (no page edge found – the whole picture was used)'}`);
   navigator.vibrate?.(30);
 }
 // the check: the cleaned page (or the photo) full screen, with Retake / Keep & next / Done
@@ -549,9 +555,14 @@ async function reviewAct(what) {
   schedule(300);
 }
 function retakeLast() {
-  const c = cam; if (!c || c.busy || !c.pages.length) return;
-  const r = c.pages.pop(), i = S.pages.findIndex(e => e.key === r.key);
-  if (i >= 0) { S.pages.splice(i, 1); const a = S.assets.get(r.asset); if (a?.url) URL.revokeObjectURL(a.url); S.assets.delete(r.asset); }
+  const c = cam; if (!c || c.busy) return;
+  if (scanKind.front) { scanKind.front = null; c.lastSig = null; c.hist = []; c.retake.hidden = !c.pages.length; c.hint('The card’s front taken back – capture the front again'); return; }
+  if (!c.pages.length) return;
+  const shot = c.pages.at(-1).shot;
+  do {
+    const r = c.pages.pop(), i = S.pages.findIndex(e => e.key === r.key);
+    if (i >= 0) { S.pages.splice(i, 1); const a = S.assets.get(r.asset); if (a?.url) URL.revokeObjectURL(a.url); S.assets.delete(r.asset); }
+  } while (shot && c.pages.length && c.pages.at(-1).shot === shot);
   if (!S.pages.length) { showEmpty(true); S.dirty = false; } else S.dirty = true;
   emit('pages'); updateChrome();
   c.lastSig = null; c.hist = []; // the page in view may be captured again

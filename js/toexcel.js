@@ -2,10 +2,10 @@
 // pieces of a line set apart (table cells, label … value) go into columns found from where the page's multi-part
 // rows line up – so tables land cell for cell. Numbers become real numbers (1,250.50 → 1250.5; (3.20) → −3.2;
 // 12.5 % → 12.5; $1,200 → 1200), bold lines stay bold. Pictures, drawings and colours are not carried over.
-import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.44.8';
-import { linesFromContent } from './state.js?v=2.44.8';
-import { identifyFont } from './fontid.js?v=2.44.8';
-import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.44.8';
+import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.44.9';
+import { linesFromContent } from './state.js?v=2.44.9';
+import { identifyFont } from './fontid.js?v=2.44.9';
+import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.44.9';
 
 // a cell's text → a number when it is one
 export function cellValue(t) {

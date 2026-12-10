@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.44.8');
+@import url('fonts.css?v=2.44.9');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -704,3 +704,8 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 /* a choice with a tick box in a sheet (2.44.8: keep the scanned photos in the file) */
 .check-row { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 4px; font-size: 14px; line-height: 1.35; color: var(--muted, #aab); cursor: pointer; }
 .check-row input { width: 20px; height: 20px; flex: none; margin-top: 1px; accent-color: var(--accent, #7c6cff); }
+/* what is being scanned (2.44.9): Document / Book / ID card – a small chip row (camera and the import screen) */
+.scan-kinds { display: flex; gap: 6px; justify-content: center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.scan-kinds::-webkit-scrollbar { display: none; }
+.scan-kinds > button { flex: none; white-space: nowrap; }
+#sheet .scan-kinds { margin: 8px 0 2px; }
