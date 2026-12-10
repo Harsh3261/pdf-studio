@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.44.1');
+@import url('fonts.css?v=2.44.2');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -686,3 +686,9 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 .recover-box { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 12px auto; max-width: 760px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent, #7c6cff) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent, #7c6cff) 45%, transparent); }
 .recover-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; font-size: 14px; }
 .recover-acts { display: flex; gap: 8px; }
+/* the light button beside the zoom (2.44.2): bolt + Auto / On / Off; filled while the light is on */
+.cam-flash { display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; margin-left: 6px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.3); }
+.cam-flash[hidden] { display: none; }
+.cam-flash svg { width: 16px; height: 16px; }
+.cam-flash[aria-pressed="true"] { background: #ffd54a; color: #111; border-color: #ffd54a; }
+.cam[data-mode="review"] .cam-flash, .cam[data-mode="error"] .cam-flash { display: none; }
