@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.44.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.44.1';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -396,6 +396,12 @@ export function ocrLines(entry) {
     const angle = ((snap % 360) + 360) % 360, ux = Math.cos(angle * Math.PI / 180), uy = Math.sin(angle * Math.PI / 180);
     const along = (p) => (p[0] - a0[0]) * ux + (p[1] - a0[1]) * uy;
     ws.sort((x, y) => along(x.a) - along(y.a));
+    // an icon at either end (a camera symbol before a button's words, a close ×) read as a "letter": left out – it stays
+    // part of the picture, not retyped as a dash or an X (2.44.1). Out: a lone mark with no letter or digit, or one
+    // unsure character, set apart from the words by a clear gap.
+    const lone = (w, nb) => { const gap = along(w.a) < along(nb.a) ? along(nb.a) - along(w.b) : along(w.a) - along(nb.b); const hm = Math.max(w.h, nb.h); return !/[A-Za-z0-9]/.test(w.t) ? (gap > 0.35 * hm || (w.c ?? 100) < 60) : (w.t.length === 1 && ((w.c ?? 100) < 75 && gap > 0.6 * hm || w.h > 1.3 * nb.h && gap > 0.9 * nb.h)); }; // (an icon read as a letter: taller than the words and set apart – a list number '1' beside its line is the words' height, so it stays)
+    while (ws.length > 1 && lone(ws[0], ws[1])) ws.shift();
+    while (ws.length > 1 && lone(ws[ws.length - 1], ws[ws.length - 2])) ws.pop();
     const a = ws[0].a, end = ws[ws.length - 1].b, w = Math.max(1, along(end) - along(a));
     const str = ws.map(x => x.t).join(' ');
     const hs = ws.map(x => x.h).sort((x, y) => x - y), hMed = hs[Math.floor(hs.length / 2)] || 10, hMax = hs[hs.length - 1] || hMed;

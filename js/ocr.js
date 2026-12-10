@@ -3,13 +3,13 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.44.0';
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.44.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=2.44.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.44.0';
-import { icon } from './icons.js?v=2.44.0';
-import { V, scrollToPage } from './viewer.js?v=2.44.0';
-import { updateChrome } from './app.js?v=2.44.0';
+import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.44.1';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.44.1';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=2.44.1';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.44.1';
+import { icon } from './icons.js?v=2.44.1';
+import { V, scrollToPage } from './viewer.js?v=2.44.1';
+import { updateChrome } from './app.js?v=2.44.1';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
@@ -18,7 +18,7 @@ let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCan
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
   return wk ??= Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.44.0', import.meta.url).href,
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.44.1', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -91,23 +91,60 @@ export async function readPage(e, progress) {
   try {
     onProgress = progress;
     // the engine gets its own encoded copy, so freeing the canvas (done, or Stop) can never race with its reading
-    const png = await new Promise(r => canvas.toBlob(r, 'image/png')); freeCanvas(canvas);
+    const png = await new Promise(r => canvas.toBlob(r, 'image/png'));
     if (!png) throw new Error('this page is too large to read on this device');
-    const job = (async () => { const w = await worker(); await dpiTo(w, dpi); return w.recognize(png, {}, { text: true, blocks: true }); })(); inflight = job;
-    const { data } = await job; if (inflight === job) inflight = null;
-    const words = []; let line = 0;
-    for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
-      for (const w of li.words || []) {
-        const t = fixDigits((w.text || '').trim()); if (!t || w.confidence < 20) continue;
-        const { x0, y0, x1, y1 } = w.bbox, by = Math.min(y1, Math.max(y0, (li.baseline?.y0 ?? y1) + ((li.baseline?.y1 ?? y1) - (li.baseline?.y0 ?? y1)) * ((x0 + x1) / 2 - (li.baseline?.x0 ?? x0)) / Math.max(1, (li.baseline?.x1 ?? x1) - (li.baseline?.x0 ?? x0))));
-        const a = toPage(x0, by), b = toPage(x1, by), top = toPage(x0, y0), bot = toPage(x0, y1);
-        const r = (v) => Math.round(v * 100) / 100;
-        words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line });
+    // light words on a coloured or dark band (a white label on a purple button, 2.44.1): the engine reads the page as it
+    // is and misses them, so the light pixels alone are read again as dark words on white – only where the page has
+    // some light marks but is not mostly light paper (a plain scanned letter skips this and costs nothing more)
+    const light = lightMarks(canvas);
+    freeCanvas(canvas);
+    const recog = (img) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); return w.recognize(img, {}, { text: true, blocks: true }); })(); inflight = job; return job.then(r => { if (inflight === job) inflight = null; return r; }); };
+    const words = [], boxes = []; let line = 0;
+    const take = (data, skip) => {
+      for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
+        let any = false;
+        for (const w of li.words || []) {
+          const t = fixDigits((w.text || '').trim()); if (!t || w.confidence < 20) continue;
+          const { x0, y0, x1, y1 } = w.bbox;
+          if (skip && boxes.some(q => (x0 + x1) / 2 > q[0] && (x0 + x1) / 2 < q[2] && (y0 + y1) / 2 > q[1] && (y0 + y1) / 2 < q[3])) continue; // (read already)
+          if (skip && w.confidence < 60) continue;
+          const by = Math.min(y1, Math.max(y0, (li.baseline?.y0 ?? y1) + ((li.baseline?.y1 ?? y1) - (li.baseline?.y0 ?? y1)) * ((x0 + x1) / 2 - (li.baseline?.x0 ?? x0)) / Math.max(1, (li.baseline?.x1 ?? x1) - (li.baseline?.x0 ?? x0))));
+          const a = toPage(x0, by), b = toPage(x1, by), top = toPage(x0, y0), bot = toPage(x0, y1);
+          const r = (v) => Math.round(v * 100) / 100;
+          words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line });
+          if (!skip) boxes.push([x0, y0, x1, y1]); any = true;
+        }
+        if (any || !skip) line++;
       }
-      line++;
-    }
+    };
+    take((await recog(png)).data, false);
+    const lp = await light; if (lp) take((await recog(lp)).data, true);
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
   } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
+}
+// the page's marks measured against the colour right around them, as dark marks on white (a PNG) – words on a coloured
+// button or band (dark on purple, white on dark) come out as plain dark words – or null when the page is plain light
+// paper (nothing more to find). The background of each small block: the middle value of the blocks around it.
+function lightMarks(canvas) {
+  const W = canvas.width, H = canvas.height; if (!W || !H) return null;
+  let d; try { d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data; } catch { return null; }
+  const Y = new Uint8Array(W * H); for (let i = 0, j = 0; j < W * H; i += 4, j++) Y[j] = (77 * d[i] + 150 * d[i + 1] + 29 * d[i + 2]) >> 8;
+  const B = Math.max(8, Math.round(Math.min(W, H) / 80)), gw = Math.ceil(W / B), gh = Math.ceil(H / B), med = new Uint8Array(gw * gh), hist = new Uint32Array(64);
+  for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) {
+    hist.fill(0); let n = 0; const x1 = Math.min(W, bx * B + B), y1 = Math.min(H, by * B + B);
+    for (let y = by * B; y < y1; y += 2) for (let x = bx * B; x < x1; x += 2) { hist[Y[y * W + x] >> 2]++; n++; }
+    let k = 0, acc = 0; while (k < 63 && (acc += hist[k]) < n / 2) k++; med[by * gw + bx] = k * 4 + 2;
+  }
+  const bg = new Uint8Array(gw * gh), v = []; let dark = 0;
+  for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) {
+    v.length = 0; for (let y = Math.max(0, by - 2); y <= Math.min(gh - 1, by + 2); y++) for (let x = Math.max(0, bx - 2); x <= Math.min(gw - 1, bx + 2); x++) v.push(med[y * gw + x]);
+    v.sort((p, q) => p - q); const m = v[v.length >> 1]; bg[by * gw + bx] = m; if (m < 170) dark++;
+  }
+  if (dark / (gw * gh) < 0.03) return null; // (plain light paper: the first reading has it all)
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), out = g.createImageData(W, H), o = out.data;
+  for (let y = 0, i = 0; y < H; y++) { const row = ((y / B) | 0) * gw; for (let x = 0; x < W; x++, i += 4) { const val = Math.abs(Y[y * W + x] - bg[row + ((x / B) | 0)]) > 60 ? 0 : 255; o[i] = o[i + 1] = o[i + 2] = val; o[i + 3] = 255; } }
+  g.putImageData(out, 0, 0);
+  return new Promise(r => c.toBlob(b => { freeCanvas(c); r(b); }, 'image/png'));
 }
 
 // ---- a small part of a scanned page (2.41.4: a balloon put on a scanned drawing reads the dimension it is on) ----
@@ -256,4 +293,27 @@ export async function offerAfterScan(keys) {
   const pages = keys.map(k => S.pages.find(e => e.key === k)).filter(Boolean); if (!pages.length) return;
   const go = await modal('Make the scan searchable?', `Read the text on the ${pages.length} scanned page${pages.length > 1 ? 's' : ''}, so you can search and copy it – here and in any PDF app. Runs on this device; the pages look the same.`, [{ label: 'Not now', value: false }, { label: 'Make searchable', value: true, primary: true }]);
   if (go) openOcr({ pages, auto: true });
+}
+
+// Edit text on picture pages (2.44.1): their words are read by themselves when Edit is chosen – the page shown first,
+// then the rest, one at a time, on this device – so they can be edited and searched without asking. Stops when the
+// tool changes or a page is turned to by hand only after the one being read.
+let autoRun = null;
+export async function autoRead(isOn, onPage) {
+  if (autoRun) return; // (already reading)
+  const pics = (await picturePages()).filter(e => !e.ocr && !e.ocrTried); if (!pics.length) return;
+  const cur = S.pages[V.current]; pics.sort((a, b) => (b === cur) - (a === cur) || S.pages.indexOf(a) - S.pages.indexOf(b));
+  autoRun = { n: 0 };
+  try {
+    toast(`Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
+    for (const e of pics) {
+      if (!isOn() || !S.pages.includes(e) || e.ocr) continue;
+      let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }
+      if (!S.pages.includes(e)) continue;
+      e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; e.ocrTried = true; autoRun.n += r.words.length;
+      S.dirty = true; emit('pages'); onPage?.(e);
+    }
+    await stop();
+    toast(autoRun.n ? `Text read: ${fmt(autoRun.n)} word${autoRun.n === 1 ? '' : 's'} – tap a line to edit it; Search finds them too.` : 'No text was found on the picture pages.');
+  } finally { autoRun = null; }
 }
