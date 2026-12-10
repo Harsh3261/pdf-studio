@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.44.3';
-import { icon } from './icons.js?v=2.44.3';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.44.4';
+import { icon } from './icons.js?v=2.44.4';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -100,11 +100,11 @@ export function swatches(colors, current, onpick, allowNone, custom = true) {
   for (const c of colors) g.append(el('button', { type: 'button', class: 'sw', 'data-c': c, style: `background:${c}`, title: c, 'aria-label': 'Colour ' + c, onclick: () => { set(c); onpick(c); } }));
   if (custom) {
     const ci = el('input', { type: 'color', class: 'sw', value: current && current.startsWith('#') ? current : '#000000', title: 'Custom colour', 'aria-label': 'Custom colour' });
-    const live = perFrame((v) => onpick(v));
+    const live = perFrame((v) => onpick(v, true)); // (true: the chooser is still open – a colour on the way)
     const opened = () => { openPicker = ci; };
     ci.addEventListener('click', opened); ci.addEventListener('focus', opened);
     ci.addEventListener('input', () => { opened(); set(''); live.push(ci.value); });
-    ci.addEventListener('change', () => { live.push(ci.value); live.flush(); setTimeout(() => pickerClosed(ci), 0); });
+    ci.addEventListener('change', () => { live.flush(); onpick(ci.value, false); setTimeout(() => pickerClosed(ci), 0); });
     ci.addEventListener('blur', () => { live.flush(); pickerClosed(ci); });
     g.append(ci);
   }

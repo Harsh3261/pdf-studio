@@ -3,18 +3,18 @@
 // valid; the signature covers the whole file. Checking reads every signature in a PDF: who signed, when, whether
 // the signed bytes are unchanged and the signature is mathematically valid, and whether anything was added after.
 // Trust (is the signer's certificate issued by an authority you trust?) is not checked here – said so plainly.
-import { PL, el } from './lib.js?v=2.44.3';
-import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=2.44.3';
-import { S } from './state.js?v=2.44.3';
-import { V } from './viewer.js?v=2.44.3';
-import { icon } from './icons.js?v=2.44.3';
+import { PL, el } from './lib.js?v=2.44.4';
+import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=2.44.4';
+import { S } from './state.js?v=2.44.4';
+import { V } from './viewer.js?v=2.44.4';
+import { icon } from './icons.js?v=2.44.4';
 
 let forgeP = null;
 export function loadForge() {
   return forgeP ??= new Promise((res, rej) => {
     if (window.forge?.pkcs7) return res(window.forge);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/forge/forge.min.js?v=2.44.3', import.meta.url).href;
+    s.src = new URL('../vendor/forge/forge.min.js?v=2.44.4', import.meta.url).href;
     s.onload = () => window.forge ? res(window.forge) : rej(new Error('the signing tool did not start'));
     s.onerror = () => { forgeP = null; rej(new Error('the signing tool could not be loaded')); };
     document.head.append(s);
