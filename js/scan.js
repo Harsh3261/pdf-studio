@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.7';
-import { S, emit, checkpoint } from './state.js?v=2.44.7';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.7';
-import { icon } from './icons.js?v=2.44.7';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.7';
-import { scrollToPage } from './viewer.js?v=2.44.7';
-import * as Live from './livescan.js?v=2.44.7';
+import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.44.8';
+import { S, emit, checkpoint } from './state.js?v=2.44.8';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.8';
+import { icon } from './icons.js?v=2.44.8';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.8';
+import { scrollToPage } from './viewer.js?v=2.44.8';
+import * as Live from './livescan.js?v=2.44.8';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -708,3 +708,34 @@ async function addPage() {
   } catch (e) { console.warn(e); toast('The page could not be added: ' + (e.message || e), true); }
   finally { busy(null); }
 }
+
+// A PDF saved here with its scanned pages' pictures as taken (2.44.8): those pages come back as scanned pages, so their
+// look can be changed again (Pages → Adjust scan). Only a page with nothing on it but its picture is taken back – one
+// written or signed on since shows as it was saved. Returns how many pages came back.
+export async function restoreLooks(bytes, entries) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (!new TextDecoder('latin1').decode(u8).includes('PDFStudioScan')) return 0;
+  let d; try { d = await PL.PDFDocument.load(u8.slice(), { ignoreEncryption: true, updateMetadata: false }); } catch { return 0; }
+  const N = PL.PDFName.of, pages = d.getPages(); let n = 0;
+  for (let i = 0; i < pages.length && i < entries.length; i++) {
+    try {
+      const pg = pages[i], m = pg.node.lookupMaybe(N('PDFStudioScan'), PL.PDFDict); if (!m) continue;
+      const res = pg.node.Resources(), fonts = res?.lookupMaybe(N('Font'), PL.PDFDict), xo = res?.lookupMaybe(N('XObject'), PL.PDFDict);
+      if (fonts?.keys().length || (xo && xo.keys().length !== 1) || pg.node.Annots()?.size()) continue; // (written on since: shown as saved)
+      const look = JSON.parse(m.lookup(N('Look')).decodeText());
+      const raw = (k) => { const st = m.lookup(N(k)); return st instanceof PL.PDFRawStream ? st.contents : null; };
+      const sb = raw('Src'), pb = raw('Pic'); if (!sb || !pb) continue;
+      const sid = uid('a'), pid = uid('a'), pm = look.bw ? 'image/png' : (look.pic || 'image/jpeg');
+      const sd = await dims(sb, 'image/jpeg'); if (!sd) continue;
+      S.assets.set(sid, { id: sid, bytes: sb.slice(), mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(new Blob([sb], { type: 'image/jpeg' })), source: true });
+      S.assets.set(pid, { id: pid, bytes: pb.slice(), mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(new Blob([pb], { type: pm })), ...(look.bw ? { bw: true } : {}) });
+      const { width: w, height: h } = pg.getMediaBox(), e = entries[i];
+      Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: true, rot: (pg.getRotation().angle || 0) % 360,
+        look: { src: sid, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: look.adj || { ...ADJ0 } },
+        objs: [{ id: uid(), type: 'image', asset: pid, rot: 0, rect: [0, 0, w, h], base: true }] });
+      n++;
+    } catch (err) { console.warn('a scanned page could not be taken back', err); }
+  }
+  return n;
+}
+async function dims(bytes, mime) { try { const b = await createImageBitmap(new Blob([bytes], { type: mime })); const r = [b.width, b.height]; b.close?.(); return r; } catch { return null; } }

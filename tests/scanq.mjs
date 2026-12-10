@@ -102,6 +102,7 @@ print(json.dumps({'core':round(float(b[core].mean()*100),1),'edge':round(per(bb)
   ok(sw.weight <= 2.6, `Soft-focus photo: letters not swollen into blobs (ink ${sw.weight}× the true letters')${sc('weight')}`);
   // ---------- 2) a black & white page is written as a 1-bit picture ----------
   await p.goto(BASE); await p.waitForSelector('.tile');
+  await p.evaluate(() => localStorage.setItem('pdfstudio.keepScanSrc', '0')); // (the page's own picture compared: the photo as taken, kept in the file since 2.44.8, left out)
   const sizes = {};
   for (const mode of ['bw', 'gray']) {
     const bytes = await p.evaluate(async ([mode, src]) => {
