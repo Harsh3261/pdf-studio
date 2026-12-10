@@ -43,7 +43,7 @@ const eng = await p.evaluate(async () => { const M = await import('./js/scan.js?
   const warm = M.finish(new ImageData(new Uint8ClampedArray(img.data), 200, 120), { warmth: 0.8 }); const t = M.turnImage(img, 1);
   return { n: M.MODES.length, distinct: new Set(outs).size, zero: z === z0, warmer: warm.data[0] > img.data[0] && warm.data[2] < img.data[2], turned: [t.width, t.height] };
 });
-ok(eng.n === 7 && eng.distinct === 7, `seven presets, each a different page (${eng.distinct} different)`);
+ok(eng.n === 8 && eng.distinct === 8, `eight presets, each a different page (${eng.distinct} different)`);
 ok(eng.zero && eng.warmer && eng.turned.join() === '120,200', `adjustments at 0 change nothing; warmth warms; a quarter turn turns (${JSON.stringify(eng)})`);
 
 // 1) a business card: a photo page, read

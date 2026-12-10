@@ -30,10 +30,11 @@ for (const mobile of [false, true]) {
   ok(await tap(400, 100), `${tag} a paragraph in the PDF's own font opens`);
   await caret(3); await press('#propbar [aria-label="Bold"]');
   let o = await last();
+  const note0 = await p.evaluate(() => [...document.querySelectorAll('#propbar .info')].map(x => x.textContent).find(t => /has no bold/.test(t)) || ''); // (read while the text is chosen: one Escape lets it go, 2.43.10)
   if (!mobile) await esc(); // (typing on a computer shows the text in the typing box; the page's own drawing after)
   if (process.env.DBG) console.log(await p.evaluate(() => [document.querySelector('textarea') ? 'ta' : 'no-ta', window.__pdfstudio.S.editingId, document.querySelectorAll('.obj-textedit').length, document.querySelector('.obj-textedit')?.innerHTML.slice(0, 300)]));
   const look = await p.evaluate(() => { const t = document.querySelector('.obj-textedit text'); const ts = t?.querySelector('tspan') || t; return [ts?.getAttribute('font-weight'), ts?.getAttribute('font-family')]; });
-  const note = await p.evaluate(() => [...document.querySelectorAll('#propbar .info')].map(x => x.textContent).find(t => /has no bold/.test(t)) || '');
+  const note = note0 || await p.evaluate(() => [...document.querySelectorAll('#propbar .info')].map(x => x.textContent).find(t => /has no bold/.test(t)) || '');
   ok(o.bold && /^doc-/.test(o.fam) && look[0] === '700', `${tag} nothing chosen, B: the whole text bold on the page (${JSON.stringify(look)})`);
   if (mobile) await esc();
   ok(/matching one instead: Arimo on screen, Helvetica Bold in the saved file/.test(note), `${tag} …the bar says the PDF's font has no bold, and names the font on screen and the one in the saved file (“${note}”)`);

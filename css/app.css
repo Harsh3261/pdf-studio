@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.43.9');
+@import url('fonts.css?v=2.44.0');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -683,3 +683,6 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 .cam-zchip[aria-pressed="true"] { background: rgba(255,255,255,.9); color: #111; }
 .cam.photo .cam-zoom, .cam[data-mode="review"] .cam-zoom, .cam[data-mode="error"] .cam-zoom { }
 .cam[data-mode="review"] .cam-zoom, .cam[data-mode="error"] .cam-zoom { display: none; }
+.recover-box { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 12px auto; max-width: 760px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent, #7c6cff) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent, #7c6cff) 45%, transparent); }
+.recover-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; font-size: 14px; }
+.recover-acts { display: flex; gap: 8px; }
