@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.1';
-import { S, emit } from './state.js?v=2.44.1';
-import { toast } from './ui.js?v=2.44.1';
-import { icon } from './icons.js?v=2.44.1';
-import { showEmpty, updateChrome } from './app.js?v=2.44.1';
-import { scrollToPage } from './viewer.js?v=2.44.1';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe } from './scan.js?v=2.44.1';
-import * as Report from './report.js?v=2.44.1';
-import * as Ocr from './ocr.js?v=2.44.1';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.2';
+import { S, emit } from './state.js?v=2.44.2';
+import { toast } from './ui.js?v=2.44.2';
+import { icon } from './icons.js?v=2.44.2';
+import { showEmpty, updateChrome } from './app.js?v=2.44.2';
+import { scrollToPage } from './viewer.js?v=2.44.2';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE } from './scan.js?v=2.44.2';
+import * as Report from './report.js?v=2.44.2';
+import * as Ocr from './ocr.js?v=2.44.2';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -70,6 +70,9 @@ export async function openLive(opts = {}) {
   const reviewB = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-review', 'aria-pressed': String(reviewPref()), text: 'Check each page: ' + (reviewPref() ? 'on' : 'off') });
   // zoom (2.43.8): pinch the picture, or 1× 2× 3×; the camera's own zoom where it has one (sharp), else the view
   const zoomRow = el('div', { class: 'cam-zoom', role: 'group', 'aria-label': 'Zoom' }, ...[1, 2, 3].map(z => el('button', { type: 'button', class: 'cam-zchip', 'data-zoom': z, 'aria-pressed': String(z === 1), text: z + '×', onclick: () => setZoom(z, true) })));
+  // the phone's light (2.44.2): Auto turns it on when the page is too dark, On keeps it on, Off never – shown only where
+  // the camera has a light the page may use (an iPhone from iOS 17.4, most Android phones); the choice is remembered
+  const flashB = el('button', { type: 'button', class: 'cam-zchip cam-flash', 'data-act': 'cam-flash', hidden: '', 'aria-label': 'Light', text: '' });
   const stage = el('div', { class: 'cam-stage' }, el('div', { class: 'cam-zoomer' }, video, svg));
   root.append(
     stage,
@@ -78,7 +81,7 @@ export async function openLive(opts = {}) {
       el('div', { class: 'cam-title', text: photo ? 'Photo' : 'Scan' }), photo ? null : reviewB, photo ? null : autoB),
     hintEl, errBox,
     el('div', { class: 'cam-bottom' },
-      el('div', { class: 'cam-row cam-zoomrow' }, zoomRow),
+      el('div', { class: 'cam-row cam-zoomrow' }, zoomRow, flashB),
       photo ? null : el('div', { class: 'cam-row' }, modes),
       el('div', { class: 'cam-row' }, retake,
         el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-photos', html: icon('image') + '<span>Photos</span>' }),
@@ -91,6 +94,7 @@ export async function openLive(opts = {}) {
   const hint = (t) => { if (c.hintEl.textContent !== t) c.hintEl.textContent = t; };
   c.hint = hint;
   shot.onclick = () => capture('hand');
+  flashB.onclick = () => { const order = ['auto', 'on', 'off'], m = order[(order.indexOf(flashPref()) + 1) % 3]; try { localStorage.setItem(FLASH_KEY, m); } catch { } showFlash(); setTorch(m === 'on', m === 'on' ? 'Light on' : m === 'off' ? 'Light off' : 'Light: turns on by itself when the page is too dark'); };
   autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.textContent = 'Auto capture: ' + (c.auto ? 'on' : 'off'); c.hist = []; };
   retake.onclick = () => retakeLast();
   reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = 'Check each page: ' + (c.review ? 'on' : 'off'); };
@@ -124,6 +128,8 @@ async function startStream() {
     c.stream = stream; c.video.srcObject = stream;
     try { const zc = stream.getVideoTracks()[0].getCapabilities?.().zoom; c.zoomHw = zc && zc.max > (zc.min || 1) ? { min: Math.max(1, zc.min || 1), max: Math.min(zc.max, 10) } : null; } catch { c.zoomHw = null; }
     c.zoom = 1; applyZoomView(1);
+    try { c.torchOk = !!stream.getVideoTracks()[0].getCapabilities?.().torch; } catch { c.torchOk = false; }
+    c.torchOn = false; c.darkSince = 0; showFlash(); if (c.torchOk && flashPref() === 'on') setTorch(true);
     // keep focusing as the page moves, where the camera lets a page choose (Android; an iPhone focuses by itself)
     try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities?.(); if (cap?.focusMode?.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch { }
     await c.video.play().catch(() => { });
@@ -136,7 +142,7 @@ function stopStream() {
   const c = cam; if (!c) return;
   clearTimeout(c.timer); c.timer = 0;
   if (c.stream) for (const t of c.stream.getTracks()) t.stop();
-  c.stream = null; c.video.srcObject = null;
+  c.stream = null; c.video.srcObject = null; c.torchOn = false;
 }
 function showError(e) {
   const c = cam; if (!c) return; stopStream();
@@ -175,7 +181,7 @@ async function setZoom(z, say) {
   const hw = c.zoomHw, max = hw ? hw.max : 4; z = Math.min(max, Math.max(1, Math.round(z * 20) / 20));
   if (Math.abs(z - c.zoom) < 0.02 && !say) return;
   c.zoom = z;
-  if (hw) { try { await c.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: Math.max(hw.min, z) }] }); applyZoomView(1); } catch { c.zoomHw = null; applyZoomView(z); } }
+  if (hw) { try { await c.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: Math.max(hw.min, z), ...(c.torchOn ? { torch: true } : {}) }] }); applyZoomView(1); } catch { c.zoomHw = null; applyZoomView(z); } }
   else applyZoomView(z);
   c.hist = []; // (the picture changed: hold still again)
   for (const b of c.root.querySelectorAll('[data-zoom]')) b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.zoom - z) < 0.06));
@@ -238,7 +244,7 @@ function draw(q, state) {
   const r = Math.max(c.vw, c.vh) * 0.012; c.dots.forEach((d, i) => { d.setAttribute('cx', q[i][0]); d.setAttribute('cy', q[i][1]); d.setAttribute('r', r); });
   c.root.dataset.state = state;
 }
-const progress = (f) => cam.arc.setAttribute('stroke-dasharray', `${(f * 226.2).toFixed(1)} 999`);
+const progress = (f) => cam?.arc.setAttribute('stroke-dasharray', `${(f * 226.2).toFixed(1)} 999`); // (the camera may have been closed while a page was being straightened)
 function update(q, img, qSmall, now) {
   const c = cam, diag = Math.hypot(c.vw, c.vh);
   if (!q) {
@@ -276,9 +282,11 @@ function quality(q, img, qSmall, now) {
   const c = cam;
   if (quadArea(q) < SMALL_AREA * c.vw * c.vh) return 'Move closer – the page is small in the picture';
   let L; try { L = lightOf(warp(img, qSmall, 80, 104)); } catch { L = null; }
-  if (L && L.mean < DARK) return 'Too dark – turn on a light';
+  // Light on Auto: dim for a moment (not yet too dark to read, but grey and grainy) – the phone's light turns on
+  if (L && c.torchOk && !c.torchOn && flashPref() === 'auto' && L.mean < DARK * 1.6) { c.darkSince ||= now; if (now - c.darkSince > 600) { setTorch(true, 'Dim here – the light is on'); c.hist = []; return 'Dim here – the light is on'; } } else c.darkSince = 0;
+  if (L && L.mean < DARK) return c.torchOk ? (c.torchOn ? 'Too dark – move closer or add light' : 'Too dark – tap the light button below') : 'Too dark – turn on a light';
   if (L && L.over > OVER) return 'Too bright – move out of direct light';
-  if (L && L.glare > GLARE) return 'Glare on the page – tilt the phone a little';
+  if (L && L.glare > GLARE) return c.torchOn ? 'Glare from the light – tilt the phone a little, or turn the light off' : 'Glare on the page – tilt the phone a little';
   // focus: from a sharper copy of the frame, every few frames (it costs more than the rest)
   if (!c.sharpAt || now - c.sharpAt > 280) {
     c.sharpAt = now;
@@ -286,6 +294,21 @@ function quality(q, img, qSmall, now) {
   }
   if (c.sharp != null && c.sharp < BLUR) return 'Out of focus – hold steady';
   return null;
+}
+const FLASH_KEY = 'pdfstudio.flash';
+function flashPref() { try { const v = localStorage.getItem(FLASH_KEY); return v === 'on' || v === 'off' ? v : 'auto'; } catch { return 'auto'; } }
+function showFlash() {
+  const c = cam; if (!c) return; const b = c.root.querySelector('[data-act="cam-flash"]'); if (!b) return;
+  b.hidden = !c.torchOk; const m = flashPref();
+  b.innerHTML = icon('bolt') + `<span>${m === 'auto' ? 'Auto' : m === 'on' ? 'On' : 'Off'}</span>`; b.setAttribute('aria-pressed', String(!!c.torchOn)); b.setAttribute('aria-label', `Light: ${m}`);
+}
+// the light on or off (its state kept here: an iPhone reports it late)
+async function setTorch(on, say) {
+  const c = cam; if (!c?.stream) return; const tr = c.stream.getVideoTracks()[0];
+  if (!c.torchOk) { if (say) c.hint('This camera has no light the page can use'); return; }
+  try { await tr.applyConstraints({ advanced: [{ torch: !!on }] }); c.torchOn = !!on; if (say) c.hint(say); }
+  catch { c.torchOn = false; if (on) c.hint('The light could not be turned on – use a lamp or a window'); }
+  showFlash();
 }
 export const qualityLimits = { SMALL_AREA, DARK, GLARE, OVER, BLUR, GIVE_UP };
 async function capture(how, sig, warn) {
@@ -310,10 +333,10 @@ async function capture(how, sig, warn) {
         try { q = orderQuad(refineQuad(mid, q.map(([x, y]) => [x * km, y * km])).map(([x, y]) => [x / km, y / km])); } catch { }
       } else q = [[0, 0], [W, 0], [W, H], [0, H]];
       c.lastQuad = q;
-      const [ow, oh] = outSize(q, 2200, W, H), { flat, angle } = straighten(full, q, ow, oh);
-      // the check step keeps the picture (long side ≤ 2400) so the corners can be moved and the page straightened again
+      const [ow, oh] = outSize(q, OUT_SIDE, W, H), { flat, angle } = straighten(full, q, ow, oh);
+      // the check step keeps the picture (long side ≤ 3600) so the corners can be moved and the page straightened again
       let src = null;
-      if (c.review) { const ks = Math.min(1, 2400 / Math.max(W, H)); src = document.createElement('canvas'); src.width = Math.round(W * ks); src.height = Math.round(H * ks); src.getContext('2d').drawImage(c.big, 0, 0, src.width, src.height); src = { canvas: src, k: ks, quad: q.map(([x, y]) => [x * ks, y * ks]) }; }
+      if (c.review) { const ks = Math.min(1, 3600 / Math.max(W, H)); src = document.createElement('canvas'); src.width = Math.round(W * ks); src.height = Math.round(H * ks); src.getContext('2d').drawImage(c.big, 0, 0, src.width, src.height); src = { canvas: src, k: ks, quad: q.map(([x, y]) => [x * ks, y * ks]) }; }
       freeCanvas(c.big); c.big = null;
       if (!cam) return;
       if (!sig && found) { const [img, k] = frameTo(c.det ??= document.createElement('canvas'), DETECT); sig = signature(img, q.map(([x, y]) => [x * k, y * k])); }
@@ -463,7 +486,7 @@ export function openAdjust(box, rerender) {
     if (ok.classList.contains('off')) { toast('Those corners don’t make a page – move them onto the page’s corners.', true); return; }
     try {
       const img = S0.canvas.getContext('2d').getImageData(0, 0, W, H), qq = orderQuad(q.map(pt => pt.slice()));
-      const [ow, oh] = outSize(qq, 2200, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
+      const [ow, oh] = outSize(qq, OUT_SIDE, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
       let ft = flat; for (let k = 0; k < (p.turn || 0); k++) ft = turnImage(ft, 1); // (a quarter turn chosen before stays)
       p.flat = ft; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
       close(); rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;

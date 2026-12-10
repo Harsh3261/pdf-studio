@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.1';
-import { S, emit, checkpoint } from './state.js?v=2.44.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.1';
-import { icon } from './icons.js?v=2.44.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.1';
-import { scrollToPage } from './viewer.js?v=2.44.1';
-import * as Live from './livescan.js?v=2.44.1';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.2';
+import { S, emit, checkpoint } from './state.js?v=2.44.2';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.2';
+import { icon } from './icons.js?v=2.44.2';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.2';
+import { scrollToPage } from './viewer.js?v=2.44.2';
+import * as Live from './livescan.js?v=2.44.2';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -154,7 +154,10 @@ export function aspectOf(q, imgW, imgH) {
   const r = Math.sqrt(q2(n2) / q2(n3));
   return isFinite(r) && r > 0.05 && r < 20 && Math.abs(Math.log(r / simple)) < 1.2 ? r : simple;
 }
-export function outSize(q, maxSide = 2200, imgW, imgH) {
+// scanned pages are kept at up to 3300 px on the long side (about 300 dpi for a letter page, as Adobe Scan's high
+// quality) – never more than the camera saw: the page's own size in the photo is the limit (2.44.2; was 2200)
+export const OUT_SIDE = 3300, OUT_Q = 0.9;
+export function outSize(q, maxSide = OUT_SIDE, imgW, imgH) {
   const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const Hs = Math.max(d(q[0], q[3]), d(q[1], q[2])), Ws = Math.max(d(q[0], q[1]), d(q[3], q[2]));
   const r = imgW ? aspectOf(q, imgW, imgH) : Ws / Hs;
@@ -415,7 +418,7 @@ export function pageFor(W, H) {
 }
 
 // ---------------- the Scan screen ----------------
-let st = null; // { img (full ImageData ≤ 3000px), small (ImageData for detection), quad (full coords), mode, contrast, sharpen }
+let st = null; // { img (full ImageData ≤ 4100px), small (ImageData for detection), quad (full coords), mode, contrast, sharpen }
 // ---------- the look of a scanned page (2.43.7) ----------
 // Presets as in a scanning app (a white page; whiteboard; light text: pencil, faded print; grey; black & white; the
 // photo as taken), then fine adjustments on top: brightness, contrast, shadows, highlights, colour, warmth, sharpness.
@@ -526,7 +529,7 @@ async function loadPhoto(file) {
   const url = URL.createObjectURL(file);
   try {
     const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('not an image')); i.src = url; });
-    const k = Math.min(1, 3000 / Math.max(im.naturalWidth, im.naturalHeight));
+    const k = Math.min(1, 4100 / Math.max(im.naturalWidth, im.naturalHeight)); // (a 12 MP phone photo kept whole)
     const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
     const full = c.getContext('2d').getImageData(0, 0, c.width, c.height);
@@ -582,7 +585,7 @@ function releaseScan() { if (st) freeCanvas(st.canvas); st = null; flat = null; 
 function lookStage() {
   busy('Straightening…');
   setTimeout(() => {
-    try { st.quad = orderQuad(st.quad); const [W, H] = outSize(st.quad, 2200, st.full.width, st.full.height); ({ flat, angle: st.angle } = straighten(st.full, st.quad, W, H)); } finally { busy(null); }
+    try { st.quad = orderQuad(st.quad); const [W, H] = outSize(st.quad, OUT_SIDE, st.full.width, st.full.height); ({ flat, angle: st.angle } = straighten(st.full, st.quad, W, H)); } finally { busy(null); }
     openSheet('Scan · look', (b) => {
       const prev = el('canvas', { class: 'scan-prev' });
       const pk = Math.min(1, 900 / Math.max(flat.width, flat.height)), pw = Math.round(flat.width * pk), ph = Math.round(flat.height * pk);
@@ -648,7 +651,7 @@ export async function adjustPage(e) {
         const img = p === e ? srcImg : await imageOf(p.look?.src || bo.asset).catch(() => null); if (!img) { failed++; continue; }
         const make = (scale) => { try { return enhance(img, look.mode, look.contrast, look.sharpen, { adj: look.adj, scale }); } catch (er) { if (scale > 1 && er instanceof RangeError) return null; throw er; } };
         const res = (look.mode === 'bw' ? make(2) : null) || make(1);
-        const enc = await encodeImg(res, look.mode === 'bw' ? 'image/png' : 'image/jpeg', 0.85); if (!enc) { failed++; continue; }
+        const enc = await encodeImg(res, look.mode === 'bw' ? 'image/png' : 'image/jpeg', OUT_Q); if (!enc) { failed++; continue; }
         const id = uid('a'); S.assets.set(id, { id, ...enc, ...(look.mode === 'bw' ? { bw: true } : {}) });
         bo.asset = id; p.look = { ...(p.look || {}), src: p.look?.src || null, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: { ...look.adj } };
         if (!p.look.src) { delete p.look.src; } // (a photo page: changed from its picture as it is)
@@ -666,7 +669,7 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   // photo's own resolution instead of failing (2.40.1)
   const encode = async (res) => {
     const c = document.createElement('canvas'); c.width = res.width; c.height = res.height;
-    try { c.getContext('2d').putImageData(res, 0, 0); return { blob: await new Promise(r => c.toBlob(r, mode === 'bw' ? 'image/png' : 'image/jpeg', 0.85)), cw: c.width, ch: c.height }; }
+    try { c.getContext('2d').putImageData(res, 0, 0); return { blob: await new Promise(r => c.toBlob(r, mode === 'bw' ? 'image/png' : 'image/jpeg', OUT_Q)), cw: c.width, ch: c.height }; }
     catch { return { blob: null }; } finally { freeCanvas(c); }
   };
   const make = (scale) => { try { return enhance(flatImg, mode, contrast, sharpen, { scale }); } catch (e) { if (scale > 1 && e instanceof RangeError) return null; throw e; } };
