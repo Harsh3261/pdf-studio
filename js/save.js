@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.44.7';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.44.7';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.44.7';
-import * as Flow from './flow.js?v=2.44.7';
-import * as SH from './shapes.js?v=2.44.7';
-import * as UserFonts from './userfonts.js?v=2.44.7';
-import * as DocFonts from './docfonts.js?v=2.44.7';
-import * as Marks from './marks.js?v=2.44.7';
-import * as DocInfo from './docinfo.js?v=2.44.7';
-import * as IsirData from './isirdata.js?v=2.44.7';
-import * as Measure from './measure.js?v=2.44.7';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.44.8';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.44.8';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.44.8';
+import * as Flow from './flow.js?v=2.44.8';
+import * as SH from './shapes.js?v=2.44.8';
+import * as UserFonts from './userfonts.js?v=2.44.8';
+import * as DocFonts from './docfonts.js?v=2.44.8';
+import * as Marks from './marks.js?v=2.44.8';
+import * as DocInfo from './docinfo.js?v=2.44.8';
+import * as IsirData from './isirdata.js?v=2.44.8';
+import * as Measure from './measure.js?v=2.44.8';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -345,7 +345,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=2.44.7'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=2.44.8'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -397,6 +397,38 @@ async function drawMeasure(doc, page, o, entry, fonts) {
   for (const r of runs) { page.drawText(r.text, { x, y: g.cy - g.fs * 0.36, size: g.fs, font: r.font, color: ink }); x += r.font.widthOfTextAtSize(r.text, g.fs); }
 }
 // a black & white scan (a PNG of pure black / white) → a 1-bit DeviceGray image, Flate-compressed; null if it is not
+// what the file no longer uses is left out of it (2.44.8): a page taken out or remade (a scanned page given a new look,
+// an edited page drawn again) left its old pictures and drawings in the file, and every save made it bigger. Only what
+// can be reached from the document itself is written; an encrypted file is left as it is.
+function pruneUnused(doc) {
+  try {
+    const ctx = doc.context, t = ctx.trailerInfo; if (t.Encrypt) return 0;
+    const seen = new Set(), stack = [t.Root, t.Info].filter(Boolean);
+    while (stack.length) {
+      const o = stack.pop();
+      if (o instanceof PL.PDFRef) { if (seen.has(o.tag)) continue; seen.add(o.tag); const v = ctx.lookup(o); if (v) stack.push(v); }
+      else if (o instanceof PL.PDFDict) { for (const [, v] of o.entries()) stack.push(v); }
+      else if (o instanceof PL.PDFArray) { for (const v of o.asArray()) stack.push(v); }
+      else if (o instanceof PL.PDFStream) stack.push(o.dict);
+    }
+    let n = 0; for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref.tag)) { ctx.delete(ref); n++; }
+    return n;
+  } catch (e) { console.warn('unused parts could not be left out', e); return 0; }
+}
+export const keepScanOriginals = () => { try { return localStorage.getItem('pdfstudio.keepScanSrc') !== '0'; } catch { return true; } };
+async function markLook(doc, page, e, bo, imgCache) {
+  try {
+    const sa = S.assets.get(e.look.src), pa = S.assets.get(bo.asset); if (!sa?.bytes || !pa?.bytes || sa.mime !== 'image/jpeg') return;
+    // (written as its own image, not drawn; marked so a quick look at the file's bytes finds it – a page's own dictionary
+    //  may be packed away in a compressed object stream)
+    const src = doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Type: 'XObject', Subtype: 'Image', Width: sa.w, Height: sa.h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode', PDFStudioScan: true, Length: sa.bytes.length }), sa.bytes));
+    let pic = null;
+    if (pa.mime === 'image/jpeg' && !pa.bw) pic = (await imgCache.get(bo.asset))?.ref;
+    if (!pic) pic = doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Length: pa.bytes.length }), pa.bytes)); // (black & white: the page's PNG as it is – the page shows a 1-bit copy)
+    const look = { v: 1, mode: e.look.mode, contrast: e.look.contrast, sharpen: e.look.sharpen, adj: e.look.adj || null, pic: pa.mime, bw: !!pa.bw, w: pa.w, h: pa.h };
+    page.node.set(PL.PDFName.of('PDFStudioScan'), doc.context.obj({ Src: src, Pic: pic, Look: PL.PDFHexString.fromText(JSON.stringify(look)) }));
+  } catch (err) { console.warn('the scan’s original could not be kept in the file', err); }
+}
 async function bitImage(doc, a) {
   try {
     const bmp = await createImageBitmap(new Blob([a.bytes], { type: a.mime })), w = bmp.width, h = bmp.height;
@@ -619,7 +651,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.44.7');
+        const TS = await import('./textstrip.js?v=2.44.8');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -663,6 +695,9 @@ export async function buildPdf(opts = {}) {
     // (a photo page's own photo before them: the covers go over it – 2.43.10: they went under it, the old words printed
     //  through the new ones)
     for (const o of objs) if (o.base) await drawContent(base, page, o, fonts, imgCache);
+    // a scanned page with nothing on it but its picture: its picture as taken and its look kept in the file, so the look
+    // can still be changed when the file is opened here again (2.44.8; Settings can turn this off – smaller files)
+    if (e.look?.src && !e.src && !e.crop && !wm && objs0.length === 1 && objs0[0].base && keepScanOriginals()) await markLook(base, page, e, objs0[0], imgCache);
     for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || !te.includes(o))) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
     for (const o of objs) {
       if (o.base) continue;
@@ -713,6 +748,7 @@ export async function buildPdf(opts = {}) {
   if (compress) { progress('Compressing images…'); for (const im of base.images || []) await im.embed(); /* pictures added in this session reach the file only when it is written: put them in now so they can be made smaller */ await recompressImages(base, compress, warn); }
   progress('Saving…');
   await finishFonts(base, fonts);
+  pruneUnused(base);
   let bytes = await base.save({ useObjectStreams: true, updateFieldAppearances: false });
   if (redactions.length) bytes = await applyRedactions(bytes, redactions, progress, warn);
   return { bytes, warnings };
