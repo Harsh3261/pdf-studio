@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.2';
-import { S, emit, checkpoint } from './state.js?v=2.44.2';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.2';
-import { icon } from './icons.js?v=2.44.2';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.2';
-import { scrollToPage } from './viewer.js?v=2.44.2';
-import * as Live from './livescan.js?v=2.44.2';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.3';
+import { S, emit, checkpoint } from './state.js?v=2.44.3';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.3';
+import { icon } from './icons.js?v=2.44.3';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.3';
+import { scrollToPage } from './viewer.js?v=2.44.3';
+import * as Live from './livescan.js?v=2.44.3';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -150,6 +150,7 @@ export function aspectOf(q, imgW, imgH) {
   const f2 = -((n2[0] * n3[0] - (n2[0] * n3[2] + n2[2] * n3[0]) * u0 + n2[2] * n3[2] * u0 * u0) + (n2[1] * n3[1] - (n2[1] * n3[2] + n2[2] * n3[1]) * v0 + n2[2] * n3[2] * v0 * v0)) / (n2[2] * n3[2]);
   if (!(f2 > 0)) return simple;
   const f = Math.sqrt(f2);
+  if (f > 4 * Math.hypot(imgW, imgH)) return simple; // (a page seen almost straight on: the lens can't be worked out from it, and the measured shape is right – 2.44.3)
   const q2 = (n) => { const a = (n[0] - u0 * n[2]) / f, b = (n[1] - v0 * n[2]) / f; return a * a + b * b + n[2] * n[2]; }; // nᵀ A⁻ᵀ A⁻¹ n
   const r = Math.sqrt(q2(n2) / q2(n3));
   return isFinite(r) && r > 0.05 && r < 20 && Math.abs(Math.log(r / simple)) < 1.2 ? r : simple;
