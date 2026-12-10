@@ -2,12 +2,12 @@
 // whole drawing (deleting one renumbers the rest); each balloon has a spec – typed once: characteristic, nominal and
 // ± tolerance (or min / max), basic / reference, or a pass / fail check – and up to 5 measured values that are judged
 // against it as they are typed. Export = the ballooned drawing pages followed by ISIR table pages, one PDF.
-import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.43.9';
-import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.43.9';
-import { redrawAll, V } from './viewer.js?v=2.43.9';
-import { select } from './tools.js?v=2.43.9';
-import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.43.9';
-import { icon } from './icons.js?v=2.43.9';
+import { el, $, PL, fontkit, baseName, svgEl } from './lib.js?v=2.44.0';
+import { S, checkpoint, emit, onChange, setBalloonLook, bLabel, textLines, ocrLines } from './state.js?v=2.44.0';
+import { redrawAll, V } from './viewer.js?v=2.44.0';
+import { select } from './tools.js?v=2.44.0';
+import { openSheet, closeSheet, toast, deliverFile, swatches } from './ui.js?v=2.44.0';
+import { icon } from './icons.js?v=2.44.0';
 
 export const SAMPLES = 5;
 const order = (a, b) => (a.free && !/^\d/.test(a.label) ? 1 : 0) - (b.free && !/^\d/.test(b.label) ? 1 : 0) || a.n - b.n || (a.free ? 1 : 0) - (b.free ? 1 : 0) || String(a.sub || a.label || '').localeCompare(String(b.sub || b.label || ''), undefined, { numeric: true });
@@ -126,7 +126,7 @@ export function parseDim(raw) {
 // A scanned drawing has no text to read: the patch around the balloon is read on this device (OCR), upright and turned a
 // quarter either way; the line nearest the balloon with a dimension in it wins. → { text, spec, scan: true } | null
 async function scanDimension(entry, cx, cy) {
-  const Ocr = await import('./ocr.js?v=2.43.9');
+  const Ocr = await import('./ocr.js?v=2.44.0');
   const R = await Ocr.pageRaster(entry); const [px, py] = R.vp.convertToViewportPoint(cx, cy);
   let best = null;
   let cutNow = false, boxNow = null; const consider = (score, text, spec) => { if (!best || score > best.score) best = { score, text, spec, cut: cutNow, box: boxNow }; };
@@ -148,7 +148,7 @@ async function scanDimension(entry, cx, cy) {
       const junk = t.split(' ').filter(w => /^[a-z]{1,2}$/.test(w) || /^(?=.*\d)(?=.*[a-z])[0-9a-z]{2,3}$/.test(w)).length * 15 + (L.cutStart ? 30 : L.cut ? (/\d\s*[A-Za-z]{0,2}$/.test(L.text.trim()) ? 22 : 8) : 0); // (its end cut just after a number: the unit may be cut off – read wider)
       if (/\d/.test(t)) {
         // the dimension: the line as read, else without its second unit in brackets ([1363.95 MIN]), else the number part
-        const plain = t.replace(/\s*\[[^\]]*\]?/g, '').replace(/\b(inches|inch|inc)\b\.?/gi, 'in').trim(); // (inch, or its end cut off: inc)
+        const plain = psiFix(t.replace(/\s*\[[^\]]*\]?/g, '').replace(/\b(inches|inch|inc)\b\.?/gi, 'in').trim()); // (inch, or its end cut off: inc)
         // a part, drawing or order number (KB-3307, P/N 1234): not a dimension – the line is a marking checked pass / fail (2.43.2)
         if (!/\d/.test(plain)) continue; // (only a number in brackets – the other unit – read: the dimension itself is further on)
         if (/\b[A-Za-z]{2,}[-_/]\d|\b(part|dwg|drawing|order)\s*(no\.?|number|#)|\bP\/N\b/i.test(plain) && !/[±Ø⌀]|\d\.\d/.test(plain.replace(/\b[A-Za-z]{2,}[-_/][\d.-]+/g, ''))) {
@@ -183,6 +183,12 @@ async function scanDimension(entry, cx, cy) {
   if (best?.cut && best.spec.kind === 'attr') return null; // (a label cut at the edge would be wrong: left for “Pick the text”)
   const pdfBox = (q) => { if (!q) return null; const ps = q.map(([x, y]) => R.vp.convertToPdfPoint(x, y)); return [Math.min(...ps.map(p => p[0])), Math.min(...ps.map(p => p[1])), Math.max(...ps.map(p => p[0])), Math.max(...ps.map(p => p[1]))]; };
   return best && best.score > 40 ? { text: best.text, spec: best.spec, scan: true, box: pdfBox(best.box) } : null;
+}
+// a pressure as a scan reads it (2.43.10): psi misread (osi, ps1, p5i, psl), and a thousands comma read as a point
+// (4.500 psi – a pressure is not written to three decimals: 4500 psi)
+export function psiFix(t) {
+  t = t.replace(/(\d)\s*[oOpP0][sS5][iIl1!|]\b/g, '$1 psi').replace(/\b[oO0][sS5][iIl1!|]\b/g, 'psi');
+  return t.replace(/\b(\d{1,3})[.,](\d{3})(?=\s*(?:psi|kpsi|lbf|lb|N|kN|kPa|bar)\b)/g, (m, a, b) => a + b);
 }
 export async function readDimension(entry, cx, cy) {
   const lines = entry.src ? await textLines(entry) : (entry.ocr?.words?.length ? ocrLines(entry) : []);
@@ -304,7 +310,7 @@ export async function readBox(entry, box) {
   const lines = entry.src ? await textLines(entry) : (entry.ocr?.words?.length ? ocrLines(entry) : []);
   const toSpec = (t, scan) => {
     t = t.replace(/[|_—–]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b(\d{1,3})((?:,\d{3})+)(?=\s*(?:psi|[lI]bf|lb|kN|N\b|in²|in2|ft|\[|$)|,\d)/gi, (m, a, b) => a + b.replace(/,/g, ''));
-    const plain = t.replace(/\s*\[[^\]]*\]?/g, '').replace(/\b(inches|inch)\b\.?/gi, 'in').trim();
+    const plain = psiFix(t.replace(/\s*\[[^\]]*\]?/g, '').replace(/\b(inches|inch)\b\.?/gi, 'in').trim());
     // a part, drawing or order number: a marking, checked pass / fail (2.43.2)
     if (/\b[A-Za-z]{2,}[-_/]\d|\b(part|dwg|drawing|order)\s*(no\.?|number|#)|\bP\/N\b/i.test(plain) && !/[±Ø⌀]|\d\.\d/.test(plain.replace(/\b[A-Za-z]{2,}[-_/][\d.-]+/g, ''))) return { text: t, spec: { desc: plain, kind: 'attr' }, scan, box: box.slice() };
     let spec = parseDim(t) || parseDim(plain);
@@ -319,7 +325,7 @@ export async function readBox(entry, box) {
   const own = lines.filter(L => { const r = L.rect || [L.x, L.y, L.x + L.w, L.y + L.size]; return inside((r[0] + r[2]) / 2, (r[1] + r[3]) / 2); });
   if (own.length) return toSpec(own.sort((p, q) => q.y - p.y || p.x - q.x).map(L => L.str.trim()).join(' '), false);
   if (!entry.src) return null;
-  const Ocr = await import('./ocr.js?v=2.43.9');
+  const Ocr = await import('./ocr.js?v=2.44.0');
   const R = await Ocr.pageRaster(entry);
   const q1 = R.vp.convertToViewportPoint(box[0], box[1]), q2 = R.vp.convertToViewportPoint(box[2], box[3]);
   const x0 = Math.min(q1[0], q2[0]), y0 = Math.min(q1[1], q2[1]), x1 = Math.max(q1[0], q2[0]), y1 = Math.max(q1[1], q2[1]);
@@ -527,9 +533,9 @@ function isirRows(XL) {
 async function exportIsirXlsx() {
   if (!balloons().length) { toast('Place at least one balloon first.', true); return; }
   try {
-    const { makeXlsx } = await import('./xlsx.js?v=2.43.9');
-    const XL = await import('./xlsx.js?v=2.43.9'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
-    (await import('./panels.js?v=2.43.9')).offerFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '', 'Save the ISIR workbook');
+    const { makeXlsx } = await import('./xlsx.js?v=2.44.0');
+    const XL = await import('./xlsx.js?v=2.44.0'), sh = isirRows(XL), blob = makeXlsx([{ name: 'ISIR', ...sh, landscape: true }]);
+    (await import('./panels.js?v=2.44.0')).offerFile(new Uint8Array(await blob.arrayBuffer()), `${baseName(S.fileName || 'drawing')} - ISIR.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '', 'Save the ISIR workbook');
   } catch (e) { console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
 function pickImport(build) {
@@ -543,7 +549,7 @@ const VALUE_HEAD = /(actual|meas|value|reading|result|sample|part|piece|^s\d+$|^
 export async function importActuals(file, build) {
   let rows;
   try {
-    const X = await import('./xlsx.js?v=2.43.9');
+    const X = await import('./xlsx.js?v=2.44.0');
     rows = /\.xlsx$/i.test(file.name) ? await X.readXlsx(new Uint8Array(await file.arrayBuffer())) : X.readCsv(await file.text(), { raw: true }); // values as written (25.00 stays 25.00)
   } catch (e) { toast(`“${file.name}” could not be read: ${e.message || e}`, true); return null; }
   rows = rows.filter(r => r && r.some(v => v !== '' && v != null));
@@ -583,6 +589,6 @@ async function exportIsir(build) {
   const r = await build({ skipRedactConfirm: false, compress: null }); if (!r) return;
   try {
     const bytes = await tableBytes(r.bytes);
-    (await import('./panels.js?v=2.43.9')).offerFile(bytes, `${baseName(S.fileName || 'drawing')} - ISIR.pdf`, 'application/pdf', '', 'Save the ISIR report');
+    (await import('./panels.js?v=2.44.0')).offerFile(bytes, `${baseName(S.fileName || 'drawing')} - ISIR.pdf`, 'application/pdf', '', 'Save the ISIR report');
   } catch (e) { toast('The ISIR PDF could not be made: ' + (e.message || e), true); }
 }
