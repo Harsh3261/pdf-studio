@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.44.8';
-import { S, emit, checkpoint } from './state.js?v=2.44.8';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.8';
-import { icon } from './icons.js?v=2.44.8';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.8';
-import { scrollToPage } from './viewer.js?v=2.44.8';
-import * as Live from './livescan.js?v=2.44.8';
+import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.44.9';
+import { S, emit, checkpoint } from './state.js?v=2.44.9';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.9';
+import { icon } from './icons.js?v=2.44.9';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.9';
+import { scrollToPage } from './viewer.js?v=2.44.9';
+import * as Live from './livescan.js?v=2.44.9';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -39,8 +39,24 @@ export function detectQuad(img) {
   const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 2), t = otsu(g);
   // first split: paper vs. background; if that lumps a light table in with the page, split again among the bright pixels
   const q1 = quadAt(g, w, h, t); if (q1) return q1;
-  const bright = g.filter(v => v > t); if (bright.length < 100) return null;
-  const t2 = otsu(bright); return t2 > t + 8 ? quadAt(g, w, h, t2) : null;
+  const bright = g.filter(v => v > t);
+  if (bright.length >= 100) { const t2 = otsu(bright); if (t2 > t + 8) { const q2 = quadAt(g, w, h, t2); if (q2) return q2; } }
+  // a page or card about as light as what it lies on (a red card on a grey desk, 2.44.9): how far each pixel's colour is
+  // from the colour around the frame's edge
+  return quadByColour(img);
+}
+function quadByColour(img) {
+  const w = img.width, h = img.height, d = img.data, rs = [], gs = [], bs = [];
+  for (let x = 0; x < w; x += 2) for (const y of [0, 1, h - 2, h - 1]) { const k = (y * w + x) * 4; rs.push(d[k]); gs.push(d[k + 1]); bs.push(d[k + 2]); }
+  for (let y = 0; y < h; y += 2) for (const x of [0, 1, w - 2, w - 1]) { const k = (y * w + x) * 4; rs.push(d[k]); gs.push(d[k + 1]); bs.push(d[k + 2]); }
+  const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; }, R = med(rs), G = med(gs), B = med(bs);
+  const dist = new Uint8ClampedArray(w * h);
+  for (let i = 0, k = 0; i < w * h; i++, k += 4) dist[i] = Math.min(255, Math.hypot(d[k] - R, d[k + 1] - G, d[k + 2] - B));
+  const g = boxBlur(dist, w, h, 2), t = otsu(g); if (t < 25) return null; // (nothing stands out from the background)
+  // (the split may fall inside the thing – between a card's colour and its white print: then anything clearly unlike
+  //  the background counts)
+  for (const th of [t, 60, 35]) { const q = quadAt(g, w, h, th); if (q) return q; }
+  return null;
 }
 function quadAt(g, w, h, t) {
   const mask = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) mask[i] = g[i] > t ? 1 : 0;
@@ -542,8 +558,9 @@ async function loadPhoto(file) {
 }
 const inset = (w, h) => [[w * 0.03, h * 0.03], [w * 0.97, h * 0.03], [w * 0.97, h * 0.97], [w * 0.03, h * 0.97]];
 function autoQuad() {
-  const q = detectQuad(st.small); st.found = !!q;
+  let q = detectQuad(st.small); st.found = !!q;
   if (!q) return inset(st.full.width, st.full.height);
+  if (scanKind.k === 'book') q = spreadQuad(st.small, q); // (an open book: both pages)
   const m = refineQuad(st.mid, q.map(([x, y]) => [x / st.ks * st.km, y / st.ks * st.km]));
   return m.map(([x, y]) => [x / st.km, y / st.km]);
 }
@@ -574,6 +591,7 @@ function cropStage() {
     const gone = new MutationObserver(() => { if (!document.contains(svg)) { lp.remove(); gone.disconnect(); } }); gone.observe(document.body, { childList: true, subtree: true });
     box.append(el('div', { class: 'scan-frame' }, img, svg)); draw();
     b.append(el('p', { class: 'hint', text: st.found ? 'Page found. Drag a corner to adjust.' : 'Couldn’t find the page edges – drag the corners onto the page’s corners.' }), box,
+      kindControls((k) => { st.quad = autoQuad(); draw(); if (k === 'book') toast('Book: both facing pages framed – they become two pages.'); }, 'tg'), // (what it is: a book frames both pages – 2.44.9)
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', 'data-act': 'redetect', text: 'Detect again', onclick: () => { st.quad = autoQuad(); draw(); toast(st.found ? 'Page found.' : 'No clear page edge – set the corners by hand.', !st.found); } }),
         el('button', { type: 'button', class: 'btn small', 'data-act': 'whole', text: 'Whole photo', onclick: () => { st.quad = [[0, 0], [W, 0], [W, H], [0, H]]; draw(); } })),
@@ -597,10 +615,10 @@ function lookStage() {
       const smallImg = small.getContext ? small.getContext('2d').getImageData(0, 0, small.width, small.height) : small;
       const look = lookControls({ change: () => { st.mode = prefs.mode; show(); }, before: (on) => { clearTimeout(t); if (on) prev.getContext('2d').putImageData(smallImg, 0, 0); else show(); }, chip: 'tg' });
       const chips = look, sliders = '';
-      b.append(el('div', { class: 'scan-box' }, prev), st.angle ? el('p', { class: 'hint', 'data-scan': 'level', text: `The text was sloping: page turned ${Math.abs(st.angle).toFixed(1)}° to level it.` }) : '', chips, sliders,
+      b.append(el('div', { class: 'scan-box' }, prev), st.angle ? el('p', { class: 'hint', 'data-scan': 'level', text: `The text was sloping: page turned ${Math.abs(st.angle).toFixed(1)}° to level it.` }) : '', kindControls((k) => { const s = document.querySelector('#sheet [data-act="scan-add"] span'); if (s) s.textContent = k === 'book' ? 'Add 2 pages' : k === 'id' ? 'Keep the front' : 'Add page'; document.querySelector('#sheet [data-scan="card-back"]')?.remove(); }, 'tg'), scanKind.front ? el('p', { class: 'hint', 'data-scan': 'card-back', text: 'The card’s front is kept – this photo is its back.' }) : '', chips, sliders,
         el('div', { class: 'save-actions' },
           el('button', { type: 'button', class: 'btn big', 'data-act': 'scan-back', html: icon('left') + '<span>Edges</span>', onclick: () => cropStage() }),
-          el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-add', html: icon('check') + '<span>Add page</span>', onclick: () => addPage() })));
+          el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-add', html: icon('check') + `<span>${scanKind.k === 'book' ? 'Add 2 pages' : scanKind.k === 'id' && !scanKind.front ? 'Keep the front' : 'Add page'}</span>`, onclick: () => addPage() })));
       show();
     }, { kind: 'scan' });
   }, 30);
@@ -697,10 +715,20 @@ async function addPage() {
   busy('Cleaning up the page…');
   try {
     await new Promise(r => setTimeout(r, 20));
-    const { n } = await pushScanPage(flat, st.mode, st.contrast, st.sharpen);
+    const got = await addScanned(flat, st.mode, st.contrast, st.sharpen);
     releaseScan();
-    openSheet('Page added', (b) => {
-      b.append(el('p', { class: 'hint', text: `Page ${n} added to ${S.fileName || 'the PDF'}.` }),
+    if (got.front) { // an ID card's front: kept until its back is scanned
+      openSheet('Front of the card kept', (b) => {
+        b.append(el('p', { class: 'hint', text: 'Now turn the card over and scan its back – both sides go on one page, at the card’s true size.' }),
+          el('div', { class: 'save-actions' },
+            el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-back-side', html: icon('image') + '<span>Scan the back</span>', onclick: () => { closeSheet(); startScan(); } }),
+            el('button', { type: 'button', class: 'btn big wide', 'data-act': 'scan-front-only', text: 'Use the front only', onclick: async () => { const f = scanKind.front; scanKind.front = null; closeSheet(); if (f) { const k = scanKind.k; scanKind.k = 'doc'; try { await pushScanPage(f, st.mode, st.contrast, st.sharpen); } finally { scanKind.k = k; } toast('The front added as a page.'); } } })));
+      }, { kind: 'scan-done', compact: true });
+      return;
+    }
+    const n = got.pages.at(-1)?.n, what = got.pages.length > 1 ? `Pages ${n - 1} and ${n} (the two sides of the book)` : got.card ? `Page ${n} (both sides of the card)` : `Page ${n}`;
+    openSheet(got.pages.length > 1 ? 'Pages added' : 'Page added', (b) => {
+      b.append(el('p', { class: 'hint', text: `${what} added to ${S.fileName || 'the PDF'}.` }),
         el('div', { class: 'save-actions' },
           el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-more', html: icon('image') + '<span>Scan another page</span>', onclick: () => { closeSheet(); startScan(); } }),
           el('button', { type: 'button', class: 'btn big wide', 'data-act': 'scan-done', text: 'Done', onclick: () => closeSheet() })));
@@ -739,3 +767,77 @@ export async function restoreLooks(bytes, entries) {
   return n;
 }
 async function dims(bytes, mime) { try { const b = await createImageBitmap(new Blob([bytes], { type: mime })); const r = [b.width, b.height]; b.close?.(); return r; } catch { return null; } }
+
+// ---------------- what is being scanned (2.44.9) ----------------
+// Document: one page per photo. Book: two facing pages in one photo – split at the fold into two pages. ID card: the
+// front, then the back – both put on one Letter page at the card's true size (85.6 × 54 mm), so a print at 100 % is a
+// true-size copy. Chosen for this visit only (every new visit starts on Document).
+export const KINDS = [['doc', 'Document'], ['book', 'Book'], ['id', 'ID card']];
+export const scanKind = { k: 'doc', front: null };
+export function kindControls(onchange, chip = 'cam-chip') {
+  const row = el('div', { class: 'scan-kinds', role: 'group', 'aria-label': 'What you are scanning' });
+  const mark = () => { for (const b of row.children) b.setAttribute('aria-pressed', String(b.dataset.kind === scanKind.k)); };
+  for (const [k, l] of KINDS) row.append(el('button', { type: 'button', class: chip, 'data-kind': k, text: l, onclick: () => { scanKind.k = k; scanKind.front = null; mark(); onchange?.(k); } }));
+  mark(); return row;
+}
+// the fold of an open book: the darkest narrow band of columns in the middle third (the shadow of the gutter); a spread
+// with no shadow is split in the middle
+export function gutterOf(img) {
+  const W = img.width, H = img.height, d = img.data, x0 = Math.round(W * 0.35), x1 = Math.round(W * 0.65);
+  const col = new Float32Array(W), step = Math.max(1, Math.round(H / 400));
+  for (let x = x0; x < x1; x++) { let s = 0, n = 0; for (let y = Math.round(H * 0.1); y < H * 0.9; y += step) { const i = (y * W + x) * 4; s += d[i] + d[i + 1] + d[i + 2]; n++; } col[x] = s / n / 3; }
+  const r = Math.max(2, Math.round(W / 200)); let best = Math.round(W / 2), bv = Infinity, sum = 0, cnt = 0;
+  for (let x = x0; x < x1; x++) sum += col[x], cnt++;
+  const avg = sum / cnt;
+  for (let x = x0 + r; x < x1 - r; x++) { let s = 0; for (let k = -r; k <= r; k++) s += col[x + k]; s /= 2 * r + 1; if (s < bv) { bv = s; best = x; } }
+  return avg - bv > 12 ? best : Math.round(W / 2); // (a clear shadow – else the middle)
+}
+function cropImg(img, x0, x1) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0);
+  try { return c.getContext('2d').getImageData(x0, 0, x1 - x0, img.height); } finally { freeCanvas(c); }
+}
+export function splitSpread(img) { const g = gutterOf(img), m = Math.max(2, Math.round(img.width * 0.006)); return [cropImg(img, 0, Math.max(1, g - m)), cropImg(img, Math.min(img.width - 1, g + m), img.width)]; }
+// the card's two sides on one Letter page at 300 dpi, true size, one above the other, centred
+export function idPage(front, back) {
+  const DPI = 300, W = Math.round(8.5 * DPI), H = 11 * DPI, cw = Math.round(85.6 / 25.4 * DPI);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  const place = (img, top) => {
+    const t = document.createElement('canvas'); t.width = img.width; t.height = img.height; t.getContext('2d').putImageData(img, 0, 0);
+    const turn = img.height > img.width; // (a card photographed upright: laid on its long side)
+    const iw = turn ? img.height : img.width, ih = turn ? img.width : img.height, w = cw, h = Math.round(cw * ih / iw), x = Math.round((W - w) / 2);
+    g.save(); if (turn) { g.translate(x + w / 2, top + h / 2); g.rotate(-Math.PI / 2); g.drawImage(t, -h / 2, -w / 2, h, w); } else g.drawImage(t, x, top, w, h); g.restore();
+    freeCanvas(t); return h;
+  };
+  const top = Math.round(1.25 * DPI), h1 = place(front, top); place(back, top + h1 + Math.round(0.5 * DPI));
+  try { return g.getImageData(0, 0, W, H); } finally { freeCanvas(c); }
+}
+// a straightened photo added as what is being scanned → { pages: [pushScanPage results], front: true when only a card's
+// front was taken (kept until its back comes) }
+export async function addScanned(flat, mode, contrast, sharpen, opts = {}) {
+  if (scanKind.k === 'book') {
+    const [a, b] = splitSpread(flat), o = { ...opts, enhanced: null };
+    return { pages: [await pushScanPage(a, mode, contrast, sharpen, o), await pushScanPage(b, mode, contrast, sharpen, o)] };
+  }
+  if (scanKind.k === 'id') {
+    if (!scanKind.front) { scanKind.front = flat; return { pages: [], front: true }; }
+    const page = idPage(scanKind.front, flat); scanKind.front = null;
+    return { pages: [await pushScanPage(page, mode, contrast, sharpen, { ...opts, enhanced: null })], card: true };
+  }
+  return { pages: [await pushScanPage(flat, mode, contrast, sharpen, opts)] };
+}
+
+// an open book (2.44.9): the fold's shadow can look like a page's edge, so one page alone may be found. The page beside
+// it – the same size, mirrored over the fold – is looked at: paper there (about as light as the page found) → the
+// outline takes in both pages. A quad that is already the whole spread has desk beside it, and stays as it is.
+export function spreadQuad(img, q0) {
+  const q = orderQuad(q0), [tl, tr, br, bl] = q, W = img.width, H = img.height, d = img.data;
+  const at = (P, u, v) => { const a = [P[0][0] + (P[1][0] - P[0][0]) * u, P[0][1] + (P[1][1] - P[0][1]) * u], b = [P[3][0] + (P[2][0] - P[3][0]) * u, P[3][1] + (P[2][1] - P[3][1]) * u]; return [a[0] + (b[0] - a[0]) * v, a[1] + (b[1] - a[1]) * v]; };
+  const lum = (P) => { let s = 0, n = 0, out = 0; for (let i = 1; i < 9; i++) for (let j = 1; j < 9; j++) { const [x, y] = at(P, i / 9, j / 9); if (x < 0 || y < 0 || x >= W || y >= H) { out++; continue; } const k = ((y | 0) * W + (x | 0)) * 4; s += (d[k] + d[k + 1] + d[k + 2]) / 3; n++; } return { m: n ? s / n : 0, out: out / 64 }; };
+  const me = lum(q).m, sub = (a, b) => [a[0] - b[0], a[1] - b[1]], add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  const L = [sub(tl, sub(tr, tl)), tl, bl, sub(bl, sub(br, bl))], R = [tr, add(tr, sub(tr, tl)), add(br, sub(br, bl)), br];
+  const ok = (P) => { const r = lum(P); return r.out < 0.15 && r.m > me * 0.8 ? r.m : 0; };
+  const l = ok(L), r = ok(R); if (!l && !r) return q;
+  const clampP = ([x, y]) => [Math.min(W - 1, Math.max(0, x)), Math.min(H - 1, Math.max(0, y))];
+  return (l >= r ? [L[0], tr, br, L[3]] : [tl, R[1], R[2], bl]).map(clampP);
+}
