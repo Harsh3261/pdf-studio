@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.2';
-import { S, emit } from './state.js?v=2.44.2';
-import { toast } from './ui.js?v=2.44.2';
-import { icon } from './icons.js?v=2.44.2';
-import { showEmpty, updateChrome } from './app.js?v=2.44.2';
-import { scrollToPage } from './viewer.js?v=2.44.2';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE } from './scan.js?v=2.44.2';
-import * as Report from './report.js?v=2.44.2';
-import * as Ocr from './ocr.js?v=2.44.2';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.3';
+import { S, emit } from './state.js?v=2.44.3';
+import { toast } from './ui.js?v=2.44.3';
+import { icon } from './icons.js?v=2.44.3';
+import { showEmpty, updateChrome } from './app.js?v=2.44.3';
+import { scrollToPage } from './viewer.js?v=2.44.3';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE } from './scan.js?v=2.44.3';
+import * as Report from './report.js?v=2.44.3';
+import * as Ocr from './ocr.js?v=2.44.3';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -25,7 +25,7 @@ export const liveSupported = () => !!navigator.mediaDevices?.getUserMedia && win
 let cam = null;
 export function liveState() { // for the tests
   if (!cam) return null;
-  return { zoom: cam.zoom, zoomHw: !!cam.zoomHw, burst: cam.lastBurst || null, shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
+  return { zoom: cam.zoom, zoomHw: !!cam.zoomHw, burst: cam.lastBurst || null, still: !!cam.lastStill, lastQuad: cam.lastQuad, shown: cam.shown, raw: cam.raw, vw: cam.vw, vh: cam.vh, count: cam.pages.length, auto: cam.auto, cost: Math.round(cam.cost), sharp: cam.sharp, prob: cam.prob?.msg || null, hint: cam.hintEl.textContent, last: cam.lastQuad, error: cam.error || null, running: !!cam.stream, reviewing: !!cam.pending, review: cam.review, photo: cam.photo };
 }
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -129,7 +129,7 @@ async function startStream() {
     try { const zc = stream.getVideoTracks()[0].getCapabilities?.().zoom; c.zoomHw = zc && zc.max > (zc.min || 1) ? { min: Math.max(1, zc.min || 1), max: Math.min(zc.max, 10) } : null; } catch { c.zoomHw = null; }
     c.zoom = 1; applyZoomView(1);
     try { c.torchOk = !!stream.getVideoTracks()[0].getCapabilities?.().torch; } catch { c.torchOk = false; }
-    c.torchOn = false; c.darkSince = 0; showFlash(); if (c.torchOk && flashPref() === 'on') setTorch(true);
+    c.torchOn = false; c.darkSince = 0; c.ic = null; c.photoCaps = undefined; c.noStill = false; c.stillFails = 0; showFlash(); if (c.torchOk && flashPref() === 'on') setTorch(true);
     // keep focusing as the page moves, where the camera lets a page choose (Android; an iPhone focuses by itself)
     try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities?.(); if (cap?.focusMode?.includes('continuous')) await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch { }
     await c.video.play().catch(() => { });
@@ -311,6 +311,26 @@ async function setTorch(on, say) {
   showFlash();
 }
 export const qualityLimits = { SMALL_AREA, DARK, GLARE, OVER, BLUR, GIVE_UP };
+// a photo from the camera itself (ImageCapture.takePhoto) → { blob, canvas, W, H, map (video point → photo point) },
+// or null (no such camera, it failed, or the photo is turned or framed unlike the video – then the video is used)
+async function stillPhoto(c) {
+  if (c.noStill || typeof ImageCapture !== 'function') return null;
+  const tr = c.stream?.getVideoTracks()[0]; if (!tr) return null;
+  const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('the camera took too long')), ms))]);
+  try {
+    c.ic ??= new ImageCapture(tr);
+    if (c.photoCaps === undefined) c.photoCaps = await within(c.ic.getPhotoCapabilities(), 1500).catch(() => null);
+    const w = c.photoCaps?.imageWidth?.max, blob = await within(c.ic.takePhoto(w ? { imageWidth: w } : {}), 5000);
+    if (!blob?.size) throw new Error('no photo');
+    const bmp = await createImageBitmap(blob), vw = c.video.videoWidth, vh = c.video.videoHeight;
+    const k = Math.min(1, 4096 / Math.max(bmp.width, bmp.height)), W = Math.round(bmp.width * k), H = Math.round(bmp.height * k);
+    if ((W > H) !== (vw > vh) || Math.max(W, H) < Math.max(vw, vh) * 1.05) { bmp.close?.(); c.noStill = true; return null; } // (turned unlike the video, or no bigger)
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.getContext('2d').drawImage(bmp, 0, 0, W, H); bmp.close?.();
+    // the video is the middle of the photo (the same lens; the video may be cut to 16:9 from the 4:3 photo)
+    const sc = Math.min(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
+    return { blob, canvas: cv, W, H, map: ([x, y]) => [x * sc + ox, y * sc + oy] };
+  } catch (e) { console.warn('photo from the camera:', e?.message || e); c.stillFails = (c.stillFails || 0) + 1; if (c.stillFails >= 2) c.noStill = true; return null; }
+}
 async function capture(how, sig, warn) {
   const c = cam; if (!c || c.busy || !c.stream || c.pending) return;
   c.busy = true; c.root.classList.add('flash'); setTimeout(() => c.root.classList.remove('flash'), 220);
@@ -319,14 +339,20 @@ async function capture(how, sig, warn) {
   try {
     // a tap on the shutter shakes the phone a little: let it settle, then take the sharpest of a short burst
     await new Promise(r => setTimeout(r, how === 'hand' ? 220 : 30));
-    const [full] = await sharpestFrame(how === 'hand' ? 6 : 4, 60, c.photo ? null : c.raw, c.photo ? 3000 : 4096), W = full.width, H = full.height;
+    // a real photo from the camera where the browser can take one (Safari from 18.4, Chrome): the whole sensor, about
+    // 12 MP on an iPhone, not the 4K video the page is followed in – else the sharpest of a short burst of video frames
+    const still = await stillPhoto(c);
+    let full, map = null;
+    if (still) { freeCanvas(c.big); c.big = still.canvas; full = c.big.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, still.W, still.H); map = still.map; }
+    else [full] = await sharpestFrame(how === 'hand' ? 6 : 4, 60, c.photo ? null : c.raw, c.photo ? 3000 : 4096);
+    const W = full.width, H = full.height; c.lastStill = !!still;
     if (c.photo) {
-      const blob = await new Promise(r => c.big.toBlob(r, 'image/jpeg', 0.9));
+      const blob = still?.blob || await new Promise(r => c.big.toBlob(r, 'image/jpeg', 0.9));
       freeCanvas(c.big); c.big = null;
       if (!blob) throw new Error('this device ran out of memory for the picture');
       c.pending = { photo: blob, url: URL.createObjectURL(blob) };
     } else {
-      let q = c.raw, found = !!q;
+      let q = c.raw && (map ? c.raw.map(map) : c.raw), found = !!q;
       if (q) { // corners to the pixel on a 1400-px copy, as for photos
         const m = document.createElement('canvas'), km = Math.min(1, 1400 / Math.max(W, H)); m.width = Math.round(W * km); m.height = Math.round(H * km);
         m.getContext('2d').drawImage(c.big, 0, 0, m.width, m.height); const mid = m.getContext('2d').getImageData(0, 0, m.width, m.height); freeCanvas(m);
