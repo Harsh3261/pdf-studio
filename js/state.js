@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.44.3';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.44.4';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -254,6 +254,7 @@ function step(from, to) {
 export function undo() { return step(undoStack, redoStack); }
 export function redo() { return step(redoStack, undoStack); }
 export const canUndo = () => undoStack.length > 0;
+export const undoDepth = () => undoStack.length; // (for the tests)
 export const canRedo = () => redoStack.length > 0;
 export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
 

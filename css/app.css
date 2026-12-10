@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.44.3');
+@import url('fonts.css?v=2.44.4');
 :root {
   --bg: #0e1015; --panel: #151821; --raised: #1c202c; --raised2: #242938; --line: #2b3142; --line2: #363d52;
   --text: #ebe7df; --muted: #9ba1b3; --dim: #7e8499; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -692,3 +692,12 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 .cam-flash svg { width: 16px; height: 16px; }
 .cam-flash[aria-pressed="true"] { background: #ffd54a; color: #111; border-color: #ffd54a; }
 .cam[data-mode="review"] .cam-flash, .cam[data-mode="error"] .cam-flash { display: none; }
+/* the look presets (2.44.4): each keeps its whole name on one line, the row scrolls sideways when they do not all fit
+   (it was squeezing them into cut-off, wrapped words on a phone); centred when they do fit (auto margins, so the start
+   of the row is never cut off when it scrolls) */
+.look-modes { justify-content: flex-start; padding: 2px 2px 6px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.look-modes::-webkit-scrollbar { display: none; }
+.look-modes > button { flex: none; white-space: nowrap; scroll-snap-align: start; }
+.look-modes > button:first-child { margin-left: auto; }
+.look-modes > button:last-child { margin-right: auto; }
+.look-tools > button { flex: none; white-space: nowrap; }
