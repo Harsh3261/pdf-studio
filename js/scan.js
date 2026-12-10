@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.4';
-import { S, emit, checkpoint } from './state.js?v=2.44.4';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.4';
-import { icon } from './icons.js?v=2.44.4';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.4';
-import { scrollToPage } from './viewer.js?v=2.44.4';
-import * as Live from './livescan.js?v=2.44.4';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.5';
+import { S, emit, checkpoint } from './state.js?v=2.44.5';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.5';
+import { icon } from './icons.js?v=2.44.5';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.5';
+import { scrollToPage } from './viewer.js?v=2.44.5';
+import * as Live from './livescan.js?v=2.44.5';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
