@@ -3,10 +3,10 @@
 // area, title rows, page breaks, orientation, paper, margins, fit-to-page and the header / footer — and laid out
 // into PDF pages with real, searchable text in the bundled fonts that match Excel's (Calibri → Carlito …).
 // What it does not draw (pictures, charts, conditional formatting colours) is said, not dropped silently.
-import { PL, fontkit } from './lib.js?v=2.44.6';
-import { identifyFont } from './fontid.js?v=2.44.6';
-import { textRunsFor } from './save.js?v=2.44.6';
-import { readZip } from './word.js?v=2.44.6';
+import { PL, fontkit } from './lib.js?v=2.44.7';
+import { identifyFont } from './fontid.js?v=2.44.7';
+import { textRunsFor } from './save.js?v=2.44.7';
+import { readZip } from './word.js?v=2.44.7';
 
 // ---------- number formats ----------
 const BUILTIN = { 0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??', 14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'm/d/yyyy h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0', 48: '##0.0E+0', 49: '@' };
@@ -344,7 +344,7 @@ function hfText(code, ctx) {
   return parts;
 }
 
-export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgress, grid = 'auto', fit = 'width', titleFirst = 'auto' } = {}) {
+export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgress, grid = 'auto', fit = 'width', titleFirst = 'auto', autofit = true } = {}) {
   const warnings = []; const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
   const W = csv ? csvWorkbook(csv, name) : await readWorkbook(bytes);
   const doc = await PL.PDFDocument.create(); doc.registerFontkit(await fontkit());
@@ -378,6 +378,31 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
     // merged areas: top-left → area; covered cells → owner
     const mergeAt = new Map(), covered = new Map();
     for (const m of sh.merges) { mergeAt.set(m.r0 * 16384 + m.c0, m); for (let r = m.r0; r <= m.r1; r++) for (let c = m.c0; c <= m.c1; c++) if (r !== m.r0 || c !== m.c0) covered.set(r * 16384 + c, m); }
+    // columns fitted to what is in them (2.44.7): a column narrower than its words or numbers is widened (a header cut to
+    // "Characteri", a number losing its decimals or turned to ####) – text that may run on into an empty cell beside it
+    // is left as Excel shows it; a widening stops at about a third of a page; the page then scales to fit as before
+    let widened = 0;
+    if (autofit) {
+      const need = colW.map(() => 0);
+      for (let r = rg.r0; r <= rg.r1; r++) {
+        if (sh.rows.get(r)?.hidden) continue;
+        for (let ci = 0; ci < colsUsed.length; ci++) {
+          const c = colsUsed[ci], x = cell(r, c); if (!x || x.v == null || x.v === '') continue;
+          if (covered.has(r * 16384 + c) || mergeAt.has(r * 16384 + c)) continue;
+          const xf = W.xfs[x.s] || W.xfs[0]; if (xf.wrap) continue;
+          let { text } = x.err ? { text: String(x.v) } : formatValue(x.v, xf.fmt, W.d1904); text = String(text ?? '').split(/\r?\n/)[0]; if (!text) continue;
+          const isNum = (typeof x.v === 'number' || x.num) && !x.err;
+          if (!isNum) { // (text with an empty cell to run on into needs no room of its own)
+            const h = xf.h === 'general' ? 'left' : xf.h, nb = h === 'right' ? colsUsed[ci - 1] : colsUsed[ci + 1], y = nb != null ? cell(r, nb) : null;
+            if ((h === 'left' || h === 'right') && nb != null && (!y || y.v == null || y.v === '')) continue;
+            if (ci === colsUsed.length - 1 && h !== 'right') continue; // (the last column runs on past the table)
+          }
+          const w = await widthOf(xf.font, text, xf.font.size) + 2 * (1.5 + xf.indent * 9 * 0.75) + 3;
+          if (w > need[ci]) need[ci] = w;
+        }
+      }
+      for (let ci = 0; ci < colW.length; ci++) if (need[ci] > colW[ci] * 1.07 + 0.5) { colW[ci] = Math.min(Math.max(colW[ci], 260), need[ci]); widened++; }
+    }
     for (let r = rg.r0; r <= rg.r1; r++) {
       const ri = sh.rows.get(r); if (ri?.hidden) continue;
       let h = ri?.ht ?? sh.defH;
@@ -558,7 +583,7 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
       }
     }
     total += sheetPages.length;
-    report.push({ name: sh.name, pages: sheetPages.length, scale: Math.round(scale * 100), landscape: land, grid: showGrid && !sh.setup.grid, bands: bands.length });
+    report.push({ name: sh.name, pages: sheetPages.length, scale: Math.round(scale * 100), landscape: land, grid: showGrid && !sh.setup.grid, bands: bands.length, widened });
   }
   if (!total) throw new Error('the workbook has nothing to print (every sheet is empty)');
   doc.setProducer('PDF Studio (Excel → PDF)'); doc.setTitle(name);
