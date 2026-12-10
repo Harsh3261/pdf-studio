@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.44.5';
-import { icon } from './icons.js?v=2.44.5';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.44.6';
+import { icon } from './icons.js?v=2.44.6';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -104,7 +104,7 @@ export function swatches(colors, current, onpick, allowNone, custom = true) {
     const opened = () => { openPicker = ci; };
     ci.addEventListener('click', opened); ci.addEventListener('focus', opened);
     ci.addEventListener('input', () => { opened(); set(''); live.push(ci.value); });
-    ci.addEventListener('change', () => { live.flush(); onpick(ci.value, false); setTimeout(() => pickerClosed(ci), 0); });
+    ci.addEventListener('change', () => { live.flush(); onpick(ci.value, 'done'); setTimeout(() => pickerClosed(ci), 0); }); // ('done': the chooser's value settled – on an iPhone this also comes while it is still open, on its sliders or typed numbers, 2.44.6)
     ci.addEventListener('blur', () => { live.flush(); pickerClosed(ci); });
     g.append(ci);
   }
