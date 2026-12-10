@@ -3,13 +3,13 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.44.3';
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.44.3';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=2.44.3';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.44.3';
-import { icon } from './icons.js?v=2.44.3';
-import { V, scrollToPage } from './viewer.js?v=2.44.3';
-import { updateChrome } from './app.js?v=2.44.3';
+import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.44.4';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.44.4';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=2.44.4';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.44.4';
+import { icon } from './icons.js?v=2.44.4';
+import { V, scrollToPage } from './viewer.js?v=2.44.4';
+import { updateChrome } from './app.js?v=2.44.4';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
@@ -18,7 +18,7 @@ let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCan
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
   return wk ??= Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.44.3', import.meta.url).href,
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.44.4', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -27,7 +27,7 @@ function worker() {
 // Hand the engine's memory back. A read in progress is allowed to finish first (in the background – the caller does not
 // wait for it): shutting the engine down in the middle of a read breaks the engine's own bookkeeping.
 export async function stop() {
-  const w = wk, busy = inflight; wk = null; inflight = null; freeCanvas(liveCanvas); liveCanvas = null; onProgress = null;
+  const w = wk, busy = inflight; wk = null; psmNow = null; inflight = null; freeCanvas(liveCanvas); liveCanvas = null; onProgress = null;
   if (!w) return;
   const end = async () => { try { await (await w).terminate(); } catch { } };
   if (busy) busy.catch(() => { }).finally(end); else await end();
@@ -81,6 +81,11 @@ export function fixDigits(t) {
   return m[1] + core.replace(/[A-Za-z|]/g, ch => LOOK[ch] || ch) + m[3];
 }
 // the engine is told the picture's real resolution (else it guesses it, and reads small type worse)
+// how the engine looks at the picture (2.44.4): a whole page in its own page-layout mode (columns, tables and forms
+// found as they are – the web engine's default treats the page as one block of text, which garbles forms); its
+// second look at marks set against coloured bands in the sparse-text mode; a small patch (a balloon) as one block
+let psmNow = null;
+async function psmTo(w, m) { if (psmNow === m) return; try { await w.setParameters({ tessedit_pageseg_mode: m }); psmNow = m; } catch { } }
 async function dpiTo(w, dpi) { try { await w.setParameters({ user_defined_dpi: String(Math.round(dpi)) }); } catch { } }
 
 // ---- read one page → words in page units ----
@@ -98,7 +103,7 @@ export async function readPage(e, progress) {
     // some light marks but is not mostly light paper (a plain scanned letter skips this and costs nothing more)
     const light = lightMarks(canvas);
     freeCanvas(canvas);
-    const recog = (img) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); return w.recognize(img, {}, { text: true, blocks: true }); })(); inflight = job; return job.then(r => { if (inflight === job) inflight = null; return r; }); };
+    const recog = (img, psm) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); await psmTo(w, psm); return w.recognize(img, {}, { text: true, blocks: true }); })(); inflight = job; return job.then(r => { if (inflight === job) inflight = null; return r; }); };
     const words = [], boxes = []; let line = 0;
     const take = (data, skip) => {
       for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
@@ -117,8 +122,8 @@ export async function readPage(e, progress) {
         if (any || !skip) line++;
       }
     };
-    take((await recog(png)).data, false);
-    const lp = await light; if (lp) take((await recog(lp)).data, true);
+    take((await recog(png, '3')).data, false);
+    const lp = await light; if (lp) take((await recog(lp, '11')).data, true);
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
   } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
 }
@@ -173,7 +178,7 @@ export async function readPatch(canvas, px, py, r, turn, ry = r) { // (r along t
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, s, 2 * ry);
   g.translate(r, ry); g.rotate(turn * Math.PI / 180); g.drawImage(canvas, px - m, py - m, 2 * m, 2 * m, -m, -m, 2 * m, 2 * m);
   const png = await new Promise(res => c.toBlob(res, 'image/png')); freeCanvas(c);
-  const job = (async () => { const w = await worker(); await dpiTo(w, RASTER_DPI); return w.recognize(png, {}, { text: true, blocks: true }); })(); inflight = job;
+  const job = (async () => { const w = await worker(); await dpiTo(w, RASTER_DPI); await psmTo(w, '6'); return w.recognize(png, {}, { text: true, blocks: true }); })(); inflight = job;
   const { data } = await job; if (inflight === job) inflight = null;
   const out = [];
   for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {

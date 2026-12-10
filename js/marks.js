@@ -2,11 +2,11 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=2.44.3';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.44.3';
-import { rectFromAnchor } from './lib.js?v=2.44.3';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.44.3';
-import { icon } from './icons.js?v=2.44.3';
+import { el, $ } from './lib.js?v=2.44.4';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.44.4';
+import { rectFromAnchor } from './lib.js?v=2.44.4';
+import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.44.4';
+import { icon } from './icons.js?v=2.44.4';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
 export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true, size: 0, color: '#d62828', opacity: 0.22, angle: 45, pos: 'center', behind: true, from: 1, to: 0 });
