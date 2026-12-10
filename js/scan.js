@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.43.9';
-import { S, emit, checkpoint } from './state.js?v=2.43.9';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.43.9';
-import { icon } from './icons.js?v=2.43.9';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.43.9';
-import { scrollToPage } from './viewer.js?v=2.43.9';
-import * as Live from './livescan.js?v=2.43.9';
+import { $, el, uid, clamp, freeCanvas } from './lib.js?v=2.44.0';
+import { S, emit, checkpoint } from './state.js?v=2.44.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.0';
+import { icon } from './icons.js?v=2.44.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.0';
+import { scrollToPage } from './viewer.js?v=2.44.0';
+import * as Live from './livescan.js?v=2.44.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -221,6 +221,44 @@ export function skewOf(img) {
 // stroke's edge is put halfway between its ink and the paper right next to it, so soft-focus letters keep their weight
 // and are not hollowed out; broad grey areas (a shaded header) stay paper; how big a difference must be is set by the
 // noise measured on the page itself.
+// ---------- Auto: colour kept (2.44.0, the default) ----------
+// The page is looked at first: a page of text (mostly paper and ink) or a photo / colour page (many mid tones, or
+// colour: stamps, highlights, coloured paper). Then, in this order: the paper's colour made neutral (white balance on
+// the paper only), uneven light and shadows evened out by dividing by the paper's own brightness there – on brightness
+// only, the same factor for red, green and blue, so no colour is bleached (strength-limited: a photo page is evened out
+// less) – then a gentle tone curve on brightness (paper → near white, darkest ink → near black, nothing clipped hard),
+// colours kept (each pixel's colour scaled with its brightness, saturation ×1.05 at most), a light sharpening of edges.
+// Black & white is never chosen here: only when asked.
+export function classifyPage(img) {
+  const d = img.data, n = img.width * img.height, step = Math.max(1, Math.floor(n / 60000)) * 4; let col = 0, mid = 0, cnt = 0;
+  for (let i = 0; i < d.length; i += step) { const r = d[i], g = d[i + 1], b = d[i + 2], Y = 0.299 * r + 0.587 * g + 0.114 * b, c = Math.max(r, g, b) - Math.min(r, g, b); cnt++; if (c > 45 && Y < 235 && Y > 25) col++; if (Y > 70 && Y < 190) mid++; }
+  return { colour: col / cnt, mid: mid / cnt, photo: col / cnt > 0.12 || mid / cnt > 0.38 };
+}
+function autoColor(img, d, out, w, h, bg, contrast, sharpen, opts) {
+  const src = img.data, kind = opts.kind || classifyPage(img), photo = kind.photo;
+  const flat = clamp(opts.flatten ?? (photo ? 0.55 : 0.9), 0, 1); // (how much the light is evened out: the Shadows slider adds to it)
+  // the paper's colour: the bright pixels near the paper's own brightness → gains that make it neutral (bounded)
+  let pr = 0, pg = 0, pb = 0, pn = 0;
+  for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) { const o = (y * w + x) * 4, Y = 0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]; if (Y > 0.88 * bg(x, y)) { pr += src[o]; pg += src[o + 1]; pb += src[o + 2]; pn++; } }
+  const pm = pn ? (pr + pg + pb) / (3 * pn) : 1, gR = pn ? clamp(pm / (pr / pn), 0.82, 1.22) : 1, gG = pn ? clamp(pm / (pg / pn), 0.82, 1.22) : 1, gB = pn ? clamp(pm / (pb / pn), 0.82, 1.22) : 1;
+  const WT = photo ? 242 : 250, sat = photo ? 1 : 1.06, curve = photo ? 1 : 1.05 + 0.25 * contrast, bpN = photo ? 0 : WT * (0.06 + 0.12 * contrast);
+  const Y2 = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4, B = bg(x, y), gain = 1 + flat * (Math.min(4, WT / Math.max(24, B)) - 1); // (the light evened out, the same for red, green and blue)
+    let r = src[o] * gR * gain, g = src[o + 1] * gG * gain, b = src[o + 2] * gB * gain;
+    const Y = 0.299 * r + 0.587 * g + 0.114 * b, c = Math.max(r, g, b) - Math.min(r, g, b);
+    // ink (near-neutral) darkened a little and paper set white; a coloured mark keeps its own brightness
+    let t = clamp((Y - bpN) / ((photo ? 0.97 : 0.92) * WT - bpN), 0, 1); if (curve !== 1) t = Math.pow(t, curve); // (white point a little under the paper: paper comes out white, not light grey)
+    const wN = clamp(1 - c / 60, 0, 1), Yt = Math.min(255, wN * t * WT + (1 - wN) * Math.min(Y, 255)), k = Y > 0.5 ? Yt / Y : 0;
+    const sN = sat * (1 - wN * clamp((t - 0.82) / 0.18, 0, 1)); // (a faint tint left on the paper: taken out; coloured marks keep theirs)
+    r = Yt + (r * k - Yt) * sN; g = Yt + (g * k - Yt) * sN; b = Yt + (b * k - Yt) * sN;
+    // (a highlight above white: eased down, not clipped flat)
+    const mx = Math.max(r, g, b); if (mx > 255) { const q = 255 / mx; r = Yt + (r - Yt) * q; g = Yt + (g - Yt) * q; b = Yt + (b - Yt) * q; }
+    d[o] = r; d[o + 1] = g; d[o + 2] = b; Y2[i] = Yt;
+  }
+  if (sharpen > 0) { const bl = boxBlur(Y2, w, h, 1), amt = sharpen * (photo ? 0.6 : 1.0); for (let i = 0, o = 0; i < Y2.length; i++, o += 4) { const k = amt * (Y2[i] - bl[i]); if (Math.abs(k) < 1.5) continue; d[o] += k; d[o + 1] += k; d[o + 2] += k; } }
+  return out;
+}
 function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   // (memory, 2.40.1: a black & white page needs no colour copy of the photo, and each big working buffer is let go as
   // soon as it has been used – about half the peak memory of 2.39.2–2.40.0, the same result to the pixel)
@@ -236,6 +274,7 @@ function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   grid = boxBlur(boxBlur(grid, gw, gh, 1), gw, gh, 1);
   const bg = (x, y) => { const gx = clamp(x / bs - 0.5, 0, gw - 1), gy = clamp(y / bs - 0.5, 0, gh - 1), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(x0 + 1, gw - 1), y1 = Math.min(y0 + 1, gh - 1), fx = gx - x0, fy = gy - y0;
     return Math.max(24, (grid[y0 * gw + x0] * (1 - fx) + grid[y0 * gw + x1] * fx) * (1 - fy) + (grid[y1 * gw + x0] * (1 - fx) + grid[y1 * gw + x1] * fx) * fy); };
+  if (mode === 'autocolor') return autoColor(img, d, out, w, h, bg, contrast, sharpen, opts);
   if (mode === 'auto') {
     const bp = 0.06 + 0.34 * contrast, wp = 0.95 - 0.12 * contrast; // levels: below bp → black, above wp → white
     const lev = (x) => clamp((x - bp) / (wp - bp), 0, 1);
@@ -381,12 +420,14 @@ let st = null; // { img (full ImageData ≤ 3000px), small (ImageData for detect
 // Presets as in a scanning app (a white page; whiteboard; light text: pencil, faded print; grey; black & white; the
 // photo as taken), then fine adjustments on top: brightness, contrast, shadows, highlights, colour, warmth, sharpness.
 // The page's straightened picture is kept, so any of it can be changed again later without losing anything.
-export const MODES = [['auto', 'Auto (white page)'], ['color', 'Colour pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
+export const MODES = [['autocolor', 'Auto'], ['auto', 'Bright white'], ['color', 'Colour pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
 export const ADJ0 = { brightness: 0, contrast: 0, shadows: 0, highlights: 0, saturation: 0, warmth: 0, sharpness: 0 };
 export const ADJ_SLIDERS = [['brightness', 'Brightness', -1, 1], ['contrast', 'Contrast', -1, 1], ['shadows', 'Shadows', -1, 1], ['highlights', 'Highlights', -1, 1], ['saturation', 'Colour', -1, 1], ['warmth', 'Warmth', -1, 1], ['sharpness', 'Sharpness', 0, 1]];
 export const neutralAdj = (a) => !a || ADJ_SLIDERS.every(([k]) => !a[k]);
 const loadAdj = () => { try { const a = JSON.parse(localStorage.getItem('pdfstudio.scanAdj') || 'null'); return a ? { ...ADJ0, ...a } : { ...ADJ0 }; } catch { return { ...ADJ0 }; } };
-export const prefs = { mode: (() => { try { const m = localStorage.getItem('pdfstudio.scanMode'); return MODES.some(([k]) => k === m) ? m : 'auto'; } catch { return 'auto'; } })(), contrast: 0.5, sharpen: 0.5, adj: loadAdj() };
+// the default for everyone: Auto (colour kept) – once, a page look remembered from before 2.44.0 is moved to it (the old
+// default whitened colours); after that, the last choice is kept (Settings › Default scan filter, or any preset chosen)
+export const prefs = { mode: (() => { try { let m = localStorage.getItem('pdfstudio.scanMode'); if (!localStorage.getItem('pdfstudio.scanMode2')) { localStorage.setItem('pdfstudio.scanMode2', '1'); if (!m || m === 'auto') { m = 'autocolor'; localStorage.setItem('pdfstudio.scanMode', m); } } return MODES.some(([k]) => k === m) ? m : 'autocolor'; } catch { return 'autocolor'; } })(), contrast: 0.5, sharpen: 0.5, adj: loadAdj() };
 export function rememberLook() { try { localStorage.setItem('pdfstudio.scanMode', prefs.mode); localStorage.setItem('pdfstudio.scanAdj', JSON.stringify(prefs.adj)); } catch { } }
 // a preset: one of the clean-ups, with its own touch
 export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
@@ -431,7 +472,7 @@ export function finish(img, a) {
 // called after each change (the caller redraws its preview); before(on) shows or hides the photo as taken.
 export function lookControls({ change, before, chip = 'cam-chip', look = prefs }) {
   const box = el('div', { class: 'look', role: 'group', 'aria-label': 'Look of the page' });
-  const modes = el('div', { class: 'cam-modes look-modes', role: 'group', 'aria-label': 'Preset' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: chip, 'data-mode': k, 'aria-pressed': String(look.mode === k), text: l.replace(' (white page)', ''), onclick: () => {
+  const modes = el('div', { class: 'cam-modes look-modes', role: 'group', 'aria-label': 'Preset' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: chip, 'data-mode': k, 'aria-pressed': String(look.mode === k), text: l, onclick: () => {
     look.mode = k; if (look === prefs) rememberLook(); modes.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === k))); syncBw(); change(); } })));
   const sl = {};
   const panel = el('div', { class: 'look-adj', hidden: '' }, ...ADJ_SLIDERS.map(([k, label, lo, hi]) => {
@@ -582,7 +623,7 @@ export async function adjustPage(e) {
   let srcImg = null;
   try { srcImg = await imageOf(e.look?.src || base.asset); } catch { } finally { busy(null); }
   if (!srcImg) { toast('The page’s picture could not be read on this device.', true); return; }
-  const look = { mode: e.look?.mode || (e.scan ? 'auto' : 'original'), contrast: e.look?.contrast ?? 0.5, sharpen: e.look?.sharpen ?? 0.5, adj: { ...ADJ0, ...(e.look?.adj || {}) } };
+  const look = { mode: e.look?.mode || (e.scan ? 'autocolor' : 'original'), contrast: e.look?.contrast ?? 0.5, sharpen: e.look?.sharpen ?? 0.5, adj: { ...ADJ0, ...(e.look?.adj || {}) } };
   const n = S.pages.indexOf(e) + 1;
   const pk = Math.min(1, 900 / Math.max(srcImg.width, srcImg.height));
   const small = (() => { const a = document.createElement('canvas'); a.width = srcImg.width; a.height = srcImg.height; a.getContext('2d').putImageData(srcImg, 0, 0); const b = document.createElement('canvas'); b.width = Math.round(srcImg.width * pk); b.height = Math.round(srcImg.height * pk); const g = b.getContext('2d', { willReadFrequently: true }); g.drawImage(a, 0, 0, b.width, b.height); const out = g.getImageData(0, 0, b.width, b.height); freeCanvas(a); freeCanvas(b); return out; })();

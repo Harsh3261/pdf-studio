@@ -99,7 +99,7 @@ async function run(mobile) {
   ok(Math.hypot(q[0][0] - CORNERS[0][0], q[0][1] - CORNERS[0][1]) / diag < 0.025, `${tag} "Detect again" puts it back on the page corner`);
   await click('#sheet [data-act="scan-next"]');
   await p.waitForSelector('#sheet[data-kind="scan"] canvas.scan-prev', { timeout: 30000 }); await p.waitForTimeout(400);
-  ok(await p.$$eval('#sheet .look-modes button', n => n.map(x => x.textContent).join('|')) === 'Auto|Colour pop|Whiteboard|Light text|Grayscale|Black & white|Original', `${tag} look: the presets (2.43.7)`);
+  ok(await p.$$eval('#sheet .look-modes button', n => n.map(x => x.textContent).join('|')) === 'Auto|Bright white|Colour pop|Whiteboard|Light text|Grayscale|Black & white|Original', `${tag} look: the presets (Auto keeps colour, 2.44.0)`);
   await click('#sheet [data-act="look-adjust"]'); await p.waitForTimeout(200);
   ok(await p.$$eval('#sheet .look-adj input[type=range]', n => n.map(x => x.getAttribute('aria-label')).join('|')) === 'Brightness|Contrast|Shadows|Highlights|Colour|Warmth|Sharpness' && await p.isVisible('#sheet input[aria-label="Brightness"]'), `${tag} Adjust: brightness, contrast, shadows, highlights, colour, warmth, sharpness`);
   { const px = () => p.evaluate(() => { const c = document.querySelector('#sheet canvas.scan-prev'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i]; return s / (d.length / 4); });

@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.43.9';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.43.9';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.44.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.44.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.43.9', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.44.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.43.9', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.44.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -31,9 +31,9 @@ let _db = null;
 export function idb() {
   if (_db) return _db;
   const mine = _db = new Promise((res, rej) => {
-    let r; try { r = indexedDB.open('pdfstudio', 2); } catch (e) { rej(e); return; }
+    let r; try { r = indexedDB.open('pdfstudio', 3); } catch (e) { rej(e); return; }
     const t = setTimeout(() => rej(new Error('Storage is busy (another PDF Studio tab is updating it).')), 6000);
-    r.onupgradeneeded = () => { const d = r.result; for (const n of ['recent', 'fonts']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
+    r.onupgradeneeded = () => { const d = r.result; for (const n of ['recent', 'fonts', 'recover']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
     r.onsuccess = () => { clearTimeout(t); const d = r.result; const drop = () => { if (_db === mine) _db = null; }; d.onversionchange = () => { d.close(); drop(); }; d.onclose = drop; res(d); };
     r.onerror = () => { clearTimeout(t); rej(r.error); };
   }).catch((e) => { if (_db === mine) _db = null; throw e; });

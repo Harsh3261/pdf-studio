@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.43.9';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.44.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -132,7 +132,7 @@ function layoutLines0(o) {
       const test = line + tok;
       if (line.trim() && measure(test.trimEnd(), o) > W()) { out.push(line.trimEnd()); line = tok.trimStart(); }
       else line = test;
-      while (line.length > 1 && !/\s/.test(line.trim()) && measure(line.trim(), o) > W()) { // a single word longer than the box: break it (a space at the end does not count)
+      while (!o.cell && line.length > 1 && !/\s/.test(line.trim()) && measure(line.trim(), o) > W()) { // a single word longer than the box: break it (a space at the end does not count) – never in a table cell: there it stays whole and runs over, marked (2.43.10)
         let k = line.length - 1;
         while (k > 1 && measure(line.slice(0, k), o) > W()) k--;
         out.push(line.slice(0, k)); line = line.slice(k);
