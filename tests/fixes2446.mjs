@@ -10,7 +10,7 @@ const OUT = '/tmp/fixes2446'; fs.mkdirSync(OUT, { recursive: true });
 const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const r = spawnSync('python3', [new URL('./flow-fixture.py', import.meta.url).pathname, `${OUT}/wi.pdf`], { encoding: 'utf8' }); if (r.status) { console.log(r.stderr); process.exit(1); }
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+const p = await (await b.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' })).newPage(); // (the iPhone's way: its chooser) const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto(BASE); await p.waitForSelector('.tile');
 await p.setInputFiles('#fileOpen', `${OUT}/wi.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(800);
 await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForTimeout(500);

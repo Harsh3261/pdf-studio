@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.2';
-import { S, emit, checkpoint } from './state.js?v=2.45.2';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.2';
-import { icon } from './icons.js?v=2.45.2';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.2';
-import { scrollToPage } from './viewer.js?v=2.45.2';
-import * as Live from './livescan.js?v=2.45.2';
+import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.3';
+import { S, emit, checkpoint } from './state.js?v=2.45.3';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.3';
+import { icon } from './icons.js?v=2.45.3';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.3';
+import { scrollToPage } from './viewer.js?v=2.45.3';
+import * as Live from './livescan.js?v=2.45.3';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -753,15 +753,15 @@ export async function restoreLooks(bytes, entries) {
       const look = JSON.parse(m.lookup(N('Look')).decodeText());
       if ((fonts?.keys().length && !look.ocr) || (xo && xo.keys().length !== 1) || pg.node.Annots()?.size()) continue; // (written on since: shown as saved; the only words a kept page may have are its read ones)
       const raw = (k) => { const st = m.lookup(N(k)); return st instanceof PL.PDFRawStream ? st.contents : null; };
-      const sb = raw('Src'), pb = raw('Pic'); if (!sb || !pb) continue;
+      const sb = raw('Src'), pb = raw('Pic'); if ((!sb && !look.photo) || !pb) continue;
       const sid = uid('a'), pid = uid('a'), pm = look.bw ? 'image/png' : (look.pic || 'image/jpeg');
-      const sd = await dims(sb, 'image/jpeg'); if (!sd) continue;
-      S.assets.set(sid, { id: sid, bytes: sb.slice(), mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(new Blob([sb], { type: 'image/jpeg' })), source: true });
+      if (sb) { const sd = await dims(sb, 'image/jpeg'); if (!sd) continue; S.assets.set(sid, { id: sid, bytes: sb.slice(), mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(new Blob([sb], { type: 'image/jpeg' })), source: true }); }
+      else if (!(await dims(pb, pm))) continue;
       S.assets.set(pid, { id: pid, bytes: pb.slice(), mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(new Blob([pb], { type: pm })), ...(look.bw ? { bw: true } : {}) });
       const { width: w, height: h } = pg.getMediaBox(), e = entries[i];
-      Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: true, rot: (pg.getRotation().angle || 0) % 360,
-        look: { src: sid, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: look.adj || { ...ADJ0 } },
-        objs: [{ id: uid(), type: 'image', asset: pid, rot: 0, rect: [0, 0, w, h], base: true }], ...(look.ocr ? { ocr: look.ocr } : {}) });
+      Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: look.photo ? !!look.scan : true, rot: (pg.getRotation().angle || 0) % 360,
+        ...(sb ? { look: { src: sid, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: look.adj || { ...ADJ0 } } } : {}),
+        objs: [{ id: uid(), type: 'image', asset: pid, rot: look.rot || 0, rect: look.rect || [0, 0, w, h], base: true }], ...(look.ocr ? { ocr: look.ocr } : {}) });
       n++;
     } catch (err) { console.warn('a scanned page could not be taken back', err); }
   }
@@ -849,7 +849,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.45.2').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=2.45.3').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
