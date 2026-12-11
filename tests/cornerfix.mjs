@@ -63,6 +63,8 @@ const drag = async (p, mobile, i, dx, dy) => {
   } else { await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + dy, { steps: 6 }); await p.mouse.up(); }
   await p.waitForTimeout(120);
 };
+// (the same page: the same shape – since 2.45.4 the review's quick copy is followed by a sharper one, so its pixel size grows)
+const sameShape = (a, b) => !!a && !!b && Math.abs(a[0] / a[1] - b[0] / b[1]) < 0.01;
 const picSize = (p) => p.evaluate(() => { const c = document.querySelector('.cam-review-pic canvas'); return c ? [c.width, c.height] : null; });
 for (const mobile of [false, true]) {
   const tag = mobile ? '[phone touch]' : '[desktop]';
@@ -85,7 +87,7 @@ for (const mobile of [false, true]) {
   await drag(p, mobile, 0, 40, 40);
   if (mobile) await tap('[data-act="cam-adjust-cancel"]'); else await p.keyboard.press('Escape');
   await p.waitForTimeout(200); s = await st();
-  ok(!(await p.$('.cam-adjust')) && s.reviewing && qerr(s.last, q0) < 1e-6 && JSON.stringify(await picSize(p)) === JSON.stringify(size0), `${tag} ${mobile ? 'Cancel' : 'Escape'} closes the corners without changing the page (still checking it)`);
+  ok(!(await p.$('.cam-adjust')) && s.reviewing && qerr(s.last, q0) < 1e-6 && sameShape(await picSize(p), size0), `${tag} ${mobile ? 'Cancel' : 'Escape'} closes the corners without changing the page (still checking it)`);
   // pull the top-left corner in, straighten: only that corner moves, by the amount dragged; the page is re-made
   await tap('[data-act="cam-review-adjust"]'); await p.waitForSelector('.cam-adjust');
   const DX = 60, DY = 45; await drag(p, mobile, 0, DX, DY);

@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.45.3';
-import { S, emit } from './state.js?v=2.45.3';
-import { toast } from './ui.js?v=2.45.3';
-import { icon } from './icons.js?v=2.45.3';
-import { showEmpty, updateChrome } from './app.js?v=2.45.3';
-import { scrollToPage } from './viewer.js?v=2.45.3';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans } from './scan.js?v=2.45.3';
-import * as Report from './report.js?v=2.45.3';
-import * as Ocr from './ocr.js?v=2.45.3';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.45.4';
+import { S, emit } from './state.js?v=2.45.4';
+import { toast } from './ui.js?v=2.45.4';
+import { icon } from './icons.js?v=2.45.4';
+import { showEmpty, updateChrome } from './app.js?v=2.45.4';
+import { scrollToPage } from './viewer.js?v=2.45.4';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans } from './scan.js?v=2.45.4';
+import * as Report from './report.js?v=2.45.4';
+import * as Ocr from './ocr.js?v=2.45.4';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -422,7 +422,15 @@ function showReview() {
     requestAnimationFrame(() => setTimeout(() => {
       if (gen !== p.gen || !cam?.pending) return;
       try { lastPrev = enhance(p.small, prefs.mode, prefs.contrast, prefs.sharpen); show(lastPrev); } catch { }
-      if (zoom.k > 1.3) fullSoon(); // (already looking closely: the full page)
+      if (zoom.k > 1.3) { fullSoon(); return; } // (already looking closely: the full page)
+      // (2.45.4) then, once the taps stop, a copy as sharp as the screen (the quick one looked soft and smudgy on an iPhone)
+      clearTimeout(p.sharpT); p.sharpT = setTimeout(() => {
+        if (gen !== p.gen || !cam?.pending || reviewEnhanced) return;
+        const px = Math.min(1800, Math.round(Math.max(innerWidth, innerHeight) * Math.min(3, devicePixelRatio || 1) * 0.75)), k = Math.min(1, px / Math.max(p.flat.width, p.flat.height));
+        if (k * Math.max(p.flat.width, p.flat.height) <= 950) return;
+        if (p.midOf !== p.flat) { p.mid = k < 1 ? scaleTo(p.flat, Math.round(p.flat.width * k), Math.round(p.flat.height * k)) : p.flat; p.midOf = p.flat; }
+        try { const m = enhance(p.mid, prefs.mode, prefs.contrast, prefs.sharpen); if (gen === p.gen && !reviewEnhanced) { lastPrev = m; show(m); } } catch { }
+      }, 350);
     }, 0));
   };
   // the full page: made only when it is looked at closely (zoomed in) – or made at Keep – never while presets are tried
