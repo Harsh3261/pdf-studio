@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.45.8';
-import { padRect, uid } from './lib.js?v=2.45.8';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.45.9';
+import { padRect, uid } from './lib.js?v=2.45.9';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -53,6 +53,12 @@ export function pageCtx(entry) {
     let v = null; try { v = effView(entry, meta); } catch { }
     const pageArea = v ? (v[2] - v[0]) * (v[3] - v[1]) : 612 * 792;
     items = items.filter(r => (r[2] - r[0]) * (r[3] - r[1]) < pageArea * 0.6); // a page-sized background is not a block
+    // what lies wholly outside the page as shown (its crop box) is not on the page: printer's crop and registration marks,
+    // a print-shop slug line (2.45.8: a mark at mid-height was taken for the next page's header and one at the bottom
+    // for its first content – text carried on to that page went to its bottom, over what was there)
+    const shown = (r) => !v || (Math.min(r[2], v[2]) - Math.max(r[0], v[0]) > -0.01 && Math.min(r[3], v[3]) - Math.max(r[1], v[1]) > -0.01 && !(r[2] <= v[0] + 0.01 || r[0] >= v[2] - 0.01 || r[3] <= v[1] + 0.01 || r[1] >= v[3] - 0.01));
+    items = items.filter(shown);
+    if (v) for (let k = lines.length - 1; k >= 0; k--) if (!shown(lines[k].rect)) lines.splice(k, 1);
     // rules: thin lines, and the top and bottom edges of boxes (a table's rows) – text on the two sides of one is never
     // one paragraph
     const rules = []; for (const r of items) { const w = r[2] - r[0], hh = r[3] - r[1]; if (w < 3) continue; if (hh <= 2.6) rules.push(r); else rules.push([r[0], r[1] - 0.5, r[2], r[1] + 0.5], [r[0], r[3] - 0.5, r[2], r[3] + 0.5]); }
@@ -72,7 +78,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.45.8');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.45.9');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -548,7 +554,7 @@ export async function reconcile(pv) {
     if (changed) hooks.redraw?.(e.key);
     const overflow = P.overLines.size + P.overBlocks.size, was = e.flowOver || 0; e.flowOver = overflow;
     if (overflow !== was) hooks.props?.();
-    if (nextChanged) { const cs = next.objs.filter(o => o.carried?.from === e.key), nb = cs.filter(o => o.block).length, n = cs.length - nb; if (cs.length) hooks.toast?.(`${[n ? `${n} ${n > 1 ? 'lines' : 'line'}` : '', nb ? `${nb} ${nb > 1 ? 'tables or pictures' : 'table or picture'}` : ''].filter(Boolean).join(' and ')} ${cs.length > 1 ? 'continue' : 'continues'} on page ${S.pages.indexOf(next) + 1}.`); }
+    if (nextChanged) { const cs = next.objs.filter(o => o.carried?.from === e.key), nb = cs.filter(o => o.block).length, n = cs.filter(o => !o.block).reduce((t, o) => t + (o.carried.lines || 1), 0); /* (a paragraph's tail: its lines counted, 2.45.9) */ if (cs.length) hooks.toast?.(`${[n ? `${n} ${n > 1 ? 'lines' : 'line'}` : '', nb ? `${nb} ${nb > 1 ? 'tables or pictures' : 'table or picture'}` : ''].filter(Boolean).join(' and ')} ${n + nb > 1 ? 'continue' : 'continues'} on page ${S.pages.indexOf(next) + 1}.`); }
     if (overflow > was) hooks.toast?.(`${overflow} ${overflow > 1 ? 'things' : 'thing'} pushed down no longer fit${overflow > 1 ? '' : 's'} – into text or a drawing that stays, or the footer. Marked red: shorten the text, or choose “Text below: stays”.`, true);
     return { overflow, changed };
   } finally { busy--; if (nextChanged) hooks.changed?.(next.key); }
@@ -604,13 +610,13 @@ async function carryTo(pv, e, next, c1, items) {
         if (rich) { tailSpans = []; rich.slice(it.k).forEach((l, n, all) => { for (const z of l.segs) tailSpans.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}) }); if (n < all.length - 1) { const z = l.segs.at(-1) || {}; tailSpans.push({ t: t.wrapW && !l.end ? ' ' : '\n', ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}) }); } }); }
         const h = rest.length * lh + 2;
         o = { type: 'text', text: tailSpans ? tailSpans.map(z => z.t).join('') : rest.join(t.wrapW ? ' ' : '\n'), ...(tailSpans ? { spans: tailSpans } : {}), family: t.family, size: t.size, color: t.color, bold: !!t.bold, italic: !!t.italic, rot: 0, ...(t.wrapW ? { wrapW: t.wrapW } : {}), ...(t.lead ? { lead: t.lead } : {}), align: t.align, rect: [t.rect[0], cur - h, t.rect[2], cur] };
-        prevBottom = it.top - rest.length * lh;
+        prevBottom = it.top - rest.length * lh; o.nLines = rest.length;
       }
       cur = o.rect[1];
       o.id = uid(); made.push(o);
     }
     const h = y - cur + (made.length ? (made[0].size || 10) * 0.6 : 0);
-    for (const o of made) o.carried = { from: e.key, y, h: +h.toFixed(2) };
+    for (const o of made) { o.carried = { from: e.key, y, h: +h.toFixed(2), ...(o.nLines > 1 ? { lines: o.nLines } : {}) }; delete o.nLines; }
   }
   const now = JSON.stringify(made.map(o => [o.text ?? o.block?.box, o.rect.map(v => +v.toFixed(1)), o.spans || null]));
   if (now === was) return false;
