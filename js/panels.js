@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as Flow from './flow.js?v=2.45.6';
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=2.45.6';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState } from './state.js?v=2.45.6';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.45.6';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.45.6';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.45.6';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=2.45.6';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.45.6';
-import * as Basics from './basics.js?v=2.45.6';
-import * as Recent from './recent.js?v=2.45.6';
-import * as Ocr from './ocr.js?v=2.45.6';
-import * as Isir from './isir.js?v=2.45.6';
-import * as DocFonts from './docfonts.js?v=2.45.6';
-import * as UserFonts from './userfonts.js?v=2.45.6';
-import * as Compare from './compare.js?v=2.45.6';
-import * as Marks from './marks.js?v=2.45.6';
-import * as DocInfo from './docinfo.js?v=2.45.6';
-import { icon } from './icons.js?v=2.45.6';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.45.6';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.45.6';
-import { startScan, adjustPage } from './scan.js?v=2.45.6';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.45.6';
+import * as Flow from './flow.js?v=2.45.7';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=2.45.7';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState } from './state.js?v=2.45.7';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.45.7';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.45.7';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.45.7';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=2.45.7';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.45.7';
+import * as Basics from './basics.js?v=2.45.7';
+import * as Recent from './recent.js?v=2.45.7';
+import * as Ocr from './ocr.js?v=2.45.7';
+import * as Isir from './isir.js?v=2.45.7';
+import * as DocFonts from './docfonts.js?v=2.45.7';
+import * as UserFonts from './userfonts.js?v=2.45.7';
+import * as Compare from './compare.js?v=2.45.7';
+import * as Marks from './marks.js?v=2.45.7';
+import * as DocInfo from './docinfo.js?v=2.45.7';
+import { icon } from './icons.js?v=2.45.7';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.45.7';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.45.7';
+import { startScan, adjustPage } from './scan.js?v=2.45.7';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.45.7';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -42,7 +42,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=2.45.6').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=2.45.7').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -56,8 +56,8 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=2.45.6').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=2.45.6').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=2.45.7').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=2.45.7').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
@@ -68,8 +68,8 @@ export function action(a) {
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
     case 'isir': return Isir.openIsir(build);
-    case 'pdfa': return import('./pdfa.js?v=2.45.6').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=2.45.6').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=2.45.7').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=2.45.7').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -372,11 +372,19 @@ export function openText(o, pv, isNew) {
   ta.__undoTyping = () => { if (!hist.back.length) return false; const b = hist.back.pop(); hist.fwd.push({ v: ta.value, s: [ta.selectionStart, ta.selectionEnd] }); applyValue(b.v, b.s); return true; };
   ta.__redoTyping = () => { if (!hist.fwd.length) return false; const f = hist.fwd.pop(); hist.back.push({ v: ta.value, s: [ta.selectionStart, ta.selectionEnd] }); applyValue(f.v, f.s); return true; };
   ta.addEventListener('input', () => {
+    // (2.45.7) spaces of other kinds – a no-break space an iPhone keyboard, a paste or a typing tool may put in – become
+    // ordinary spaces: kept, the words around them could not wrap (a whole sentence ran past the margin) and the space
+    // could go missing where the PDF's own font has no such letter ('Inc.TESTROUND')
+    if (/[\u00a0\u2007\u202f\u2000-\u200a\u205f\u3000]/.test(ta.value)) { const a = ta.selectionStart, z = ta.selectionEnd; ta.value = ta.value.replace(/[\u00a0\u2007\u202f\u2000-\u200a\u205f\u3000]/g, ' '); try { ta.setSelectionRange(a, z); } catch { } }
     const t = findObj(key, o.id); if (!t) return;
     if ((!changed && !isNew) || inl?.restep) { checkpoint(); if (inl) inl.restep = false; } // (typing after a style change is a step of its own to undo)
     changed = true;
     if (t.spans?.length) t.spans = spansAfterEdit(t.spans, prev, ta.value); // styled words keep their style as you type
-    t.text = ta.value; prev = ta.value; fitText(t); place(); emit('objs', key);
+    t.text = ta.value; prev = ta.value;
+    // (2.45.7) one line grown past the room it has: it wraps from here on, as a paragraph – it ran on past the page's
+    // edge and what was beyond the edge was lost when saved
+    if (t.type === 'textedit' && !t.wrapW && !t.cell && Flow.editBy() !== 'line') { const room = roomRight(viewFor(key), t); if (room && t.rect[0] + Math.max(...t.text.split('\n').map(s => measure(s, t))) > (viewFor(key).vp.viewBox[2] - 4)) { /* (only when it would leave the page) */ t.wrapW = +room.toFixed(2); t.lead ??= +((t.size || 10) * 1.2).toFixed(3); t.para ??= { n: 1 }; } }
+    fitText(t); place(); emit('objs', key);
     clearTimeout(ta.__kv); ta.__kv = setTimeout(keepEditedVisible, 160); // (a new line typed: kept in view, 2.43.5)
   });
   // the words chosen (for B, I and colour on just them): remembered, as a tap on a button may move the focus
@@ -498,6 +506,19 @@ function spansOf(pv, lines, text) {
   if (parts.every(x => x.b === parts[0].b && x.i === parts[0].i)) return null;
   const sp = []; for (const x of parts) { const l = sp[sp.length - 1]; if (l && l.b === x.b && l.i === x.i) l.t += x.t; else sp.push({ t: x.t, ...(x.b ? { b: true } : {}), ...(x.i ? { i: true } : {}) }); }
   return sp;
+}
+// the room to the right of an edited line before it would run off the page: to the right edge of the lines that start
+// where it starts (its column) when there is one, else to a right margin as wide as its left one; never less than the
+// line had. Only a left-aligned line that would otherwise leave the page wraps (a centred title, or a line typed on
+// over a drawing on purpose, keeps growing as before)
+function roomRight(pv, t) {
+  if (!pv?.vp || (t.align && t.align !== 'left')) return 0;
+  const vb = pv.vp.viewBox, x = t.rect[0], s = t.size || 10, w0 = (t.orect || t.cover || t.rect)[2] - x;
+  if (x - vb[0] > (vb[2] - vb[0]) * 0.3) return 0; // (a line well to the right: not running text)
+  const col = (pv.lines || []).filter(l => !l.ocr && l.angle === 0 && Math.abs(l.x - x) < s * 1.5).map(l => l.rect[2]);
+  const colR = col.length ? Math.max(...col) : 0, marginR = vb[2] - Math.max(36, x - vb[0]);
+  const r = colR > x + s * 8 && colR <= marginR + s ? colR : marginR;
+  return Math.max(w0, r - x);
 }
 function editParagraph(pv, P, d = 0) {
   const e = pv.entry, L0 = P.lines[0];
@@ -638,7 +659,7 @@ export function openNote(o, pv, isNew, asComment) {
   const field = asComment ? 'comment' : 'text';
   const ta = el('textarea', { class: 'field', rows: 4, placeholder: asComment ? 'Comment on this markup…' : 'Note text…', 'aria-label': 'Note' });
   ta.value = o[field] || '';
-  ta.addEventListener('input', () => { const x = findObj(key, o.id); if (!x) return; if (!changed && !isNew) checkpoint(); changed = true; x[field] = ta.value; S.dirty = true; updateChrome(); });
+  ta.addEventListener('input', () => { if (/[\u00a0\u2007\u202f\u2000-\u200a\u205f\u3000]/.test(ta.value)) { const a = ta.selectionStart, z = ta.selectionEnd; ta.value = ta.value.replace(/[\u00a0\u2007\u202f\u2000-\u200a\u205f\u3000]/g, ' '); try { ta.setSelectionRange(a, z); } catch { } } const x = findObj(key, o.id); if (!x) return; if (!changed && !isNew) checkpoint(); changed = true; x[field] = ta.value; S.dirty = true; updateChrome(); }); // (other spaces: ordinary ones, 2.45.7)
   openSheet(asComment ? 'Comment' : 'Sticky note', (b) => {
     b.append(ta);
     b.append(el('div', { class: 'row' },
@@ -1195,7 +1216,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.45.6');
+    const W = await import('./word.js?v=2.45.7');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
@@ -1208,7 +1229,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   busy('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=2.45.6');
+    const X = await import('./toexcel.js?v=2.45.7');
     const d = await X.pdfToXlsx(r.bytes, { onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1317,7 +1338,7 @@ export function openSave(opts = {}) {
       let lockNote = '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=2.45.6');
+        const P = await import('./pdfa.js?v=2.45.7');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
