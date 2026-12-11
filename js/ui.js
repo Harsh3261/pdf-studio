@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.45.9';
-import { icon } from './icons.js?v=2.45.9';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.46.0';
+import { icon } from './icons.js?v=2.46.0';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -42,7 +42,7 @@ export function modal(title, body, actions) { // actions: [{label, value, primar
     const a = $('#modalActions'); a.innerHTML = '';
     const done = (v) => { $('#modal').hidden = true; document.removeEventListener('keydown', esc); res(v); };
     const esc = (e) => { if (e.key === 'Escape') done(null); };
-    for (const x of actions) a.append(el('button', { type: 'button', class: 'btn' + (x.primary ? ' primary' : '') + (x.danger ? ' danger' : ''), text: x.label, onclick: () => done(typeof x.value === 'function' ? x.value() : x.value) }));
+    for (const x of actions) a.append(el('button', { type: 'button', class: 'btn' + (x.primary ? ' primary' : '') + (x.danger ? ' danger' : ''), text: x.label, ...(x.act ? { 'data-act': x.act } : {}), onclick: () => done(typeof x.value === 'function' ? x.value() : x.value) }));
     $('#modal').hidden = false;
     document.addEventListener('keydown', esc);
     (a.querySelector('.primary') || a.lastChild)?.focus({ preventScroll: true });
