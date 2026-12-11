@@ -1,10 +1,10 @@
 // Business cards (2.43.7): a card scanned or photographed as a page is read here, on this device (the same text
 // recognition as for searchable scans), its details put in their fields – name, title, company, phones, email,
 // website, address – for a look and a fix, then saved as a contact file (.vcf) the phone adds to its contacts.
-import { el, $ } from './lib.js?v=2.45.1';
-import { S } from './state.js?v=2.45.1';
-import { openSheet, toast, busy, deliverFile } from './ui.js?v=2.45.1';
-import { icon } from './icons.js?v=2.45.1';
+import { el, $ } from './lib.js?v=2.45.2';
+import { S } from './state.js?v=2.45.2';
+import { openSheet, toast, busy, deliverFile } from './ui.js?v=2.45.2';
+import { icon } from './icons.js?v=2.45.2';
 
 const TITLE = /\b(manager|engineer|director|president|ceo|cfo|cto|coo|owner|founder|partner|sales|specialist|officer|technician|coordinator|lead|head|vp|vice|consultant|analyst|associate|representative|supervisor|administrator|developer|designer|architect|advisor|agent|broker|account|executive|assistant|inspector|quality|principal|chief)\b/i;
 const COMPANY = /\b(inc|ltd|llc|llp|corp|corporation|company|co\.|group|technologies|technology|tech|industries|industrial|systems|solutions|services|manufacturing|labs?|studio|partners|associates|international|limited|gmbh|enterprises|hydraulics?|engineering)\b/i;
@@ -52,7 +52,7 @@ export async function readCard(e) {
   let words = e.ocr?.words;
   if (!words?.length) {
     busy('Reading the card… (on this device)');
-    try { const O = await import('./ocr.js?v=2.45.1'); words = (await O.readPage(e, () => { })).words; } catch (err) { busy(null); toast('The card could not be read: ' + (err.message || err), true); return; } finally { busy(null); }
+    try { const O = await import('./ocr.js?v=2.45.2'); words = (await O.readPage(e, () => { })).words; } catch (err) { busy(null); toast('The card could not be read: ' + (err.message || err), true); return; } finally { busy(null); }
   }
   const byLine = new Map(); for (const w of words) { if (!byLine.has(w.l)) byLine.set(w.l, []); byLine.get(w.l).push(w); }
   const lines = [...byLine.values()].map(ws => ({ t: ws.map(w => w.t).join(' '), h: Math.max(...ws.map(w => w.h)) }));
