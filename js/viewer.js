@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.45.0';
-import { drawMarks } from './marks.js?v=2.45.0';
-import * as IsirData from './isirdata.js?v=2.45.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.45.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.45.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.45.1';
+import { drawMarks } from './marks.js?v=2.45.1';
+import * as IsirData from './isirdata.js?v=2.45.1';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.45.1';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.45.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -13,6 +13,16 @@ export const V = {
 };
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
 const MAX_PIX = isIOS || isTouch ? 8e6 : 14e6; // per page on screen; phones share a small canvas memory budget
+// all the pages drawn at once (2.45.1): an iPhone stops drawing canvases past about 384 MB in all – the pages kept stay
+// well under it (4 bytes a pixel)
+const ALL_PIX = isIOS || isTouch ? 50e6 : 150e6;
+function trimCanvases(keep) {
+  const live = [...V.views.values()].filter(v => v.renderedScale && v.canvas?.width);
+  let sum = live.reduce((s, v) => s + v.canvas.width * v.canvas.height, 0); if (sum <= ALL_PIX) return;
+  const at = (v) => S.pages.findIndex(e => e.key === v.key), cur = V.current || 0;
+  live.sort((a, b) => Math.abs(at(b) - cur) - Math.abs(at(a) - cur));
+  for (const v of live) { if (sum <= ALL_PIX * 0.8) break; if (v === keep || v.visible) continue; sum -= v.canvas.width * v.canvas.height; v.release(); }
+}
 let io;
 
 class PageView {
@@ -79,6 +89,11 @@ class PageView {
     if (V.dragging === this.key) { if (this._pending !== c) freeCanvas(this._pending); this._pending = c; this.renderedScale = scale; this.renderedKey = key; return; } // never swap the canvas under a finger
     const old = this.canvas; old.replaceWith(c); this.canvas = c; freeCanvas(old);
     this.renderedScale = scale; this.renderedKey = key;
+    // (2.45.1) a page whose drawing ended after it was scrolled far away: let go at once (it was kept for good before –
+    // fast scrolling through a long file piled them up past an iPhone's canvas memory); and the pages drawn stay within
+    // a budget, the ones furthest from the page in view let go first
+    if (this.near === false && !this.visible) { this.release(); return; }
+    trimCanvases(this);
     if (this.entry.flowBlocks?.length) this.drawOverlay(); // (moved blocks are pictures of the page as now rendered)
     V.hooks.rendered?.(this);
   }
@@ -335,7 +350,7 @@ export function initViewer(scroller, pagesEl) {
     }
   }, { root: scroller, rootMargin: '120% 0px' });
   const far = new IntersectionObserver((ents) => {
-    for (const e of ents) if (!e.isIntersecting) { const pv = V.views.get(e.target.dataset.key); if (pv && pv.renderedScale) pv.release(); }
+    for (const e of ents) { const pv = V.views.get(e.target.dataset.key); if (!pv) continue; pv.near = e.isIntersecting; if (!e.isIntersecting && pv.renderedScale) pv.release(); }
   }, { root: scroller, rootMargin: '400% 0px' });
   V._far = far;
   scroller.addEventListener('scroll', debounce(updateCurrent, 60), { passive: true });

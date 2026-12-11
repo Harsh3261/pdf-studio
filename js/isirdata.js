@@ -3,9 +3,9 @@
 // look, place — plus the ISIR header go into one small stream the catalog points to (/PDFStudioData). Opening such
 // a file brings the balloons back as live, editable balloons, hides the drawn copies (that group) while they are
 // live here, and the next save replaces the drawn copies instead of stacking a second set. Nothing leaves the device.
-import { PL } from './lib.js?v=2.45.0';
-import { S, emit } from './state.js?v=2.45.0';
-import { uid } from './lib.js?v=2.45.0';
+import { PL } from './lib.js?v=2.45.1';
+import { S, emit } from './state.js?v=2.45.1';
+import { uid } from './lib.js?v=2.45.1';
 
 export const OCG_NAME = 'PDF Studio ISIR balloons';
 export const PROP = 'PSBalloons';
