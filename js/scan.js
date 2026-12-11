@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.1';
-import { S, emit, checkpoint } from './state.js?v=2.45.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.1';
-import { icon } from './icons.js?v=2.45.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.1';
-import { scrollToPage } from './viewer.js?v=2.45.1';
-import * as Live from './livescan.js?v=2.45.1';
+import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.2';
+import { S, emit, checkpoint } from './state.js?v=2.45.2';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.2';
+import { icon } from './icons.js?v=2.45.2';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.2';
+import { scrollToPage } from './viewer.js?v=2.45.2';
+import * as Live from './livescan.js?v=2.45.2';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -849,7 +849,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.45.1').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=2.45.2').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
