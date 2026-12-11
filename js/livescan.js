@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.45.5';
-import { S, emit } from './state.js?v=2.45.5';
-import { toast } from './ui.js?v=2.45.5';
-import { icon } from './icons.js?v=2.45.5';
-import { showEmpty, updateChrome } from './app.js?v=2.45.5';
-import { scrollToPage } from './viewer.js?v=2.45.5';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans } from './scan.js?v=2.45.5';
-import * as Report from './report.js?v=2.45.5';
-import * as Ocr from './ocr.js?v=2.45.5';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.45.6';
+import { S, emit } from './state.js?v=2.45.6';
+import { toast } from './ui.js?v=2.45.6';
+import { icon } from './icons.js?v=2.45.6';
+import { showEmpty, updateChrome } from './app.js?v=2.45.6';
+import { scrollToPage } from './viewer.js?v=2.45.6';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans } from './scan.js?v=2.45.6';
+import * as Report from './report.js?v=2.45.6';
+import * as Ocr from './ocr.js?v=2.45.6';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -82,7 +82,7 @@ export async function openLive(opts = {}) {
     hintEl, errBox,
     el('div', { class: 'cam-bottom' },
       el('div', { class: 'cam-row cam-zoomrow' }, zoomRow, flashB),
-      photo ? null : el('div', { class: 'cam-row' }, kindControls((k) => cam?.hint(k === 'book' ? 'Book: both facing pages in the frame – they become two pages' : k === 'id' ? 'ID card: the front first, then the back – both on one page, true size' : 'Document: one page per photo'))),
+      photo ? null : el('div', { class: 'cam-row' }, kindControls((k) => cam?.hint(k === 'book' ? 'Book: both facing pages in the frame – they become two pages' : k === 'id' ? 'ID card: the front first, then the back – both on one page, true size' : 'Document: one page per photo', 3000))),
       photo ? null : el('div', { class: 'cam-row' }, modes),
       el('div', { class: 'cam-row' }, retake,
         el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-photos', html: icon('image') + '<span>Photos</span>' }),
@@ -92,11 +92,15 @@ export async function openLive(opts = {}) {
   cam = { root, video, svg, poly, dots, hintEl, arc, shot, autoB, thumb, doneB, retake, errBox, auto: !photo, photo, review: photo || reviewPref(), pending: null, pages: [], hist: [], shown: null, raw: null, cost: 0, lastSig: null, lastQuad: null, busy: false, timer: 0, vw: 0, vh: 0 };
   if (photo) { root.classList.add('photo'); shot.setAttribute('aria-label', 'Take the photo'); retake.remove(); }
   const c = cam;
-  const hint = (t) => { if (c.hintEl.textContent !== t) c.hintEl.textContent = t; };
+  // (hold: a message to be read – what Book / ID card mean – stays a few seconds before the live status takes over, 2.45.6)
+  // (2.45.6) a message about something done (a tap, a page added, Book chosen) stays readable a moment; the camera's
+  // own running status (hold still, move back…) waits for it instead of replacing it at once
+  const hint = (t, hold = 1800) => { c.hintHold = t ? performance.now() + hold : 0; if (c.hintEl.textContent !== t) c.hintEl.textContent = t; };
   c.hint = hint;
+  c.status = (t) => { if (performance.now() < (c.hintHold || 0)) return; if (c.hintEl.textContent !== t) c.hintEl.textContent = t; };
   shot.onclick = () => capture('hand');
   flashB.onclick = () => { const order = ['auto', 'on', 'off'], m = order[(order.indexOf(flashPref()) + 1) % 3]; try { localStorage.setItem(FLASH_KEY, m); } catch { } showFlash(); setTorch(m === 'on', m === 'on' ? 'Light on' : m === 'off' ? 'Light off' : 'Light: turns on by itself when the page is too dark'); };
-  autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.textContent = 'Auto capture: ' + (c.auto ? 'on' : 'off'); c.hist = []; };
+  autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.textContent = 'Auto capture: ' + (c.auto ? 'on' : 'off'); c.hist = []; c.hintHold = 0; }; // (a tap: the camera's advice shows again at once)
   retake.onclick = () => retakeLast();
   reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = 'Check each page: ' + (c.review ? 'on' : 'off'); };
   doneB.onclick = () => closeLive(); thumb.onclick = () => closeLive();
@@ -255,7 +259,7 @@ function update(q, img, qSmall, now) {
   if (!q) {
     c.lost ??= now; c.hist = []; progress(0);
     if (now - c.lost > 300) { c.shown = null; draw(null); }
-    if (!c.error) c.hint(c.pages.length ? 'Ready for the next page' : 'Point at a page – the whole page in view');
+    if (!c.error) c.status(c.pages.length ? 'Ready for the next page' : 'Point at a page – the whole page in view');
     return;
   }
   c.lost = null;
@@ -265,21 +269,21 @@ function update(q, img, qSmall, now) {
   let since = now; for (let i = c.hist.length - 1; i >= 0 && maxMove(c.hist[i].q, q) < diag * STILL_TOL; i--) since = c.hist[i].t;
   const still = now - since;
   const edge = q.some(([x, y]) => x < c.vw * 0.01 || y < c.vh * 0.01 || x > c.vw * 0.99 || y > c.vh * 0.99);
-  if (edge) { draw(c.shown, 'found'); progress(0); c.hint('Move back a little – the whole page should be in view'); return; }
+  if (edge) { draw(c.shown, 'found'); progress(0); c.status('Move back a little – the whole page should be in view'); return; }
   const prob = still > 250 ? quality(q, img, qSmall, now) : null; c.prob = prob && { msg: prob, t: now };
-  if (!c.auto) { draw(c.shown, prob ? 'warn' : 'found'); progress(0); c.hint(prob ? prob + ' (or tap the button to capture now)' : 'Page found – tap the button to capture'); return; }
+  if (!c.auto) { draw(c.shown, prob ? 'warn' : 'found'); progress(0); c.status(prob ? prob + ' (or tap the button to capture now)' : 'Page found – tap the button to capture'); return; }
   const sig = still > STILL_MS * 0.5 ? signature(img, qSmall) : null;
-  if (sig && samePage(sig, c.lastSig)) { draw(c.shown, 'done'); progress(0); c.hint(`Page ${c.pages.length} captured – show the next page`); return; }
+  if (sig && samePage(sig, c.lastSig)) { draw(c.shown, 'done'); progress(0); c.status(`Page ${c.pages.length} captured – show the next page`); return; }
   if (prob) {
     // waiting for a better picture; held still long enough, it is taken anyway (and said so)
     draw(c.shown, 'warn'); progress(Math.min(1, still / (STILL_MS * GIVE_UP)) * 0.5);
     if (still >= STILL_MS * GIVE_UP && sig) { capture('auto', sig, prob); return; }
-    c.hint(prob); return;
+    c.status(prob); return;
   }
   draw(c.shown, still > 150 ? 'still' : 'found');
   progress(Math.min(1, still / STILL_MS));
   if (still >= STILL_MS && sig) { capture('auto', sig); return; }
-  c.hint(still > 150 ? 'Hold still…' : 'Page found – hold still');
+  c.status(still > 150 ? 'Hold still…' : 'Page found – hold still');
 }
 
 // what would make this page hard to read, in a few words – or null
@@ -396,12 +400,12 @@ async function keepPending(enhanced) {
   }
   const got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced });
   c.lastSig = p.sig;
-  if (got.front) { c.retake.hidden = false; c.hint('Front of the card kept – now turn it over and capture the back'); navigator.vibrate?.(30); return; }
+  if (got.front) { c.retake.hidden = false; c.hint('Front of the card kept – now turn it over and capture the back', 2500); navigator.vibrate?.(30); return; }
   const shotId = Date.now(); for (const x of got.pages) x.shot = shotId; // (Retake takes back the whole shot: a book's two pages)
   const r = got.pages.at(-1); c.pages.push(...got.pages);
   c.thumb.classList.remove('empty'); c.thumb.querySelector('img').src = r.url; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length);
   c.doneB.textContent = `Done (${c.pages.length})`; c.retake.hidden = false;
-  c.hint(got.pages.length > 1 ? `Pages ${c.pages.length - 1} and ${c.pages.length} added (the two sides of the book)` : got.card ? `Page ${c.pages.length} added – both sides of the card` : `Page ${c.pages.length} added${p.found ? '' : ' (no page edge found – the whole picture was used)'}`);
+  c.hint(got.pages.length > 1 ? `Pages ${c.pages.length - 1} and ${c.pages.length} added (the two sides of the book)` : got.card ? `Page ${c.pages.length} added – both sides of the card` : `Page ${c.pages.length} added${p.found ? '' : ' (no page edge found – the whole picture was used)'}`, 2500);
   navigator.vibrate?.(30);
 }
 // the check: the cleaned page (or the photo) full screen, with Retake / Keep & next / Done
@@ -565,7 +569,7 @@ async function reviewAct(what) {
 }
 function retakeLast() {
   const c = cam; if (!c || c.busy) return;
-  if (scanKind.front) { scanKind.front = null; c.lastSig = null; c.hist = []; c.retake.hidden = !c.pages.length; c.hint('The card’s front taken back – capture the front again'); return; }
+  if (scanKind.front) { scanKind.front = null; c.lastSig = null; c.hist = []; c.retake.hidden = !c.pages.length; c.hint('The card’s front taken back – capture the front again', 2500); return; }
   if (!c.pages.length) return;
   const shot = c.pages.at(-1).shot;
   do {
@@ -578,5 +582,5 @@ function retakeLast() {
   const last = c.pages.at(-1);
   c.thumb.classList.toggle('empty', !last); if (last) { c.thumb.querySelector('img').src = S.assets.get(last.asset)?.url || ''; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length); }
   c.doneB.textContent = c.pages.length ? `Done (${c.pages.length})` : 'Done'; c.retake.hidden = !c.pages.length;
-  c.hint('Last page removed – hold the page still to capture it again');
+  c.hint('Last page removed – hold the page still to capture it again', 2500);
 }
