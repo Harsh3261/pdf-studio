@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.45.7';
-import { padRect, uid } from './lib.js?v=2.45.7';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.45.8';
+import { padRect, uid } from './lib.js?v=2.45.8';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -72,7 +72,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.45.7');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.45.8');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -128,12 +128,20 @@ export function paragraphOf(all, L, rules = []) {
   const i0 = cand.indexOf(L);
   const P = [L]; let lead = null;
   const gapOk = (g) => g > L.size * 0.9 && g < L.size * 2.2 && (lead == null || Math.abs(g - lead) < lead * 0.12);
+  // the line spacing from the nearer neighbour (2.45.7: tapped on a paragraph's last line, the wider gap to the next
+  // paragraph was taken for it, and the real lines above were left out while the next paragraph's first line came in)
+  { const nb = (d) => { for (let k = i0 + d; k >= 0 && k < cand.length; k += d) { const g = Math.abs(cand[k].y - L.y); if (g >= L.size * 0.3) return near(cand[k], L) && !ruled(cand[k], L) ? g : null; } return null; };
+    const gu = nb(-1), gd = nb(1);
+    if (gu != null && gd != null && gapOk(gu) && gapOk(gd) && Math.abs(gu - gd) >= Math.min(gu, gd) * 0.12) lead = Math.min(gu, gd); }
+  // a line with its own label just left of it on the same baseline ("Intel® is a registered …", a bullet) starts an
+  // item: the rows below it with labels of their own are other items, not more of its lines
+  const labelled = (a) => all.some(b => b !== a && Math.abs(b.y - a.y) < a.size * 0.3 && right(b) <= a.x + 1 && a.x - right(b) < a.size * 3 && b.str.trim());
   // downwards: the next line belongs while the line before it was full (a short line ends the paragraph)
   let maxW = L.w;
   for (let k = i0 + 1; k < cand.length; k++) {
     const prev = P[P.length - 1], nx = cand[k], g = prev.y - nx.y;
     if (g < L.size * 0.3) continue; // (a piece on the same baseline)
-    if (!gapOk(g) || !near(prev, nx) || ruled(prev, nx)) break;
+    if (!gapOk(g) || !near(prev, nx) || ruled(prev, nx) || labelled(nx)) break;
     if (prev.w < Math.max(maxW, nx.w) * 0.8 && P.length >= 1 && right(prev) < Math.max(...P.map(right), right(nx)) - L.size * 2) break; // prev was a paragraph's last line
     if (Math.abs(nx.x - Math.min(...P.slice(P.length > 1 ? 1 : 0).map(a => a.x))) > L.size * 0.6 && P.length > 1) break; // not lined up on the left
     lead ??= g; P.push(nx); maxW = Math.max(maxW, nx.w);
@@ -142,7 +150,7 @@ export function paragraphOf(all, L, rules = []) {
   for (let k = i0 - 1; k >= 0; k--) {
     const first = P[0], pv = cand[k], g = pv.y - first.y;
     if (g < L.size * 0.3) continue;
-    if (!gapOk(g) || !near(pv, first) || ruled(pv, first)) break;
+    if (!gapOk(g) || !near(pv, first) || ruled(pv, first) || labelled(first)) break;
     const maxR = Math.max(...P.map(right), right(pv));
     if (right(pv) < maxR - L.size * 2 && pv.w < maxW * 0.8) break; // a short line: the end of the paragraph above
     // the line we are at was indented (a paragraph's first line): the one above belongs to another paragraph
