@@ -1,6 +1,6 @@
 // 2.45.7: spaces of other kinds typed or pasted into edited text (a no-break space from an iPhone keyboard, a paste or
 // a typing tool) become ordinary spaces – kept, an added sentence could not wrap, ran past the margin and came back as a
-// paragraph of its own, its first space lost ('Inc.TESTROUND'). node tests/fixes2457.mjs [base]
+// paragraph of its own, its first space lost. node tests/fixes2457.mjs [base]
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || 'http://localhost:8080/';

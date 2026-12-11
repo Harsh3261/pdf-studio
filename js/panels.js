@@ -374,7 +374,7 @@ export function openText(o, pv, isNew) {
   ta.addEventListener('input', () => {
     // (2.45.7) spaces of other kinds – a no-break space an iPhone keyboard, a paste or a typing tool may put in – become
     // ordinary spaces: kept, the words around them could not wrap (a whole sentence ran past the margin) and the space
-    // could go missing where the PDF's own font has no such letter ('Inc.TESTROUND')
+    // could go missing where the PDF's own font has no such letter
     if (/[\u00a0\u2007\u202f\u2000-\u200a\u205f\u3000]/.test(ta.value)) { const a = ta.selectionStart, z = ta.selectionEnd; ta.value = ta.value.replace(/[\u00a0\u2007\u202f\u2000-\u200a\u205f\u3000]/g, ' '); try { ta.setSelectionRange(a, z); } catch { } }
     const t = findObj(key, o.id); if (!t) return;
     if ((!changed && !isNew) || inl?.restep) { checkpoint(); if (inl) inl.restep = false; } // (typing after a style change is a step of its own to undo)
