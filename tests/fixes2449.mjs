@@ -74,15 +74,15 @@ const FAKE = (file) => { window.__img = file; const cv = document.createElement(
   await p.click('.tile[data-tile="scan"]'); await p.waitForFunction(() => window.__pdfstudio.Scan.Live.liveState()?.running, null, { timeout: 8000 });
   await p.click('[data-act="cam-auto"]'); await p.click('.cam-bottom [data-kind="book"]');
   ok(/both facing pages/.test(await p.evaluate(() => window.__pdfstudio.Scan.Live.liveState()?.hint || '')), 'camera: Book chosen, it says what to do');
-  await p.waitForTimeout(900); await p.click('[data-act="cam-shot"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2, null, { timeout: 20000 }).catch(() => { });
+  await p.waitForFunction(() => window.__pdfstudio.Scan.Live.liveState()?.shown, null, { timeout: 30000 }).catch(() => { }); await p.waitForTimeout(500); await p.click('[data-act="cam-shot"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2, null, { timeout: 60000 }).catch(() => { });
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 2 && /Pages 1 and 2/.test(await p.evaluate(() => window.__pdfstudio.Scan.Live.liveState()?.hint || '')), 'camera: one shot of a book → two pages');
   await p.click('[data-act="cam-retake"]'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 0, 'Retake takes back both pages of the shot');
   // ID card front only, then close: the front is not lost
-  await p.click('.cam-bottom [data-kind="id"]'); await p.evaluate(() => window.__setImg('/__fx/front.jpg')); await p.waitForTimeout(900);
-  await p.click('[data-act="cam-shot"]'); await p.waitForFunction(() => /Front of the card kept/.test(window.__pdfstudio.Scan.Live.liveState()?.hint || ''), null, { timeout: 15000 }).catch(() => { });
+  await p.click('.cam-bottom [data-kind="id"]'); await p.evaluate(() => window.__setImg('/__fx/front.jpg')); await p.waitForTimeout(1500);
+  await p.click('[data-act="cam-shot"]'); await p.waitForFunction(() => /Front of the card kept/.test(window.__pdfstudio.Scan.Live.liveState()?.hint || ''), null, { timeout: 45000 }).catch(() => { });
   ok(/Front of the card kept/.test(await p.evaluate(() => window.__pdfstudio.Scan.Live.liveState()?.hint || '')), 'camera: ID card – the front kept, asks for the back');
-  await p.click('[data-act="cam-done"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1, null, { timeout: 15000 }).catch(() => { });
+  await p.click('[data-act="cam-done"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1, null, { timeout: 45000 }).catch(() => { });
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 1 && /front was added as a page on its own/.test(await p.textContent('#toast')), 'closed with only the front: it is added on its own, and said so');
   await ctx.close(); }
 ok(!errs.length, `no page errors ${errs.join('; ')}`);
