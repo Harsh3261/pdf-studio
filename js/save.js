@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.44.9';
-import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.44.9';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.44.9';
-import * as Flow from './flow.js?v=2.44.9';
-import * as SH from './shapes.js?v=2.44.9';
-import * as UserFonts from './userfonts.js?v=2.44.9';
-import * as DocFonts from './docfonts.js?v=2.44.9';
-import * as Marks from './marks.js?v=2.44.9';
-import * as DocInfo from './docinfo.js?v=2.44.9';
-import * as IsirData from './isirdata.js?v=2.44.9';
-import * as Measure from './measure.js?v=2.44.9';
+import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.45.0';
+import { S, srcById, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.45.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.45.0';
+import * as Flow from './flow.js?v=2.45.0';
+import * as SH from './shapes.js?v=2.45.0';
+import * as UserFonts from './userfonts.js?v=2.45.0';
+import * as DocFonts from './docfonts.js?v=2.45.0';
+import * as Marks from './marks.js?v=2.45.0';
+import * as DocInfo from './docinfo.js?v=2.45.0';
+import * as IsirData from './isirdata.js?v=2.45.0';
+import * as Measure from './measure.js?v=2.45.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -345,7 +345,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=2.44.9'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=2.45.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -425,7 +425,7 @@ async function markLook(doc, page, e, bo, imgCache) {
     let pic = null;
     if (pa.mime === 'image/jpeg' && !pa.bw) pic = (await imgCache.get(bo.asset))?.ref;
     if (!pic) pic = doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Length: pa.bytes.length }), pa.bytes)); // (black & white: the page's PNG as it is – the page shows a 1-bit copy)
-    const look = { v: 1, mode: e.look.mode, contrast: e.look.contrast, sharpen: e.look.sharpen, adj: e.look.adj || null, pic: pa.mime, bw: !!pa.bw, w: pa.w, h: pa.h };
+    const look = { v: 1, mode: e.look.mode, contrast: e.look.contrast, sharpen: e.look.sharpen, adj: e.look.adj || null, pic: pa.mime, bw: !!pa.bw, w: pa.w, h: pa.h, ...(e.ocr?.words?.length ? { ocr: e.ocr } : {}) }; // (its read words too: the page's invisible text comes back with it, 2.45.0)
     page.node.set(PL.PDFName.of('PDFStudioScan'), doc.context.obj({ Src: src, Pic: pic, Look: PL.PDFHexString.fromText(JSON.stringify(look)) }));
   } catch (err) { console.warn('the scan’s original could not be kept in the file', err); }
 }
@@ -566,7 +566,7 @@ function createField(doc, page, o, warn) {
 export class SaveError extends Error { }
 
 export async function buildPdf(opts = {}) {
-  const { flattenAnnots = false, flattenForms = false, compress = null, progress = () => { }, author } = opts;
+  const { flattenAnnots = false, flattenForms = false, compress = null, progress = () => { }, author, noScanOriginals = false } = opts;
   const warnings = [];
   const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
   if (!S.pages.length) throw new SaveError('There are no pages to save.');
@@ -651,7 +651,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.44.9');
+        const TS = await import('./textstrip.js?v=2.45.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -697,7 +697,7 @@ export async function buildPdf(opts = {}) {
     for (const o of objs) if (o.base) await drawContent(base, page, o, fonts, imgCache);
     // a scanned page with nothing on it but its picture: its picture as taken and its look kept in the file, so the look
     // can still be changed when the file is opened here again (2.44.8; Settings can turn this off – smaller files)
-    if (e.look?.src && !e.src && !e.crop && !wm && objs0.length === 1 && objs0[0].base && keepScanOriginals()) await markLook(base, page, e, objs0[0], imgCache);
+    if (e.look?.src && !e.src && !e.crop && !wm && objs0.length === 1 && objs0[0].base && keepScanOriginals() && !noScanOriginals) await markLook(base, page, e, objs0[0], imgCache);
     for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || !te.includes(o))) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
     for (const o of objs) {
       if (o.base) continue;
@@ -839,6 +839,8 @@ async function applyRedactions(bytes, reds, progress, warn) {
 }
 
 // ---------- image recompression ----------
+// Fit for email (2.45.0): steps from light to strong, tried in turn until the file is under the size asked for
+export const FIT_STEPS = [{ noOrig: true }, { max: 2400, q: 0.8 }, { max: 1800, q: 0.72 }, { max: 1500, q: 0.65, flate: true }, { max: 1200, q: 0.6, flate: true }, { max: 1000, q: 0.52, flate: true }, { max: 800, q: 0.45, flate: true }];
 export const COMPRESS = { medium: { max: 1800, q: 0.72, flate: false, label: 'Balanced' }, strong: { max: 1200, q: 0.6, flate: true, label: 'Strong' } };
 function a85(u8) {
   const s = new TextDecoder('latin1').decode(u8).replace(/\s+/g, '').replace(/^<~/, '').replace(/~>.*$/, '');
@@ -864,7 +866,7 @@ async function inflate(bytes) {
   return new Uint8Array(await new Response(ds).arrayBuffer());
 }
 async function recompressImages(doc, presetKey, warn) {
-  const P = COMPRESS[presetKey]; if (!P) return;
+  const P = typeof presetKey === 'object' ? presetKey : COMPRESS[presetKey]; if (!P) return; // (a level of its own: Fit for email, 2.45.0)
   const ctx = doc.context;
   let done = 0, saved = 0;
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) {

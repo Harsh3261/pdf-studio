@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as Flow from './flow.js?v=2.44.9';
-import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.44.9';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState } from './state.js?v=2.44.9';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.44.9';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.44.9';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.44.9';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, SaveError, keepScanOriginals } from './save.js?v=2.44.9';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.44.9';
-import * as Basics from './basics.js?v=2.44.9';
-import * as Recent from './recent.js?v=2.44.9';
-import * as Ocr from './ocr.js?v=2.44.9';
-import * as Isir from './isir.js?v=2.44.9';
-import * as DocFonts from './docfonts.js?v=2.44.9';
-import * as UserFonts from './userfonts.js?v=2.44.9';
-import * as Compare from './compare.js?v=2.44.9';
-import * as Marks from './marks.js?v=2.44.9';
-import * as DocInfo from './docinfo.js?v=2.44.9';
-import { icon } from './icons.js?v=2.44.9';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.44.9';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.44.9';
-import { startScan, adjustPage } from './scan.js?v=2.44.9';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.44.9';
+import * as Flow from './flow.js?v=2.45.0';
+import { $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce } from './lib.js?v=2.45.0';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState } from './state.js?v=2.45.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.45.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.45.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.45.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=2.45.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.45.0';
+import * as Basics from './basics.js?v=2.45.0';
+import * as Recent from './recent.js?v=2.45.0';
+import * as Ocr from './ocr.js?v=2.45.0';
+import * as Isir from './isir.js?v=2.45.0';
+import * as DocFonts from './docfonts.js?v=2.45.0';
+import * as UserFonts from './userfonts.js?v=2.45.0';
+import * as Compare from './compare.js?v=2.45.0';
+import * as Marks from './marks.js?v=2.45.0';
+import * as DocInfo from './docinfo.js?v=2.45.0';
+import { icon } from './icons.js?v=2.45.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.45.0';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.45.0';
+import { startScan, adjustPage } from './scan.js?v=2.45.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.45.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -41,7 +41,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=2.44.9').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=2.45.0').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -55,8 +55,8 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=2.44.9').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=2.44.9').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=2.45.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=2.45.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
@@ -67,8 +67,8 @@ export function action(a) {
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
     case 'isir': return Isir.openIsir(build);
-    case 'pdfa': return import('./pdfa.js?v=2.44.9').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=2.44.9').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=2.45.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=2.45.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -1113,7 +1113,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.44.9');
+    const W = await import('./word.js?v=2.45.0');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
@@ -1126,7 +1126,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   busy('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=2.44.9');
+    const X = await import('./toexcel.js?v=2.45.0');
     const d = await X.pdfToXlsx(r.bytes, { onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1235,7 +1235,7 @@ export function openSave(opts = {}) {
       let lockNote = '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=2.44.9');
+        const P = await import('./pdfa.js?v=2.45.0');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
@@ -1359,6 +1359,27 @@ function openExport(focus = 'save') {
         reportWarnings(r.warnings);
       },
     })), cres);
+    // one tap: under a size (2.45.0) – the lightest step that gets there is used, so the pictures lose no more than they must
+    const fres = el('div', { class: 'result', 'data-fit': 'result' });
+    const fit = async (mb) => {
+      const lim = mb * 1024 * 1024; let best = null, used = null;
+      const set = (t) => { fres.textContent = t; };
+      set('Checking the size…');
+      const first = await build({ ...saveOpts, compress: null, skipRedactConfirm: true }); if (!first) { set(''); return; }
+      if (first.bytes.length <= lim) { set(`${fmtBytes(first.bytes.length)} – already under ${mb} MB, nothing to shrink.`); await deliver(first.bytes, outName(''), false); return; }
+      best = first;
+      for (const [i, st] of FIT_STEPS.entries()) {
+        set(`${fmtBytes(first.bytes.length)} – making it smaller (step ${i + 1} of ${FIT_STEPS.length})…`);
+        const r = await build({ ...saveOpts, compress: st.noOrig ? null : st, noScanOriginals: true, skipRedactConfirm: true, progress: () => { } }); if (!r) { set(''); return; }
+        if (r.bytes.length < best.bytes.length) { best = r; used = i; }
+        if (r.bytes.length <= lim) break;
+      }
+      const under = best.bytes.length <= lim;
+      set(under ? `${fmtBytes(first.bytes.length)} → ${fmtBytes(best.bytes.length)} – under ${mb} MB${used === 0 ? ' (the scanned photos kept for re-adjusting left out; pictures untouched)' : ''}.` : `${fmtBytes(first.bytes.length)} → ${fmtBytes(best.bytes.length)}: as small as it goes without making the pages unreadable – still over ${mb} MB (its text and drawings cannot be shrunk). Split it with Pages → Organize, or send it as a link.`);
+      fres.classList.toggle('warn', !under);
+      await deliver(best.bytes, outName(best === first ? '' : '-email'), false);
+    };
+    cp.append(el('h3', { text: 'Fit for email' }), el('div', { class: 'row', 'data-fit': 'row' }, ...[5, 10, 20].map(mb => el('button', { type: 'button', class: 'btn', 'data-fit-mb': String(mb), text: `Under ${mb} MB`, onclick: () => fit(mb) }))), fres);
     b.append(cp);
 
     const im = el('div', { class: 'section', id: 'sec-images' }, el('h3', { text: 'Pages to images' }));
