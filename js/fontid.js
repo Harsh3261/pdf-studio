@@ -5,7 +5,7 @@
 //   near     – not bundled; the closest look-alike is used, and the app says so
 //   guess    – a real name, but not one we know: nearest by its style (serif / sans / mono), say so
 //   unknown  – the PDF only carries a made-up name (subset tag, "CIDFont+F1", "T3" …): can't be identified, user picks
-import { FAMILIES } from './state.js?v=2.45.9';
+import { FAMILIES } from './state.js?v=2.46.0';
 
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 // [pattern on the normalised name, family, kind]; first match wins, so specific names come before general ones
@@ -64,6 +64,11 @@ export function identifyFont(rawName, info = {}, styleFamily = '') {
   const key = norm(base);
   const st = styleOf(stripped, info);
   const byStyle = info?.isMonospace || /mono|courier/i.test(styleFamily) ? 'mono' : (info?.isSerifFont || /serif/i.test(styleFamily)) && !/sans/i.test(styleFamily) ? 'serif' : 'sans';
+  // TeX's fonts (Computer Modern, Latin Modern, cm-super): short code names like CMR10 read as unnamed, and their
+  // flags often do not say serif – a letter added to a LaTeX paper came out sans (2.46.0)
+  const tex = /^(cm(?:ss|ssbx|ssi|ssdc|ssq)\d|lmsans|sfss)/.test(key) ? 'sans' : /^(cmtt|cmsltt|cmitt|cmvtt|lmmono|sftt)/.test(key) ? 'mono'
+    : /^(cm(?:r|bx|ti|sl|b|csc|u|dunh|fib|ff|mi|bxti|bxsl)\d|lmroman|sfrm|sfbx|sfti|sfsl|sfcc)/.test(key) ? 'serif' : null;
+  if (tex) return { kind: 'guess', pdfName: stripped, shown: prettyName(stripped), family: tex, ...st };
   if (!key || UNNAMED.test(base.replace(/\s/g, '')) || /^[a-z]{1,3}\d{1,4}$/i.test(base) || key.length < 3) {
     return { kind: 'unknown', pdfName: stripped || raw || '(none)', shown: null, family: byStyle, ...st };
   }

@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.45.9';
-import { padRect, uid } from './lib.js?v=2.45.9';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.46.0';
+import { padRect, uid } from './lib.js?v=2.46.0';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -78,7 +78,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.45.9');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.46.0');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -141,7 +141,8 @@ export function paragraphOf(all, L, rules = []) {
     if (gu != null && gd != null && gapOk(gu) && gapOk(gd) && Math.abs(gu - gd) >= Math.min(gu, gd) * 0.12) lead = Math.min(gu, gd); }
   // a line with its own label just left of it on the same baseline ("Intel® is a registered …", a bullet) starts an
   // item: the rows below it with labels of their own are other items, not more of its lines
-  const labelled = (a) => all.some(b => b !== a && Math.abs(b.y - a.y) < a.size * 0.3 && right(b) <= a.x + 1 && a.x - right(b) < a.size * 3 && b.str.trim());
+  //  (a label is short – a word or a mark: the line across a narrow gutter in the next column is not one, 2.46.0)
+  const labelled = (a) => all.some(b => b !== a && Math.abs(b.y - a.y) < a.size * 0.3 && right(b) <= a.x + 1 && a.x - right(b) < a.size * 3 && b.str.trim() && b.str.trim().length <= 14 && b.w < a.size * 7);
   // downwards: the next line belongs while the line before it was full (a short line ends the paragraph)
   let maxW = L.w;
   for (let k = i0 + 1; k < cand.length; k++) {
