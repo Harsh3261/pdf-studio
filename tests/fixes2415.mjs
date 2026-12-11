@@ -1,4 +1,4 @@
-// 2.41.5 (Satureday's 2.41.4 round): balloon readings — “4.500 inch” keeps its unit (not mm); a part number (HC-2041)
+// 2.41.5 (the 2.41.4 phone round): balloon readings — “4.500 inch” keeps its unit (not mm); a part number (HC-2041)
 // is not a dimension; a balloon on a line with no number takes that line (pass / fail), not the next line's dimension.
 // Recent's storage reopens when its connection was closed under it. Escape and a click away close a text being typed
 // even when a bar button has the focus.  node tests/fixes2415.mjs [base]
