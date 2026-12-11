@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.3';
-import { S, emit, checkpoint } from './state.js?v=2.45.3';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.3';
-import { icon } from './icons.js?v=2.45.3';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.3';
-import { scrollToPage } from './viewer.js?v=2.45.3';
-import * as Live from './livescan.js?v=2.45.3';
+import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.4';
+import { S, emit, checkpoint } from './state.js?v=2.45.4';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.4';
+import { icon } from './icons.js?v=2.45.4';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.4';
+import { scrollToPage } from './viewer.js?v=2.45.4';
+import * as Live from './livescan.js?v=2.45.4';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -260,6 +260,11 @@ function autoColor(img, d, out, w, h, bg, contrast, sharpen, opts) {
   // the paper's colour: the bright pixels near the paper's own brightness → gains that make it neutral (bounded)
   let pr = 0, pg = 0, pb = 0, pn = 0;
   for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) { const o = (y * w + x) * 4, Y = 0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]; if (Y > 0.88 * bg(x, y)) { pr += src[o]; pg += src[o + 1]; pb += src[o + 2]; pn++; } }
+  // (2.45.4) a picture with little or no paper in it (a scene, not a page): evening out the light as on paper flattened it
+  // and it came out dull – it gets a photo's own touch instead: its darkest and brightest stretched to the full range,
+  // a little more colour and crispness, its light and shade kept
+  if (photo) { let pap = 0, all = 0; for (let i = 0; i < w * h * 4; i += 28) { const r = src[i], g = src[i + 1], b = src[i + 2], Y = 0.299 * r + 0.587 * g + 0.114 * b; all++; if (Y > 165 && Math.max(r, g, b) - Math.min(r, g, b) < 28) pap++; }
+    if (pap / all < 0.3) return scene(src, d, out, w, h, contrast, sharpen); } // (paper: light and nearly colourless – a page photo has a lot of it)
   const pm = pn ? (pr + pg + pb) / (3 * pn) : 1, gR = pn ? clamp(pm / (pr / pn), 0.82, 1.22) : 1, gG = pn ? clamp(pm / (pg / pn), 0.82, 1.22) : 1, gB = pn ? clamp(pm / (pb / pn), 0.82, 1.22) : 1;
   const WT = photo ? 242 : 250, sat = photo ? 1 : 1.06, curve = photo ? 1 : 1.05 + 0.25 * contrast, bpN = photo ? 0 : WT * (0.06 + 0.12 * contrast);
   const Y2 = new Float32Array(w * h);
@@ -277,6 +282,20 @@ function autoColor(img, d, out, w, h, bg, contrast, sharpen, opts) {
     d[o] = r; d[o + 1] = g; d[o + 2] = b; Y2[i] = Yt;
   }
   if (sharpen > 0) { const bl = boxBlur(Y2, w, h, 1), amt = sharpen * (photo ? 0.6 : 1.0); for (let i = 0, o = 0; i < Y2.length; i++, o += 4) { const k = amt * (Y2[i] - bl[i]); if (Math.abs(k) < 1.5) continue; d[o] += k; d[o + 1] += k; d[o + 2] += k; } }
+  return out;
+}
+function scene(src, d, out, w, h, contrast, sharpen) {
+  const hist = new Uint32Array(256); let n = 0;
+  for (let i = 0; i < w * h * 4; i += 16) { hist[(0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2]) | 0]++; n++; }
+  const pct = (q) => { let a = 0; for (let v = 0; v < 256; v++) { a += hist[v]; if (a >= q * n) return v; } return 255; };
+  const lo = Math.min(pct(0.005), 60), hi = Math.max(pct(0.995), 180), span = Math.max(40, hi - lo), sat = 1.06 + 0.08 * contrast;
+  const Y2 = new Float32Array(w * h);
+  for (let i = 0, o = 0; i < w * h; i++, o += 4) {
+    let r = (src[o] - lo) * 255 / span, g = (src[o + 1] - lo) * 255 / span, b = (src[o + 2] - lo) * 255 / span;
+    const Y = 0.299 * r + 0.587 * g + 0.114 * b; r = Y + (r - Y) * sat; g = Y + (g - Y) * sat; b = Y + (b - Y) * sat;
+    d[o] = r; d[o + 1] = g; d[o + 2] = b; Y2[i] = Y;
+  }
+  if (sharpen > 0) { const bl = boxBlur(Y2, w, h, 1), amt = 0.5 * sharpen; for (let i = 0, o = 0; i < Y2.length; i++, o += 4) { const k = amt * (Y2[i] - bl[i]); if (Math.abs(k) < 2) continue; d[o] += k; d[o + 1] += k; d[o + 2] += k; } }
   return out;
 }
 function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
@@ -849,7 +868,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.45.3').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=2.45.4').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

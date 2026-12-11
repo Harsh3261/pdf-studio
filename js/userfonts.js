@@ -2,10 +2,10 @@
 // Recent files), appear in every font menu under "Your fonts", draw on screen, are matched first when you tap
 // existing text set in that font, and are embedded when you save. The font's own licence flags are respected: a font
 // that forbids embedding is refused, and one that forbids subsetting is embedded whole.
-import { el, $, fontkit, idbTx, idbReq } from './lib.js?v=2.45.3';
-import { FAMILIES } from './state.js?v=2.45.3';
-import { modal, toast, busy } from './ui.js?v=2.45.3';
-import { icon } from './icons.js?v=2.45.3';
+import { el, $, fontkit, idbTx, idbReq } from './lib.js?v=2.45.4';
+import { FAMILIES } from './state.js?v=2.45.4';
+import { modal, toast, busy } from './ui.js?v=2.45.4';
+import { icon } from './icons.js?v=2.45.4';
 
 const MAX_FILE = 20e6, MAX_TOTAL = 80e6, MAX_FONTS = 48;
 const recs = new Map();   // id → record (bytes are a plain sfnt ArrayBuffer)
