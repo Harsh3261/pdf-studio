@@ -1,4 +1,4 @@
-// 2.41.3 (from Satureday's 2.41.2 tests): B with nothing chosen bolds the whole text even in a PDF's own font (no
+// 2.41.3 (from the 2.41.2 phone tests): B with nothing chosen bolds the whole text even in a PDF's own font (no
 // bold face: its look-alike's bold, said in the bar); undo / redo restore per-word styles exactly; typing at the start of
 // a bold word is plain, deleting across a bold/plain boundary keeps the rest's style; an edit that runs over other
 // text (a cell grown into the next) is marked red with a label and noted on Save; on a phone, closing the big
