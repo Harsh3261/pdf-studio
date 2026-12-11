@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.44.9';
-import { S, emit, checkpoint } from './state.js?v=2.44.9';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.44.9';
-import { icon } from './icons.js?v=2.44.9';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.44.9';
-import { scrollToPage } from './viewer.js?v=2.44.9';
-import * as Live from './livescan.js?v=2.44.9';
+import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.45.0';
+import { S, emit, checkpoint } from './state.js?v=2.45.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.45.0';
+import { icon } from './icons.js?v=2.45.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.45.0';
+import { scrollToPage } from './viewer.js?v=2.45.0';
+import * as Live from './livescan.js?v=2.45.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -726,6 +726,7 @@ async function addPage() {
       }, { kind: 'scan-done', compact: true });
       return;
     }
+    readScans(); // (its words read in the background: searchable when saved)
     const n = got.pages.at(-1)?.n, what = got.pages.length > 1 ? `Pages ${n - 1} and ${n} (the two sides of the book)` : got.card ? `Page ${n} (both sides of the card)` : `Page ${n}`;
     openSheet(got.pages.length > 1 ? 'Pages added' : 'Page added', (b) => {
       b.append(el('p', { class: 'hint', text: `${what} added to ${S.fileName || 'the PDF'}.` }),
@@ -749,8 +750,8 @@ export async function restoreLooks(bytes, entries) {
     try {
       const pg = pages[i], m = pg.node.lookupMaybe(N('PDFStudioScan'), PL.PDFDict); if (!m) continue;
       const res = pg.node.Resources(), fonts = res?.lookupMaybe(N('Font'), PL.PDFDict), xo = res?.lookupMaybe(N('XObject'), PL.PDFDict);
-      if (fonts?.keys().length || (xo && xo.keys().length !== 1) || pg.node.Annots()?.size()) continue; // (written on since: shown as saved)
       const look = JSON.parse(m.lookup(N('Look')).decodeText());
+      if ((fonts?.keys().length && !look.ocr) || (xo && xo.keys().length !== 1) || pg.node.Annots()?.size()) continue; // (written on since: shown as saved; the only words a kept page may have are its read ones)
       const raw = (k) => { const st = m.lookup(N(k)); return st instanceof PL.PDFRawStream ? st.contents : null; };
       const sb = raw('Src'), pb = raw('Pic'); if (!sb || !pb) continue;
       const sid = uid('a'), pid = uid('a'), pm = look.bw ? 'image/png' : (look.pic || 'image/jpeg');
@@ -760,7 +761,7 @@ export async function restoreLooks(bytes, entries) {
       const { width: w, height: h } = pg.getMediaBox(), e = entries[i];
       Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: true, rot: (pg.getRotation().angle || 0) % 360,
         look: { src: sid, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: look.adj || { ...ADJ0 } },
-        objs: [{ id: uid(), type: 'image', asset: pid, rot: 0, rect: [0, 0, w, h], base: true }] });
+        objs: [{ id: uid(), type: 'image', asset: pid, rot: 0, rect: [0, 0, w, h], base: true }], ...(look.ocr ? { ocr: look.ocr } : {}) });
       n++;
     } catch (err) { console.warn('a scanned page could not be taken back', err); }
   }
@@ -840,4 +841,37 @@ export function spreadQuad(img, q0) {
   const l = ok(L), r = ok(R); if (!l && !r) return q;
   const clampP = ([x, y]) => [Math.min(W - 1, Math.max(0, x)), Math.min(H - 1, Math.max(0, y))];
   return (l >= r ? [L[0], tr, br, L[3]] : [tl, R[1], R[2], bl]).map(clampP);
+}
+
+// ---------------- after scanning (2.45.0) ----------------
+// The scanned pages' words are read in the background as soon as the camera is closed (or a page from the library is
+// added), so the saved PDF can be searched and its words copied in any app – no step to remember. While the camera is
+// open nothing is read (it would slow the camera down).
+export function readScans() {
+  if (Live.liveState()?.running) return;
+  import('./ocr.js?v=2.45.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+}
+// A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
+// "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
+// be changed when saving as always.
+export function scanName(e, date = new Date()) {
+  const d = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const words = e?.ocr?.words || [], H = e?.blank?.h || 792, lines = new Map();
+  for (const w of words) { const L = lines.get(w.l) || { ws: [], h: 0, y: 0, c: 0 }; L.ws.push(w); lines.set(w.l, L); }
+  let best = null;
+  for (const L of lines.values()) {
+    L.ws.sort((a, b) => a.a[0] - b.a[0]);
+    const y = L.ws.reduce((s, w) => s + w.a[1], 0) / L.ws.length; if (y < H * 0.55) continue; // (the top part of the page only)
+    const real = L.ws.filter(w => /^[A-Za-z][A-Za-z'’-]{2,}$/.test(w.t.replace(/[.,:;]+$/, '')) && (w.c ?? 100) >= 70);
+    if (real.length < 2) continue;
+    const h = L.ws.reduce((s, w) => s + w.h, 0) / L.ws.length, score = h * (1 + 0.15 * (y / H));
+    if (!best || score > best.score) best = { score, text: L.ws.map(w => w.t).join(' ') };
+  }
+  let t = (best?.text || '').replace(/[^A-Za-z0-9&'’ -]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (t.length > 48) t = t.slice(0, 48).replace(/\s+\S*$/, '');
+  return `${d} ${t || 'Scan'}.pdf`;
+}
+function nameFromScan(e) {
+  if (e !== S.pages[0] || S.fileName !== 'Scan.pdf' || !e.scan) return;
+  S.fileName = scanName(e); updateChrome(); toast(`Named “${S.fileName}” – the name can be changed when saving.`);
 }

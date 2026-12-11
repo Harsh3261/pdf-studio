@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.44.9';
-import { S, emit } from './state.js?v=2.44.9';
-import { toast } from './ui.js?v=2.44.9';
-import { icon } from './icons.js?v=2.44.9';
-import { showEmpty, updateChrome } from './app.js?v=2.44.9';
-import { scrollToPage } from './viewer.js?v=2.44.9';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad } from './scan.js?v=2.44.9';
-import * as Report from './report.js?v=2.44.9';
-import * as Ocr from './ocr.js?v=2.44.9';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.45.0';
+import { S, emit } from './state.js?v=2.45.0';
+import { toast } from './ui.js?v=2.45.0';
+import { icon } from './icons.js?v=2.45.0';
+import { showEmpty, updateChrome } from './app.js?v=2.45.0';
+import { scrollToPage } from './viewer.js?v=2.45.0';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans } from './scan.js?v=2.45.0';
+import * as Report from './report.js?v=2.45.0';
+import * as Ocr from './ocr.js?v=2.45.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -173,6 +173,7 @@ export function closeLive() {
   if (scanKind.front && !c.photo) { const f = scanKind.front; scanKind.front = null; pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false }).then(() => toast('The card’s front was added as a page on its own – no back was taken.')).catch(e => toast('The card’s front could not be added: ' + (e.message || e), true)); }
   const n = c.pages.length;
   if (n && c.photo) { toast(`${n} photo${n > 1 ? 's' : ''} added to the report.`); return; }
+  if (n && !c.photo) setTimeout(() => readScans(), 900); // (the scanned pages' words read in the background, 2.45.0)
   if (n) { setTimeout(() => scrollToPage(S.pages.findIndex(e => e.key === c.pages[0].key)), 60); toast(`${n} page${n > 1 ? 's' : ''} scanned into ${S.fileName || 'the PDF'}. Save when you’re ready.`); setTimeout(() => Ocr.offerAfterScan(c.pages.map(p => p.key)), 400); }
 }
 
