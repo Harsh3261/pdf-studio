@@ -171,8 +171,9 @@ def dark(y0, y1, x0=0.05, x1=0.95):
 print(json.dumps({'title': dark(0.06, 0.12), 'redact': dark(0.47, 0.52, 0.06, 0.48), 'blank': dark(0.2, 0.4)}))`, `${OUT}/a1r.png`]).toString());
     red = { list, txt, ink, out };
   }
-  const iw = red ? +red.list[0]?.[3] : 0, ih = red ? +red.list[0]?.[4] : 0;
-  ok(nRed === 1 && red && iw * ih > 0 && iw * ih <= limit, `${tag} A1 redaction saved (${st.trim().slice(0, 40)}): page image ${iw}×${ih} = ${(iw * ih / 1e6).toFixed(1)} MP, within the ${(limit / 1e6).toFixed(1)} MP limit`);
+  const iw = red ? +red.list[0]?.[3] || 0 : 0, ih = red ? +red.list[0]?.[4] || 0 : 0;
+  // (2.47.0: a text page is redacted as text – no page picture at all; were it a picture, it must fit the canvas limit)
+  ok(nRed === 1 && red && (iw * ih === 0 ? !/SECRET/.test(red.txt) && red.txt.replace(/\s/g, '').length > 3 : iw * ih <= limit), `${tag} A1 redaction saved (${st.trim().slice(0, 40)}): ${iw * ih === 0 ? 'kept as text, no page picture' : `page image ${iw}×${ih} = ${(iw * ih / 1e6).toFixed(1)} MP, within the ${(limit / 1e6).toFixed(1)} MP limit`}`);
   ok(red && !/SECRET/.test(red.txt) && red.ink.title > 0.03 && red.ink.redact > 0.9, `${tag} redacted A1 page is not blank: title block drawn (${((red?.ink.title || 0) * 100).toFixed(0)}% ink), redaction solid (${((red?.ink.redact || 0) * 100).toFixed(0)}%), "SECRET" gone from the text`);
 
   // ---------- 1b. Photo Report circle ----------

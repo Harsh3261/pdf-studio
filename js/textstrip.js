@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.46.9';
+import { PL } from './lib.js?v=2.47.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -314,10 +314,25 @@ function fontWidths(doc, page) {
         const W = look(f.get(N('Widths'))), fc = num(f.get(N('FirstChar'))) ?? 0;
         const fd = look(f.get(N('FontDescriptor'))), miss = fd instanceof PDFDict ? num(fd.get(N('MissingWidth'))) ?? 0 : 0;
         if (W instanceof PDFArray) { const ws = W.asArray().map(num); fn = { two: false, w: (c) => ws[c - fc] ?? miss }; }
+        else fn = standardWidths(f, look); // (one of the 14 standard fonts, not embedded: no /Widths – their widths are known, 2.47.0)
       }
     } catch { fn = null; }
     cache.set(name, fn); return fn;
   };
+}
+// the 14 standard fonts (Helvetica, Times, Courier … not embedded, written without /Widths): widths from their own
+// metrics, codes read through the font's encoding (WinAnsi, or its /Differences) → { two: false, w } | null
+const STD_ALIAS = { Arial: 'Helvetica', 'Arial,Bold': 'Helvetica-Bold', 'Arial,Italic': 'Helvetica-Oblique', 'Arial,BoldItalic': 'Helvetica-BoldOblique', ArialMT: 'Helvetica', 'Arial-BoldMT': 'Helvetica-Bold', TimesNewRoman: 'Times-Roman', 'TimesNewRoman,Bold': 'Times-Bold', 'TimesNewRoman,Italic': 'Times-Italic', TimesNewRomanPSMT: 'Times-Roman', CourierNew: 'Courier', 'CourierNew,Bold': 'Courier-Bold', CourierNewPSMT: 'Courier' };
+const stdCache = new Map();
+function standardWidths(f, look) {
+  const { PDFName, PDFDict, PDFArray, PDFNumber } = PL, N = (k) => PDFName.of(k);
+  let base = f.get(N('BaseFont'))?.decodeText?.() || ''; base = base.replace(/^[A-Z]{6}\+/, ''); base = STD_ALIAS[base] || base;
+  if (!PL.isStandardFont?.(base) && !Object.values(PL.StandardFonts).includes(base)) return null;
+  let E; try { if (!stdCache.has(base)) stdCache.set(base, PL.StandardFontEmbedder.for(base)); E = stdCache.get(base); } catch { return null; }
+  const byCode = new Map(); for (const [, v] of Object.entries(E.encoding.unicodeMappings || {})) if (Array.isArray(v)) byCode.set(v[0], v[1]);
+  const enc = look(f.get(N('Encoding')));
+  if (enc instanceof PDFDict) { const d = look(enc.get(N('Differences'))); if (d instanceof PDFArray) { let c = 0; for (const v0 of d.asArray()) { const v = look(v0); if (v instanceof PDFNumber) c = v.asNumber(); else if (v instanceof PDFName) byCode.set(c++, v.decodeText()); } } }
+  return { two: false, w: (c) => { const g = byCode.get(c); let w = 0; try { w = g ? E.font.getWidthOfGlyph(g) : 0; } catch { } return w || (c === 32 ? 278 : 600); } };
 }
 // a literal or hex string's codes
 function codesOf(e, two) {
@@ -381,3 +396,105 @@ export function kernCells(arr, F, fs, Tc, Tw, M, dxAt) {
 }
 // a show cut by cutCells and moved too: the whole show moved by its first cell's move (as rows are cut, cell by cell)
 function kernText(cutText, k) { return typeof k.lead === 'number' ? cutText.replace(/^\[/, `[${Math.round(k.lead * 10000) / 10000} `).replace(/\] TJ$/, ` ${Math.round(-k.lead * 10000) / 10000}] TJ`) : cutText; }
+
+// ---------- redaction that keeps the page as text (2.46.9) ----------
+// Every letter whose box touches a mark is taken out of the page itself – replaced by a kern of its own advance, so
+// the letters around it keep their places – and the rest of the page stays real text (searchable, selectable, small).
+// → { ok: true, cut: letters taken out } or { ok: false, why } when the page cannot be done safely this way: a picture
+// or a form under a mark, letters touched whose font gives no widths. (Slanted or turned letters are boxed through
+// their own matrix – a box a little too large only takes out more.) The caller
+// then turns that page into a picture, as before (nothing under a mark may survive).
+export function redactPage(doc, page, rects) {
+  const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict, PDFRef, PDFNumber } = PL;
+  const ctx = doc.context, N = (k) => PDFName.of(k), look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
+  const c = page.node.get(N('Contents')), refs = c instanceof PDFArray ? c.asArray() : c ? [c] : [];
+  const parts = [];
+  for (const r of refs) {
+    const st = look(r); if (!(st instanceof PDFStream)) return { ok: false, why: 'contents' };
+    const b = st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getContents();
+    let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    parts.push(t);
+  }
+  const src = parts.join('\n'), list = ops(src), fontW = fontWidths(doc, page);
+  const resX = (() => { try { const res = look(page.node.get(N('Resources'))); return res instanceof PDFDict ? look(res.get(N('XObject'))) : null; } catch { return null; } })();
+  const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  const boxOf = (m, b) => { const p = [ap(m, b[0], b[1]), ap(m, b[2], b[1]), ap(m, b[0], b[3]), ap(m, b[2], b[3])]; const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const hits = (b) => rects.some(r => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1]);
+  const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
+  const hex = (codes, two) => '<' + codes.map(c => c.toString(16).padStart(two ? 4 : 2, '0')).join('') + '>';
+  let ctm = [1, 0, 0, 1, 0, 0], tm = null, tlm = null, TL = 0, Tc = 0, Tw = 0, Th = 1, rise = 0, font = null, fs = 0;
+  const st = [], edits = []; let cut = 0;
+  for (const o of list) {
+    const a = o.args, op = o.op;
+    switch (op) {
+      case 'q': st.push([ctm, TL, Tc, Tw, Th, rise, font, fs]); continue;
+      case 'Q': { const p = st.pop(); if (p) [ctm, TL, Tc, Tw, Th, rise, font, fs] = p; continue; }
+      case 'cm': if (a.length === 6) ctm = mul(a.map(Number), ctm); continue;
+      case 'BT': tm = [1, 0, 0, 1, 0, 0]; tlm = tm.slice(); continue;
+      case 'ET': tm = tlm = null; continue;
+      case 'Tf': font = a[0]?.name || null; fs = +a[1] || 0; continue;
+      case 'Tc': Tc = +a[0] || 0; continue;
+      case 'Tw': Tw = +a[0] || 0; continue;
+      case 'Tz': Th = (+a[0] || 100) / 100; continue;
+      case 'TL': TL = +a[0] || 0; continue;
+      case 'Ts': rise = +a[0] || 0; continue;
+      case 'Td': case 'TD': if (tlm) { if (op === 'TD') TL = -(+a[1] || 0); tlm = mul([1, 0, 0, 1, +a[0] || 0, +a[1] || 0], tlm); tm = tlm.slice(); } continue;
+      case 'Tm': if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } continue;
+      case 'T*': if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } continue;
+      case 'Do': {
+        const x = resX instanceof PDFDict ? look(resX.get(N(a[0]?.name || ''))) : null; if (!(x instanceof PDFStream)) continue;
+        const sub = x.dict.get(N('Subtype'))?.decodeText?.();
+        if (sub === 'Image') { if (hits(boxOf(ctm, [0, 0, 1, 1]))) return { ok: false, why: 'picture' }; continue; }
+        const nums = (v) => { v = look(v); return v instanceof PDFArray ? v.asArray().map(q => { q = look(q); return q instanceof PDFNumber ? q.asNumber() : 0; }) : null; };
+        const bb = nums(x.dict.get(N('BBox'))) || [0, 0, 0, 0], mt = nums(x.dict.get(N('Matrix'))) || [1, 0, 0, 1, 0, 0];
+        if (hits(boxOf(mul(mt, ctm), bb))) return { ok: false, why: 'form' };
+        continue;
+      }
+      case 'BI': if (hits(boxOf(ctm, [0, 0, 1, 1]))) return { ok: false, why: 'picture' }; continue;
+    }
+    if (op !== 'Tj' && op !== 'TJ' && op !== "'" && op !== '"') continue;
+    if (!tm) continue;
+    let pre = '';
+    if (op === "'" || op === '"') { if (op === '"') { Tw = +a[0] || 0; Tc = +a[1] || 0; pre = `${fmt(Tw)} Tw ${fmt(Tc)} Tc `; } tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); pre += 'T* '; }
+    const arr = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : []) : [op === '"' ? a[2] : a[0]];
+    const F = fontW(font), M = mul([1, 0, 0, 1, 0, rise], mul(tm, ctm));
+    const upright = Math.abs(M[1]) < 1e-6 && Math.abs(M[2]) < 1e-6;
+    // letters of this show: their boxes (from the font's widths); without widths, a generous box for the whole show
+    let x = 0; const out = []; let any = false;
+    if (!F) {
+      // (where the letters after it on the line fall is not known either: any mark across the line's height counts)
+      const b = boxOf(M, [0, -0.25 * fs, 1, 0.9 * fs]), band = upright ? [-1e6, b[1], 1e6, b[3]] : [-1e6, -1e6, 1e6, 1e6];
+      if (hits(band)) return { ok: false, why: 'font' };
+      continue; // (untouched: its advance does not matter, nothing of it changes)
+    }
+    for (const e of arr) {
+      if (typeof e === 'number') { out.push(e); x -= e / 1000 * fs * Th; continue; }
+      if (!e || e.str == null) { out.push(e); continue; }
+      let kept = [];
+      for (const code of codesOf(e, F.two)) {
+        const w = F.w(code) / 1000 * fs, adv = (w + Tc + (!F.two && code === 32 ? Tw : 0)) * Th;
+        // the letter's box: any letter the mark touches goes (a letter half under the box would still be read out of the
+        // file – the safe side is to take a neighbour too); a hair's breadth trimmed so a box drawn exactly to a word's
+        // edge does not take the space-less letter next to it
+        const inset = Math.min(w * Th * 0.04, 0.25), b = boxOf(M, [x + inset, -0.2 * fs, x + Math.max(inset * 2, w * Th) - inset, 0.85 * fs]);
+        if (code !== 32 && w > 0 && hits(b)) {
+          if (kept.length) { out.push({ codes: kept }); kept = []; }
+          out.push(-adv * 1000 / (fs * Th || 1)); any = true; cut++;
+        } else kept.push(code);
+        x += adv;
+      }
+      if (kept.length) out.push({ codes: kept });
+    }
+    // the text position after the show, as before
+    tm = mul([1, 0, 0, 1, x, 0], tm);
+    if (!any) continue;
+    const merged = []; for (const e of out) { if (typeof e === 'number') { if (typeof merged[merged.length - 1] === 'number') merged[merged.length - 1] += e; else merged.push(e); } else if (e?.codes) merged.push(hex(e.codes, F.two)); else if (e?.str != null) merged.push(e.hex ? `<${e.str}>` : `(${e.str})`); }
+    edits.push({ start: o.start, end: o.end, text: pre + '[' + merged.map(e => typeof e === 'number' ? fmt(e) : e).join(' ') + '] TJ' });
+  }
+  if (!edits.length) return { ok: true, cut: 0 };
+  edits.sort((p, q) => p.start - q.start);
+  let s2 = '', at = 0; for (const e of edits) { if (e.start < at) continue; s2 += src.slice(at, e.start) + e.text; at = e.end; } s2 += src.slice(at);
+  const bytes = new Uint8Array(s2.length); for (let i = 0; i < s2.length; i++) bytes[i] = s2.charCodeAt(i) & 255;
+  page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
+  return { ok: true, cut };
+}
