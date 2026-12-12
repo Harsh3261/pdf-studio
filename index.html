@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PDF Studio">
-<meta name="theme-color" content="#0e1015">
+<meta name="theme-color" content="#0b0e0e">
 <meta name="description" content="PDF Studio – view, edit, annotate, fill, sign and reorganise PDFs entirely on your device.">
 <title>PDF Studio</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -14,16 +14,16 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script>/* theme before the first paint (no flash): Auto follows the phone's light/dark setting */
 (function () { try { var p = localStorage.getItem('pdfstudio.theme') || 'auto', l = p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches), d = document;
-  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#eceae4' : '#0e1015';
+  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#eceae4' : '#0b0e0e';
   d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
 </script>
-<link rel="stylesheet" href="css/app.css?v=2.46.1">
+<link rel="stylesheet" href="css/app.css?v=2.46.2">
 </head>
 <body>
 <div id="app">
   <header id="top">
     <button type="button" class="brand" id="btnHome" aria-label="PDF Studio – start screen" title="Start screen">
-      <svg viewBox="0 0 32 32" class="logo" aria-hidden="true"><path d="M8 3h11l7 7v19H8z" fill="#1e2230" stroke="#8b7bff" stroke-width="2" stroke-linejoin="round"/><path d="M19 3v7h7" fill="none" stroke="#8b7bff" stroke-width="2" stroke-linejoin="round"/><path d="M12 17h10M12 21h10M12 25h6" stroke="#4fd1b5" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 32 32" class="logo" aria-hidden="true"><path class="logo-pg" d="M8.5 4h9.5l6 6v16.5a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 7 26.5v-21A1.5 1.5 0 0 1 8.5 4z" fill="#f3f2ee"/><path d="M18 4v4.5a1.5 1.5 0 0 0 1.5 1.5H24z" fill="#3cc9a8"/><path d="M10.5 14h9M10.5 17.5h9" stroke="#b9bbb6" stroke-width="1.6" stroke-linecap="round"/><path d="M10 23.5c1.6-2.2 2.8-2.3 3.3-.9s1.2 1.4 2.2-.3 1.9-1.7 2.5 0 1.5 1.1 3.3-.8" fill="none" stroke="#3cc9a8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="bname">PDF Studio</span>
     </button>
     <button class="ib" id="btnOpen" type="button" title="Open PDF (Ctrl+O)" aria-label="Open PDF"></button>
@@ -32,6 +32,7 @@
     <button class="ib" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
     <button class="ib" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
     <button class="btn primary" id="btnSave" type="button" title="Save (Ctrl+S)" disabled><span class="ico-slot"></span><span class="lbl">Save</span></button>
+    <button class="ib close-doc" id="btnClose" type="button" title="Close file" aria-label="Close file" hidden></button>
   </header>
 
   <nav id="reportnav" aria-label="Report pages"></nav>
@@ -83,6 +84,6 @@
 <input type="file" id="fileReport" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=2.46.1"></script>
+<script type="module" src="js/app.js?v=2.46.2"></script>
 </body>
 </html>

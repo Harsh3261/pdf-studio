@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.46.1';
-import { icon } from './icons.js?v=2.46.1';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.46.2';
+import { icon } from './icons.js?v=2.46.2';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -16,6 +16,31 @@ export function openSheet(title, build, opts = {}) {
   sheetClose = opts.onClose || null;
   build(body);
   return body;
+}
+// Swipe a bottom panel down to put it away (2.46.2): it follows the finger and goes once pulled past 70 px or flicked
+// down, else springs back. head(e): where a pull may start (a sheet: its top strip only – fields and sliders below keep
+// their own drags). A pull is not a tap: the click after it is swallowed.
+export function swipeToClose(panel, close, head = () => true) {
+  let y0 = 0, x0 = 0, t0 = 0, dy = 0, on = false, live = false, id = null;
+  panel.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || window.innerWidth >= 900 || !head(e)) return;
+    on = true; live = false; id = e.pointerId; y0 = e.clientY; x0 = e.clientX; t0 = performance.now(); dy = 0;
+  });
+  panel.addEventListener('pointermove', (e) => {
+    if (!on || e.pointerId !== id) return;
+    const ddy = e.clientY - y0, ddx = e.clientX - x0;
+    if (!live) { if (Math.abs(ddy) < 10) return; if (ddy < 0 || Math.abs(ddx) > Math.abs(ddy) || panel.scrollTop > 0) { on = false; return; } live = true; panel.style.transition = 'none'; try { panel.setPointerCapture(id); } catch { } }
+    dy = Math.max(0, ddy); panel.style.transform = `translateY(${dy}px)`; e.preventDefault();
+  });
+  const end = (e) => {
+    if (!on || (e && e.pointerId !== id)) return; on = false; if (!live) return;
+    const fast = dy / Math.max(1, performance.now() - t0) > 0.6;
+    panel.style.transition = 'transform .18s ease-out';
+    if (dy > 70 || fast) { panel.style.transform = `translateY(${panel.offsetHeight}px)`; setTimeout(() => { close(); panel.style.transition = ''; panel.style.transform = ''; }, 170); }
+    else { panel.style.transform = ''; setTimeout(() => { panel.style.transition = ''; }, 200); }
+    const eat = (c) => { c.stopPropagation(); c.preventDefault(); }; panel.addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => panel.removeEventListener('click', eat, { capture: true }), 400);
+  };
+  panel.addEventListener('pointerup', end); panel.addEventListener('pointercancel', end);
 }
 export function closeSheet(silent) {
   const sh = $('#sheet'); if (sh.hidden) return;

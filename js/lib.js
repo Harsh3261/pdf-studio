@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.46.1';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.46.1';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.46.2';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.46.2';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.46.1', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.46.2', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.46.1', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.46.2', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -138,6 +138,8 @@ export function readFile(file) {
 }
 export const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const isTouch = window.matchMedia('(pointer:coarse)').matches;
+// the app's accent as the theme sets it (2.46.2: drawings read it, so one setting in the stylesheet changes them too)
+export const accentColor = (a) => { const c = getComputedStyle(document.documentElement); const v = a == null ? c.getPropertyValue('--accent').trim() : `rgba(${c.getPropertyValue('--accent-rgb').trim()}, ${a})`; return v || '#888'; };
 // iPhone / iPad Safari: one canvas may not exceed 16,777,216 pixels (bigger ones silently draw nothing), and all canvases
 // together share a small memory budget that is only given back when a canvas is shrunk to 0×0 – dropping it is not enough.
 export const CANVAS_MAX = isIOS ? 16e6 : 40e6;
