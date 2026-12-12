@@ -2,8 +2,8 @@
 // cleaned of anything stuck in front of it (a mail or web header), then rebuilt with qpdf, which reconstructs a
 // broken or missing cross-reference table and trailer and keeps every object it can still read. If that still gives
 // no pages, the pages that pdf.js can still draw are kept as pictures (said so plainly). Nothing leaves the device.
-import { pdfjsLib, PDFJS_OPTS, PL } from './lib.js?v=2.46.3';
-import { runQpdf } from './qpdf.js?v=2.46.3';
+import { pdfjsLib, PDFJS_OPTS, PL } from './lib.js?v=2.46.4';
+import { runQpdf } from './qpdf.js?v=2.46.4';
 
 const enc = new TextEncoder();
 function indexOf(hay, needle, from = 0, to = hay.length) {
