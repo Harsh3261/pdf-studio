@@ -3,18 +3,18 @@
 // valid; the signature covers the whole file. Checking reads every signature in a PDF: who signed, when, whether
 // the signed bytes are unchanged and the signature is mathematically valid, and whether anything was added after.
 // Trust (is the signer's certificate issued by an authority you trust?) is not checked here – said so plainly.
-import { PL, el } from './lib.js?v=2.46.2';
-import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=2.46.2';
-import { S } from './state.js?v=2.46.2';
-import { V } from './viewer.js?v=2.46.2';
-import { icon } from './icons.js?v=2.46.2';
+import { PL, el } from './lib.js?v=2.46.3';
+import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=2.46.3';
+import { S } from './state.js?v=2.46.3';
+import { V } from './viewer.js?v=2.46.3';
+import { icon } from './icons.js?v=2.46.3';
 
 let forgeP = null;
 export function loadForge() {
   return forgeP ??= new Promise((res, rej) => {
     if (window.forge?.pkcs7) return res(window.forge);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/forge/forge.min.js?v=2.46.2', import.meta.url).href;
+    s.src = new URL('../vendor/forge/forge.min.js?v=2.46.3', import.meta.url).href;
     s.onload = () => window.forge ? res(window.forge) : rej(new Error('the signing tool did not start'));
     s.onerror = () => { forgeP = null; rej(new Error('the signing tool could not be loaded')); };
     document.head.append(s);
@@ -295,6 +295,7 @@ export function openCertSign(build) {
     const src = S.sources.length === 1 ? S.sources[0] : null;
     const untouched = src && !S.dirty && S.pages.length === src.count && S.pages.every((p, i) => p.src === src.id && p.idx === i && !p.rot && !p.crop && !p.objs.length);
     let base;
+    if (untouched) await src.checked;
     if (untouched && !src.encrypted) base = src.bytes;
     else {
       if (S.sources.some(s => s.sigs?.length) && !(await modal('Earlier signatures will break', 'This PDF already carries a signature, and it has been changed here – the signed copy you save now will show that earlier signature as broken. Sign the unchanged file to keep it valid.', [{ label: 'Cancel', value: false }, { label: 'Sign the changed copy', value: true, danger: true }]))) return;

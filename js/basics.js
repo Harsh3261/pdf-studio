@@ -1,11 +1,11 @@
 // Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
-import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=2.46.2';
-import { S, emit, checkpoint, addSource, srcById, pageMeta } from './state.js?v=2.46.2';
-import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.46.2';
-import { icon } from './icons.js?v=2.46.2';
-import { V } from './viewer.js?v=2.46.2';
-import { transformObj } from './objects.js?v=2.46.2';
-import { updateChrome } from './app.js?v=2.46.2';
+import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=2.46.3';
+import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta } from './state.js?v=2.46.3';
+import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.46.3';
+import { icon } from './icons.js?v=2.46.3';
+import { V } from './viewer.js?v=2.46.3';
+import { transformObj } from './objects.js?v=2.46.3';
+import { updateChrome } from './app.js?v=2.46.3';
 
 // ---------------- page size ----------------
 export const SIZES = [['letter', 'Letter', 612, 792], ['a4', 'A4', 595.28, 841.89], ['legal', 'Legal', 612, 1008], ['a3', 'A3', 841.89, 1190.55], ['a5', 'A5', 419.53, 595.28], ['tabloid', 'Tabloid', 792, 1224]];
@@ -42,6 +42,7 @@ function target(box, rot, W0, H0) {
 export async function applyPageSize(entries, W0, H0, mode) {
   const bySrc = new Map(), blanks = [];
   for (const e of entries) if (e.src) { if (!bySrc.has(e.src)) bySrc.set(e.src, []); bySrc.get(e.src).push(e); } else blanks.push(e);
+  await sourcesChecked();
   for (const sid of bySrc.keys()) { const src = srcById(sid); if (src.encrypted === true) throw new Error(`“${src.name}” is protected – unlock it first (Export → Unlock), then change the page size.`); if (src.encrypted === 'unparsable') throw new Error(`“${src.name}” cannot be rewritten, so its page size cannot be changed.`); }
   checkpoint();
   for (const [sid, list] of bySrc) {
