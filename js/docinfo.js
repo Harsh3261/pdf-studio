@@ -2,11 +2,11 @@
 // Bookmarks are read from every PDF the document is made of, follow their pages when pages are moved, can be added,
 // renamed and deleted, and are written fresh on save. Links: a page link jumps (with a Back button), a web link asks
 // before it opens. Properties: file facts, and title / author / subject / keywords that are written on save.
-import { el, $, fmtBytes } from './lib.js?v=2.46.8';
-import { S, srcById, checkpoint, emit, pageMeta, textLines } from './state.js?v=2.46.8';
-import { openSheet, closeSheet, toast, modal, promptText } from './ui.js?v=2.46.8';
-import { icon } from './icons.js?v=2.46.8';
-import { V, scrollToPage } from './viewer.js?v=2.46.8';
+import { el, $, fmtBytes } from './lib.js?v=2.46.9';
+import { S, srcById, checkpoint, emit, pageMeta, textLines } from './state.js?v=2.46.9';
+import { openSheet, closeSheet, toast, modal, promptText } from './ui.js?v=2.46.9';
+import { icon } from './icons.js?v=2.46.9';
+import { V, scrollToPage } from './viewer.js?v=2.46.9';
 
 // ---------- destinations ----------
 // a PDF destination (name or explicit array) of source `srcId` → {key of the page here, top (user space) | null}

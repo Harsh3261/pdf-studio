@@ -17,7 +17,7 @@
   d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#eceae4' : '#0b0e0e';
   d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
 </script>
-<link rel="stylesheet" href="css/app.css?v=2.46.8">
+<link rel="stylesheet" href="css/app.css?v=2.46.9">
 </head>
 <body>
 <div id="app">
@@ -73,7 +73,7 @@
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="busy" hidden><div class="busy-card"><div class="spin"></div><div id="busyMsg">Working…</div></div></div>
+<div id="busy" hidden><div class="busy-card"><div class="spin"></div><div id="busyMsg">Working…</div><button type="button" class="btn small" id="busyStop" data-act="busy-stop" hidden>Stop</button></div></div>
 <div id="modal" hidden><div class="modal-card" role="alertdialog" aria-modal="true"><h3 id="modalTitle"></h3><div id="modalBody"></div><div class="modal-actions" id="modalActions"></div></div></div>
 <input type="file" id="fileOpen" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <input type="file" id="fileExcel" accept=".xlsx,.xlsm,.csv,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
@@ -84,6 +84,6 @@
 <input type="file" id="fileReport" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=2.46.8"></script>
+<script type="module" src="js/app.js?v=2.46.9"></script>
 </body>
 </html>

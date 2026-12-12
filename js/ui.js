@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.46.8';
-import { icon } from './icons.js?v=2.46.8';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.46.9';
+import { icon } from './icons.js?v=2.46.9';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -59,7 +59,25 @@ export function toast(msg, err) {
 } // (once faded, its text goes too: an old message is not left on the page to be read later)
 // a message about the document just closed does not stay up over the next one
 export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) { t.classList.remove('on'); t.textContent = ''; } }
-export function busy(msg) { $('#busyMsg').textContent = msg || 'Working…'; $('#busy').hidden = !msg; }
+// A long job (2.46.9) – a Word or Excel file of a long PDF, saving, pictures of every page – can be stopped: stoppable()
+// shows Stop on the busy card; once tapped, the job's next progress report (busy(…)) throws Stopped, which ends it at
+// its next page. busy(null) ends the job.
+export class Stopped extends Error { constructor() { super('Stopped'); this.name = 'Stopped'; } }
+let job = null;
+export function stoppable(msg) {
+  job = { stopped: false }; const me = job, b = $('#busyStop');
+  b.hidden = false; b.disabled = false; b.textContent = 'Stop';
+  b.onclick = () => { if (job !== me) return; me.stopped = true; b.disabled = true; b.textContent = 'Stopping…'; $('#busyMsg').textContent = 'Stopping…'; };
+  busy(msg);
+  return me;
+}
+export const isStopped = (e) => e?.name === 'Stopped';
+export function busy(msg) {
+  if (msg && job?.stopped) throw new Stopped();
+  if (!msg) { job = null; const b = $('#busyStop'); if (b) b.hidden = true; }
+  if (!(msg && job?.stopped)) $('#busyMsg').textContent = msg || 'Working…';
+  $('#busy').hidden = !msg;
+}
 export function modal(title, body, actions) { // actions: [{label, value, primary, danger}]
   return new Promise((res) => {
     $('#modalTitle').textContent = title;

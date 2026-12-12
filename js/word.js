@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip } from './lib.js?v=2.46.8';
-import { identifyFont } from './fontid.js?v=2.46.8';
-import { textRunsFor } from './save.js?v=2.46.8';
+import { PL, fontkit, makeZip } from './lib.js?v=2.46.9';
+import { identifyFont } from './fontid.js?v=2.46.9';
+import { textRunsFor } from './save.js?v=2.46.9';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -466,7 +466,7 @@ async function imageOf(page, id) {
 }
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.46.8');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.46.9');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = [1, 0, 0, 1, 0, 0]; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -488,9 +488,10 @@ async function pageGraphics(page) {
 // Symbol / Wingdings bullets come through as private-use letters
 const SYM = { 0xF0B7: '•', 0xF0A7: '▪', 0xF0D8: '➢', 0xF0FC: '✓', 0xF0A8: '□', 0xF076: '❖', 0xF0E0: '→', 0xF06E: '■', 0xF071: '❑', 0xF0B2: '◇' };
 const fixSym = (t) => t.replace(/[\uF000-\uF0FF]/g, (c) => SYM[c.charCodeAt(0)] || '•');
+const LEAD = /\.{4,}/; // dot leaders
 export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.46.8');
-  const { linesFromContent } = await import('./state.js?v=2.46.8');
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.46.9');
+  const { linesFromContent } = await import('./state.js?v=2.46.9');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const media = [], warnings = [], body = [];
   let first = { w: 612, h: 792 }, tables = 0;
@@ -508,8 +509,10 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
       const runsOf = (L) => {
         const out = []; let last = null;
         for (const it of L.items) {
-          const f = it.fontName ? fontOf(it.fontName) : last ? last.f : fontOf(L.fontName), size = it.size || L.size, t = fixSym(it.str);
-          if (last && last.f === f && Math.abs(last.size - size) < 0.3) last.t += t; else { last = { t, f, size }; out.push(last); }
+          // a superscript / subscript (2.46.9): Word's own raised / lowered run at the line's size (Word makes it small)
+          const v = it.sup ? 'superscript' : it.sub ? 'subscript' : '';
+          const f = it.fontName ? fontOf(it.fontName) : last ? last.f : fontOf(L.fontName), size = v ? L.size : it.size || L.size, t = fixSym(it.str);
+          if (last && last.f === f && Math.abs(last.size - size) < 0.3 && last.v === v) last.t += t; else { last = { t, f, size, v }; out.push(last); }
         }
         return out;
       };
@@ -559,15 +562,26 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
       for (const bl of blocks) {
         if (bl.kind !== 'row' || bl.segs.length > 1) { P = null; paras.push(bl); continue; }
         const it = bl.segs[0], gap = P ? it.base - P.lastBase : Infinity;
-        const same = P && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * left) * 0.55 && !/^\s*([•▪\-–]|\d+[.)]|[a-z][.)])\s/.test(it.L.str);
+        const same = P && !LEAD.test(it.L.str) && !LEAD.test(P.lines[P.lines.length - 1].L.str) && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * left) * 0.55 && !/^\s*([•▪\-–]|\d+[.)]|[a-z][.)])\s/.test(it.L.str);
         if (same) { P.lines.push(it); P.lastBase = it.base; P.lastW = it.w; P.gaps.push(gap); continue; }
         const mid = it.x + it.w / 2, center = Math.abs(mid - PW / 2) < PW * 0.03 && it.x > left + 20;
         const right = !center && it.x + it.w > PW - left - 4 && it.x > PW / 2;
         P = { kind: 'para', lines: [it], size: it.size, bold: it.bold, x: it.x, lastBase: it.base, lastW: it.w, gaps: [], center, right, top: it.top };
         paras.push(P);
       }
-      const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/></w:rPr>`;
-      const runsXml = (runs) => runs.map(r => `<w:r>${rpr(r)}<w:t xml:space="preserve">${esc(r.t)}</w:t></w:r>`).join('');
+      const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>${r.v ? `<w:vertAlign w:val="${r.v}"/>` : ''}</w:rPr>`; // (vertAlign after the size: Word reads these in schema order)
+      const runsXml = (runs) => runs.map(r => r.t.split('\t').map((t, k) => (k ? `<w:r>${rpr(r)}<w:tab/></w:r>` : '') + (t ? `<w:r>${rpr(r)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>` : '')).join('')).join('');
+      // a row with dot leaders (a contents page, a price list – 2.46.9): each run of dots becomes a tab with a dot leader
+      // to where the next text starts (the last one right-aligned when it ends the row), so the columns stay lined up
+      // whatever font Word shows it in – literal dots in a wider font ran over and wrapped the whole table
+      const leaderTabs = (L, runs) => {
+        const xAt = (idx) => { let u = 0; for (const it of L.items) { const n = it.str.length; if (idx <= u + n) return it.x + (n ? it.w * (idx - u) / n : 0); u += n; } return L.x + L.w; };
+        const stops = []; const re = /\s*\.{4,}\s*/g; let m;
+        while ((m = re.exec(L.str))) { const end = m.index + m[0].length, last = !/\.{4,}/.test(L.str.slice(end)); stops.push({ pos: (last ? L.x + L.w : xAt(end)) - vx0 - left, right: last }); }
+        for (const r of runs) r.t = r.t.replace(/\s*\.{4,}\s*/g, '\t');
+        return stops;
+      };
+      const tabsXml = (stops) => stops.length ? `<w:tabs>${stops.sort((a, b) => a.pos - b.pos).map(s => `<w:tab w:val="${s.right ? 'right' : 'left'}"${s.dots ?? true ? ' w:leader="dot"' : ''} w:pos="${Math.max(0, Math.round(s.pos * 20))}"/>`).join('')}</w:tabs>` : '';
       // write
       let prevBottom = Math.max(18, Math.min(72, items[0]?.top ?? 72));
       const topMargin = prevBottom;
@@ -605,8 +619,10 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         }
         if (p.kind === 'row') { // label … value on one line: tab stops at each part
           const segs = p.segs; prevBottom = p.bottom;
-          const tabs = segs.slice(1).map(sg => `<w:tab w:val="left" w:pos="${Math.round((sg.x - left) * 20)}"/>`).join('');
-          body.push(`<w:p><w:pPr><w:tabs>${tabs}</w:tabs><w:spacing w:before="${Math.round(before * 20)}" w:after="0"/><w:ind w:left="${Math.max(0, Math.round((segs[0].x - left) * 20))}"/></w:pPr>${segs.map((sg, k) => (k ? '<w:r><w:tab/></w:r>' : '') + runsXml(runsOf(sg.L))).join('')}</w:p>`);
+          // (a part with dot leaders inside – a contents row beside a margin label – gets its dot tabs too, 2.46.9)
+          const stops = segs.slice(1).map(sg => ({ pos: sg.x - left, dots: false })), runs = segs.map(sg => runsOf(sg.L));
+          segs.forEach((sg, k) => { if (LEAD.test(sg.L.str)) stops.push(...leaderTabs(sg.L, runs[k])); });
+          body.push(`<w:p><w:pPr>${tabsXml(stops)}<w:spacing w:before="${Math.round(before * 20)}" w:after="0"/><w:ind w:left="${Math.max(0, Math.round((segs[0].x - left) * 20))}"/></w:pPr>${segs.map((sg, k) => (k ? '<w:r><w:tab/></w:r>' : '') + runsXml(runs[k])).join('')}</w:p>`);
           continue;
         }
         const L0 = p.lines[0];
@@ -617,7 +633,8 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         const runs = [];
         p.lines.forEach((ln, k) => { const rs = runsOf(ln.L); if (k && runs.length) { const lr = runs[runs.length - 1]; if (/[a-z]-$/.test(lr.t) && /^[a-z]/.test(rs[0]?.t || '')) lr.t = lr.t.slice(0, -1); else lr.t += ' '; } runs.push(...rs); });
         const ind = p.center || p.right ? '' : `<w:ind w:left="${Math.max(0, Math.round((p.x - left) * 20))}"/>`;
-        body.push(`<w:p><w:pPr><w:spacing w:before="${Math.round(before * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
+        const tabs = p.lines.length === 1 && LEAD.test(L0.L.str) ? tabsXml(leaderTabs(L0.L, runs)) : '';
+        body.push(`<w:p><w:pPr>${tabs}<w:spacing w:before="${Math.round(before * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
         void L0;
       }
       if (!lines.length && !images.length) warnings.push(`Page ${pn} has no text or pictures that could be carried over (drawings and shapes are not).`);

@@ -2,14 +2,17 @@
 // pieces of a line set apart (table cells, label … value) go into columns found from where the page's multi-part
 // rows line up – so tables land cell for cell. Numbers become real numbers (1,250.50 → 1250.5; (3.20) → −3.2;
 // 12.5 % → 12.5; $1,200 → 1200), bold lines stay bold. Pictures, drawings and colours are not carried over.
-import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.46.8';
-import { linesFromContent } from './state.js?v=2.46.8';
-import { identifyFont } from './fontid.js?v=2.46.8';
-import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.46.8';
+import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.46.9';
+import { linesFromContent } from './state.js?v=2.46.9';
+import { identifyFont } from './fontid.js?v=2.46.9';
+import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.46.9';
 
 // a cell's text → a number when it is one
-export function cellValue(t) {
+// alone: the only piece on its line (not a table cell) – a number in brackets there is a reference dimension on a drawing,
+// “(1.575)” inches under 40.00 mm, not a negative amount (2.46.9); in a table it stays an accountant's negative
+export function cellValue(t, alone = false) {
   const s = String(t).trim(); if (!s) return '';
+  if (alone && /^\(\s*[\d.,]+\s*\)$/.test(s) && !/\d[, ]\d{3}\b/.test(s)) return s;
   const m = /^(\(?)\s*([-+−]?)\s*[$€£¥]?\s*([\d]{1,3}(?:[,  ]\d{3})+|\d+)?([.,]\d+)?\s*(%?)\s*(\)?)$/.exec(s);
   if (!m || (!m[3] && !m[4])) return s;
   if (/^0\d/.test(m[3] || '') && !m[4]) return s; // 007, part numbers: keep as text
@@ -29,6 +32,15 @@ function splitLine(L) {
     if (!cur) { cur = { str: '', x0: it.x, x1: it.x, fontName: it.fontName || L.fontName, size: it.size || L.size }; parts.push(cur); }
     if (cur.str && it.x - end > L.size * 0.15 && !/\s$/.test(cur.str)) cur.str += ' ';
     cur.str += it.str; end = it.x + it.w; cur.x1 = end;
+  }
+  // dot leaders (a contents page, a price list – 2.46.9): the pieces either side are cells of their own, not one long
+  // cell with the dots in it
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const pt = parts[i]; if (!/\.{4,}/.test(pt.str)) continue;
+    const n = pt.str.length, w = pt.x1 - pt.x0, X = (ch) => pt.x0 + w * ch / n, pcs = []; let at = 0;
+    for (const m of pt.str.matchAll(/\s*\.{4,}\s*/g)) { if (m.index > at) pcs.push({ ...pt, str: pt.str.slice(at, m.index), x0: X(at), x1: X(m.index) }); at = m.index + m[0].length; }
+    if (at < n) pcs.push({ ...pt, str: pt.str.slice(at), x0: X(at), x1: pt.x1 });
+    if (pcs.length > 1) parts.splice(i, 1, ...pcs.filter(q => q.str.trim()));
   }
   // a list's bullet or number belongs with its text
   for (let i = parts.length - 2; i >= 0; i--) if (/^\s*([•▪◦‣\-–*\uF0B7\uF0A7]|\d{1,2}[.)]|[a-zA-Z][.)])\s*$/.test(parts[i].str)) { parts[i].str = parts[i].str.trim() + ' ' + parts[i + 1].str; parts[i].x1 = parts[i + 1].x1; parts.splice(i + 1, 1); }
@@ -103,7 +115,7 @@ export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
         for (const sg of r.segs) {
           // a value after its "Label:" goes in the next column (labels of different lengths still line up)
           const k = sg.kv === 'value' ? lastK + 1 : sg.kv === 'label' ? Math.max(colOf(sg, true), lastK + 1) : sg.kv === 'pre' ? Math.max(colOf(sg, true), lastK + 1) : Math.max(colOf(sg, r.segs.length === 1), lastK + 1 > 0 && r.segs.some(x => x.kv) ? lastK + 1 : 0);
-          lastK = k; while (widths.length <= k) widths.push(6); const v = cellValue(fixSym(sg.str)), b = bold(sg.fontName);
+          lastK = k; while (widths.length <= k) widths.push(6); const v = cellValue(fixSym(sg.str), r.segs.length === 1), b = bold(sg.fontName);
           const prev = row[k];
           if (prev != null && prev !== '') { const pv = typeof prev === 'object' ? prev.v : prev; row[k] = { v: String(pv) + ' ' + fixSym(sg.str), s: b ? S_BOLD : 0 }; }
           else if (typeof v === 'number' && /%\s*\)?$/.test(sg.str.trim())) row[k] = { v: v / 100, s: /[.,]\d/.test(sg.str) ? 11 : 10 }; // 12.5 % → 0.125 shown 12.50 %
