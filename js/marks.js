@@ -2,11 +2,11 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=2.46.7';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.46.7';
-import { rectFromAnchor } from './lib.js?v=2.46.7';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.46.7';
-import { icon } from './icons.js?v=2.46.7';
+import { el, $ } from './lib.js?v=2.46.8';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.46.8';
+import { rectFromAnchor } from './lib.js?v=2.46.8';
+import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.46.8';
+import { icon } from './icons.js?v=2.46.8';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
 export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true, size: 0, color: '#d62828', opacity: 0.22, angle: 45, pos: 'center', behind: true, from: 1, to: 0 });
@@ -17,7 +17,7 @@ export const CTRL_DEF = () => ({ status: 'CONTROLLED COPY', color: '#1f5fd6', do
 const SLOTS = [['hl', 'Header left'], ['hc', 'Header centre'], ['hr', 'Header right'], ['fl', 'Footer left'], ['fc', 'Footer centre'], ['fr', 'Footer right']];
 const COLORS = ['#000000', '#404040', '#1f5fd6', '#d62828', '#1a7f37'];
 
-function dateStr() {
+export function dateStr() {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   const f = localStorage.getItem('pdfstudio.datefmt') || 'YYYY-MM-DD', mon = d.toLocaleString('en-US', { month: 'short' });
   return f.replace('YYYY', d.getFullYear()).replace('MMM', mon).replace('MM', p(d.getMonth() + 1)).replace('DD', p(d.getDate()));
@@ -107,6 +107,14 @@ export function drawMarks(g, entry, i, meta, drawObj) {
 
 // ---------- the windows ----------
 function rangeRow(m, onchange) {
+  // with no document open (Batch) the page count is each file's own: “to” blank = to the last page
+  if (!S.pages.length) {
+    const from = el('input', { class: 'field num', type: 'number', inputmode: 'numeric', min: 1, value: m.from || 1, 'aria-label': 'From page' });
+    const to = el('input', { class: 'field num', type: 'number', inputmode: 'numeric', min: 1, value: m.to || '', placeholder: 'last', 'aria-label': 'To page' });
+    const upd = () => { m.from = Math.max(1, Math.round(+from.value || 1)); m.to = to.value.trim() ? Math.max(m.from, Math.round(+to.value || 0)) : 0; onchange(); };
+    from.addEventListener('input', upd); to.addEventListener('input', upd);
+    return el('div', { class: 'pm-row' }, el('span', { text: 'Pages' }), from, el('span', { text: 'to' }), to, el('span', { class: 'hint', text: 'blank = last page' }));
+  }
   const n = S.pages.length;
   const from = el('input', { class: 'field num', type: 'number', inputmode: 'numeric', min: 1, max: n, value: m.from || 1, 'aria-label': 'From page' });
   const to = el('input', { class: 'field num', type: 'number', inputmode: 'numeric', min: 1, max: n, value: m.to || n, 'aria-label': 'To page' });
@@ -118,6 +126,13 @@ function rangeRow(m, onchange) {
 // open one of the two windows with a working copy that previews live; Apply keeps it (one Undo step), closing
 // without Apply puts the previous settings back
 const NAMES = { hf: 'Header & footer', wm: 'Watermark', ctrl: 'Document control' };
+// what is missing before one can be applied (shared with Batch) → a message, or null
+export function marksProblem(kind, work) {
+  if (kind === 'hf' && !Object.values(work.slots).some(t => t.trim())) return 'Type something into one of the six boxes first (or tap a preset).';
+  if (kind === 'wm' && !work.text.trim()) return 'Type the watermark text first.';
+  if (kind === 'ctrl' && !work.status.trim() && !ctrlInfo(work)) return 'Pick a status or type the document number first.';
+  return null;
+}
 function editor(kind, title, build) {
   if (!S.pages.length) { toast('Open a PDF first.', true); return; }
   S.marks ??= {};
@@ -130,9 +145,7 @@ function editor(kind, title, build) {
     build(b, work, preview);
     const acts = el('div', { class: 'save-actions pm-acts' },
       el('button', { type: 'button', class: 'btn primary big', 'data-act': `pm-apply-${kind}`, html: icon('check') + `<span>${before ? 'Update' : 'Apply'}</span>`, onclick: () => {
-        if (kind === 'hf' && !Object.values(work.slots).some(t => t.trim())) { toast('Type something into one of the six boxes first (or tap a preset).', true); return; }
-        if (kind === 'wm' && !work.text.trim()) { toast('Type the watermark text first.', true); return; }
-        if (kind === 'ctrl' && !work.status.trim() && !ctrlInfo(work)) { toast('Pick a status or type the document number first.', true); return; }
+        { const pr = marksProblem(kind, work); if (pr) { toast(pr, true); return; } }
         if (kind === 'hf' && !work.date) work.date = dateStr();
         applied = true; S.marks[kind] = before; checkpoint(); S.marks[kind] = structuredClone(work); emit('all'); closeSheet();
         const [a, z] = span(work);
@@ -143,8 +156,10 @@ function editor(kind, title, build) {
   }, { kind: 'marks-' + kind, onClose: () => { if (!applied) { S.marks[kind] = before; window.__pdfstudio?.viewer?.redrawAll?.(); } } });
 }
 
-export function openHeaderFooter() {
-  editor('hf', 'Header & footer', (b, m, preview) => {
+// the controls of each (2.46.8: shared by the sheet for the open document and by Batch, so both offer the same choices)
+export function openHeaderFooter() { editor('hf', 'Header & footer', hfControls); }
+export function hfControls(b, m, preview) {
+  {
     let last = null;
     const fields = {};
     const grid = el('div', { class: 'pm-grid' });
@@ -182,11 +197,12 @@ export function openHeaderFooter() {
       range('Distance from the edge', 9, 72, 1, m.margin, (v) => { m.margin = v; preview(); }, (v) => `${(v / 72).toFixed(2)} in`),
       el('div', { class: 'lbl', text: 'Pages' }), rangeRow(m, preview), el('div', { class: 'pm-row' }, el('span', { text: 'First page number' }), start));
     grid.insertBefore(el('div', { class: 'lbl pm-foot', text: 'Footer' }), fields.fl);
-  });
+  }
 }
 
-export function openWatermark() {
-  editor('wm', 'Watermark', (b, m, preview) => {
+export function openWatermark() { editor('wm', 'Watermark', wmControls); }
+export function wmControls(b, m, preview) {
+  {
     const txt = el('input', { class: 'field', type: 'text', value: m.text, 'aria-label': 'Watermark text', autocomplete: 'off' });
     txt.addEventListener('input', () => { m.text = txt.value; preview(); });
     const quick = el('div', { class: 'pm-tokens' }, ...['CONFIDENTIAL', 'DRAFT', 'COPY', 'APPROVED', 'FOR REVIEW', 'VOID'].map(t => el('button', { type: 'button', class: 'btn small', 'data-wm': t, text: t, onclick: () => { txt.value = m.text = t; preview(); } })));
@@ -204,12 +220,13 @@ export function openWatermark() {
       el('div', { class: 'lbl', text: 'Layer' }), seg([[true, 'Behind the page'], [false, 'On top']], m.behind, (v) => { m.behind = v; preview(); }),
       el('p', { class: 'hint', text: '“Behind the page” keeps the text readable on text pages; on photos and scans it can be hidden by the picture – use “On top”.' }),
       el('div', { class: 'lbl', text: 'Pages' }), rangeRow(m, preview));
-  });
+  }
 }
 
 // Document control: a status stamp and the document's number / revision / effective date / approver on every page
-export function openControl() {
-  editor('ctrl', 'Document control', (b, m, preview) => {
+export function openControl() { editor('ctrl', 'Document control', ctrlControls); }
+export function ctrlControls(b, m, preview) {
+  {
     const sts = el('div', { class: 'pm-presets ctrl-status', role: 'group', 'aria-label': 'Status' });
     const custom = el('input', { class: 'field', value: CTRL_STATUS.some(([t]) => t === m.status) ? '' : m.status, placeholder: 'Or type your own status', 'aria-label': 'Custom status', 'data-ctrl': 'status', maxlength: 40 });
     const paint = () => { for (const x of sts.children) x.setAttribute('aria-pressed', String(x.dataset.status === m.status)); };
@@ -228,5 +245,5 @@ export function openControl() {
       f('Title (optional)', 'title'), printed, where, rangeRow(m, preview),
       el('p', { class: 'hint', text: 'Written into every page when you save, like a header. Undo takes it off.' }));
     paint();
-  });
+  }
 }
