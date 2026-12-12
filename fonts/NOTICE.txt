@@ -49,3 +49,9 @@ DejaVu Sans (dejavu-sans-*): Bitstream Vera / DejaVu licence. Cabin (cabin-*), A
 % http://www.latex-project.org/lppl.txt and version 1.3c or later
 % is part of all distributions of LaTeX version 2006/05/20 or later.
 
+
+PDFStudioGothic-*.ttf — made from TeX Gyre Adventor (GUST e-foundry, http://www.gust.org.pl/projects/e-foundry/tex-gyre),
+under the GUST Font License (http://www.gust.org.pl/fonts/licenses/GUST-FONT-LICENSE.txt). Changed for PDF Studio:
+converted to TrueType outlines, and the widths of a few symbols (# + / ( )) set to those of Century Gothic, so it can
+stand in for Century Gothic when a PDF uses that font without embedding it (PDF/A needs every font embedded). As the
+licence asks of a changed font, it carries a new name: PDFStudio Gothic. Used only inside PDF/A copies made here.

@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.47.0';
+import { PL } from './lib.js?v=2.47.1';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -423,9 +423,48 @@ export function redactPage(doc, page, rects) {
   const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
   const hex = (codes, two) => '<' + codes.map(c => c.toString(16).padStart(two ? 4 : 2, '0')).join('') + '>';
   let ctm = [1, 0, 0, 1, 0, 0], tm = null, tlm = null, TL = 0, Tc = 0, Tw = 0, Th = 1, rise = 0, font = null, fs = 0;
-  const st = [], edits = []; let cut = 0;
+  const st = [], edits = []; let cut = 0, gone = 0, clipped = 0;
+  // drawings (2.47.1): the path being built – its sub-paths, each with its operators and its points on the page
+  let path = [], sub = null, clipW = false;
+  const PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
+  const inside = (b) => rects.some(r => b[0] >= r[0] - 0.01 && b[2] <= r[2] + 0.01 && b[1] >= r[1] - 0.01 && b[3] <= r[3] + 0.01);
+  const inv = (m) => { const d = m[0] * m[3] - m[1] * m[2]; if (Math.abs(d) < 1e-12) return null; return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d]; };
   for (const o of list) {
     const a = o.args, op = o.op;
+    // ---- drawings under a mark: a sub-path wholly under one is taken out; one crossing it is clipped there
+    if (op === 'm' || op === 're') { sub = { ops: [o], pts: [] }; path.push(sub); }
+    if (op === 'm' || op === 'l' || op === 'c' || op === 'v' || op === 'y' || op === 're' || op === 'h') {
+      if (!sub) { sub = { ops: [], pts: [] }; path.push(sub); }
+      if (op !== 'm' && op !== 're') sub.ops.push(o);
+      const n = a.map(Number);
+      if (op === 're') { const [x, y, w, h] = n; for (const [px, py] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) sub.pts.push(ap(ctm, px, py)); sub = null; }
+      else for (let k = 0; k + 1 < n.length; k += 2) sub.pts.push(ap(ctm, n[k], n[k + 1]));
+      continue;
+    }
+    if (op === 'W' || op === 'W*') { clipW = true; continue; }
+    if (PAINT.has(op)) {
+      const subs = path.filter(s => s.pts.length); path = []; sub = null;
+      const wasClip = clipW; clipW = false;
+      if (wasClip || op === 'n' || !subs.length) continue; // (a clipping path, or nothing painted)
+      const bb = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+      const touched = subs.filter(s => hits(bb(s.pts)));
+      if (!touched.length) continue;
+      const under = touched.filter(s => inside(bb(s.pts))), keep = subs.filter(s => !under.includes(s));
+      if (under.length === subs.length) { for (const s of subs) for (const x of s.ops) edits.push({ start: x.start, end: x.end, text: '' }); edits.push({ start: o.start, end: o.end, text: 'n' }); gone += under.length; continue; }
+      for (const s of under) for (const x of s.ops) edits.push({ start: x.start, end: x.end, text: '' });
+      gone += under.length;
+      if (keep.some(s => hits(bb(s.pts)))) {
+        // what crosses a mark: drawn with the marks cut out of where it can paint (even-odd: everything, less the marks)
+        const iv = inv(ctm); if (!iv) return { ok: false, why: 'contents' };
+        const P = (x, y) => { const q = ap(iv, x, y); return `${fmt(q[0])} ${fmt(q[1])}`; };
+        const box = (r) => `${P(r[0], r[1])} m ${P(r[2], r[1])} l ${P(r[2], r[3])} l ${P(r[0], r[3])} l h`;
+        const first = keep[0].ops[0] || o;
+        edits.push({ start: first.start, end: first.start, text: `q ${box([-1e5, -1e5, 1e5, 1e5])} ${rects.map(box).join(' ')} W* n ` });
+        edits.push({ start: o.end, end: o.end, text: ' Q' });
+        clipped++;
+      }
+      continue;
+    }
     switch (op) {
       case 'q': st.push([ctm, TL, Tc, Tw, Th, rise, font, fs]); continue;
       case 'Q': { const p = st.pop(); if (p) [ctm, TL, Tc, Tw, Th, rise, font, fs] = p; continue; }
@@ -442,7 +481,8 @@ export function redactPage(doc, page, rects) {
       case 'Tm': if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } continue;
       case 'T*': if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } continue;
       case 'Do': {
-        const x = resX instanceof PDFDict ? look(resX.get(N(a[0]?.name || ''))) : null; if (!(x instanceof PDFStream)) continue;
+        const x = resX instanceof PDFDict ? look(resX.get(N((a[0]?.name || '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))))) : null;
+        if (!(x instanceof PDFStream)) { if (a[0]?.name && hits(boxOf(ctm, [0, 0, 1, 1]))) return { ok: false, why: 'picture' }; continue; } // (a drawing that cannot be found, under a mark: the safe way)
         const sub = x.dict.get(N('Subtype'))?.decodeText?.();
         if (sub === 'Image') { if (hits(boxOf(ctm, [0, 0, 1, 1]))) return { ok: false, why: 'picture' }; continue; }
         const nums = (v) => { v = look(v); return v instanceof PDFArray ? v.asArray().map(q => { q = look(q); return q instanceof PDFNumber ? q.asNumber() : 0; }) : null; };
@@ -491,10 +531,10 @@ export function redactPage(doc, page, rects) {
     const merged = []; for (const e of out) { if (typeof e === 'number') { if (typeof merged[merged.length - 1] === 'number') merged[merged.length - 1] += e; else merged.push(e); } else if (e?.codes) merged.push(hex(e.codes, F.two)); else if (e?.str != null) merged.push(e.hex ? `<${e.str}>` : `(${e.str})`); }
     edits.push({ start: o.start, end: o.end, text: pre + '[' + merged.map(e => typeof e === 'number' ? fmt(e) : e).join(' ') + '] TJ' });
   }
-  if (!edits.length) return { ok: true, cut: 0 };
+  if (!edits.length) return { ok: true, cut: 0, gone: 0, clipped: 0 };
   edits.sort((p, q) => p.start - q.start);
   let s2 = '', at = 0; for (const e of edits) { if (e.start < at) continue; s2 += src.slice(at, e.start) + e.text; at = e.end; } s2 += src.slice(at);
   const bytes = new Uint8Array(s2.length); for (let i = 0; i < s2.length; i++) bytes[i] = s2.charCodeAt(i) & 255;
   page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
-  return { ok: true, cut };
+  return { ok: true, cut, gone, clipped };
 }
