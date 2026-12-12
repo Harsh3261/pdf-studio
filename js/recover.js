@@ -2,8 +2,8 @@
 // and every edit – is kept on this device (never sent anywhere), a moment after each change. If the page is closed
 // by the browser (an iPhone drops a tab in the background; a reload; an update), the start screen offers it back.
 // The copy is deleted as soon as the document is saved, closed or discarded.
-import { idbTx, idbReq, el } from './lib.js?v=2.46.9';
-import { S, addSource, undoDepth } from './state.js?v=2.46.9';
+import { idbTx, idbReq, el } from './lib.js?v=2.47.0';
+import { S, addSource, undoDepth } from './state.js?v=2.47.0';
 
 const STORE = 'recover', LAST = 'pdfstudio.recoverLast'; // (LAST: the edits as the page closed – written at once)
 let timer = 0, written = new Set(), docId = null, busyNow = false, again = false, baseEdits = 0;
