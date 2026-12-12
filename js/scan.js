@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL } from './lib.js?v=2.46.1';
-import { S, emit, checkpoint } from './state.js?v=2.46.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.46.1';
-import { icon } from './icons.js?v=2.46.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.46.1';
-import { scrollToPage } from './viewer.js?v=2.46.1';
-import * as Live from './livescan.js?v=2.46.1';
+import { $, el, uid, clamp, freeCanvas, PL, accentColor } from './lib.js?v=2.46.2';
+import { S, emit, checkpoint } from './state.js?v=2.46.2';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.46.2';
+import { icon } from './icons.js?v=2.46.2';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.46.2';
+import { scrollToPage } from './viewer.js?v=2.46.2';
+import * as Live from './livescan.js?v=2.46.2';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -546,7 +546,7 @@ export function loupe(src) {
       cv.hidden = false; const g = cv.getContext('2d'), k = cv.width / D, half = D / 2 / Z * scale;
       g.fillStyle = '#222'; g.fillRect(0, 0, cv.width, cv.height);
       try { g.imageSmoothingEnabled = true; g.drawImage(src, ix - half, iy - half, half * 2, half * 2, 0, 0, cv.width, cv.height); } catch { }
-      g.strokeStyle = '#7c6cff'; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(cv.width / 2, 0); g.lineTo(cv.width / 2, cv.height); g.moveTo(0, cv.height / 2); g.lineTo(cv.width, cv.height / 2); g.stroke();
+      g.strokeStyle = accentColor(); g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(cv.width / 2, 0); g.lineTo(cv.width / 2, cv.height); g.moveTo(0, cv.height / 2); g.lineTo(cv.width, cv.height / 2); g.stroke();
       g.strokeStyle = '#fff'; g.lineWidth = 1 * k; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, 6 * k, 0, Math.PI * 2); g.stroke();
       const x = Math.min(window.innerWidth - D - 6, Math.max(6, cx - D / 2)), y = cy - D - 48 < 6 ? cy + 48 : cy - D - 48; // (above the finger; below it at the top edge)
       Object.assign(cv.style, { left: x + 'px', top: y + 'px' });
@@ -868,7 +868,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.46.1').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=2.46.2').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
