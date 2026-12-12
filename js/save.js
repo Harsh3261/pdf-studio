@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.46.4';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.46.4';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds } from './objects.js?v=2.46.4';
-import * as Flow from './flow.js?v=2.46.4';
-import * as SH from './shapes.js?v=2.46.4';
-import * as UserFonts from './userfonts.js?v=2.46.4';
-import * as DocFonts from './docfonts.js?v=2.46.4';
-import * as Marks from './marks.js?v=2.46.4';
-import * as DocInfo from './docinfo.js?v=2.46.4';
-import * as IsirData from './isirdata.js?v=2.46.4';
-import * as Measure from './measure.js?v=2.46.4';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.46.5';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace } from './state.js?v=2.46.5';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=2.46.5';
+import * as Flow from './flow.js?v=2.46.5';
+import * as SH from './shapes.js?v=2.46.5';
+import * as UserFonts from './userfonts.js?v=2.46.5';
+import * as DocFonts from './docfonts.js?v=2.46.5';
+import * as Marks from './marks.js?v=2.46.5';
+import * as DocInfo from './docinfo.js?v=2.46.5';
+import * as IsirData from './isirdata.js?v=2.46.5';
+import * as Measure from './measure.js?v=2.46.5';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb } = PL;
 const N = (s) => PDFName.of(s);
@@ -283,10 +283,10 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     return;
   }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
-  if (o.type === 'textedit' && !o.coverDone) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
+  if (o.type === 'textedit' && !o.coverDone) await drawCover(doc, page, o, imgCache);
   if (o.type === 'text' || o.type === 'textedit') {
     if (!o.text) return;
-    const f = frame(o.rect, o.rot || 0);
+    const f = tiltFrame(frame(o.rect, o.rot || 0), o.tilt, ASC * o.size);
     const color = rgb(...hexToRgb(o.color));
     if (o.spans) { // rich text: each bold/italic/colour segment drawn with that real face, positions from the shared layout
       const L = layoutRich(o).slice(0, o.fit ?? Infinity); // (o.fit: the rest continues on the next page)
@@ -347,7 +347,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=2.46.4'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=2.46.5'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -571,6 +571,19 @@ function createField(doc, page, o, warn) {
 // ---------- main build ----------
 export class SaveError extends Error { }
 
+// an edited line's cover: the picture built from the page under it (2.46.5, scans and photos) while it is still in its
+// place, else the paper's colour
+async function drawCover(doc, page, o, imgCache) {
+  const r = o.cover, pt = patchOf(o);
+  if (pt) {
+    try {
+      const k = 'cover:' + pt.url.length + ':' + pt.url.slice(-48);
+      if (!imgCache.has(k)) imgCache.set(k, doc.embedJpg(dataUrlToBytes(pt.url)));
+      page.drawImage(await imgCache.get(k), { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1] }); return;
+    } catch (err) { console.warn('cover picture', err); }
+  }
+  page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) });
+}
 export async function buildPdf(opts = {}) {
   const { flattenAnnots = false, flattenForms = false, compress = null, progress = () => { }, author, noScanOriginals = false } = opts;
   const warnings = [];
@@ -658,7 +671,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.46.4');
+        const TS = await import('./textstrip.js?v=2.46.5');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -706,7 +719,7 @@ export async function buildPdf(opts = {}) {
     // can still be changed when the file is opened here again (2.44.8; Settings can turn this off – smaller files)
     // (a photo page – Photos to PDF – too: its picture, so Adjust still works on it when opened here again, 2.45.3)
     if (!e.src && !e.crop && !wm && objs0.length === 1 && objs0[0].base && objs0[0].type === 'image' && keepScanOriginals() && !noScanOriginals) await markLook(base, page, e, objs0[0], imgCache);
-    for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || !te.includes(o))) { const r = o.cover; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) }); }
+    for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || !te.includes(o))) await drawCover(base, page, o, imgCache);
     for (const o of objs) {
       if (o.base) continue;
       if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }

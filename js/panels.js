@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as Flow from './flow.js?v=2.46.4';
-import { pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=2.46.4';
-import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState } from './state.js?v=2.46.4';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.46.4';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.46.4';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.46.4';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=2.46.4';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.46.4';
-import * as Basics from './basics.js?v=2.46.4';
-import * as Recent from './recent.js?v=2.46.4';
-import * as Ocr from './ocr.js?v=2.46.4';
-import * as Isir from './isir.js?v=2.46.4';
-import * as DocFonts from './docfonts.js?v=2.46.4';
-import * as UserFonts from './userfonts.js?v=2.46.4';
-import * as Compare from './compare.js?v=2.46.4';
-import * as Marks from './marks.js?v=2.46.4';
-import * as DocInfo from './docinfo.js?v=2.46.4';
-import { icon } from './icons.js?v=2.46.4';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.46.4';
-import { protectPdf, decryptPdf } from './qpdf.js?v=2.46.4';
-import { startScan, adjustPage } from './scan.js?v=2.46.4';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.46.4';
+import * as Flow from './flow.js?v=2.46.5';
+import { pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=2.46.5';
+import { S, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState } from './state.js?v=2.46.5';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=2.46.5';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=2.46.5';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=2.46.5';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=2.46.5';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg } from './ui.js?v=2.46.5';
+import * as Basics from './basics.js?v=2.46.5';
+import * as Recent from './recent.js?v=2.46.5';
+import * as Ocr from './ocr.js?v=2.46.5';
+import * as Isir from './isir.js?v=2.46.5';
+import * as DocFonts from './docfonts.js?v=2.46.5';
+import * as UserFonts from './userfonts.js?v=2.46.5';
+import * as Compare from './compare.js?v=2.46.5';
+import * as Marks from './marks.js?v=2.46.5';
+import * as DocInfo from './docinfo.js?v=2.46.5';
+import { icon } from './icons.js?v=2.46.5';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=2.46.5';
+import { protectPdf, decryptPdf } from './qpdf.js?v=2.46.5';
+import { startScan, adjustPage } from './scan.js?v=2.46.5';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=2.46.5';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -42,7 +42,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=2.46.4').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=2.46.5').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -56,8 +56,8 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=2.46.4').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=2.46.4').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=2.46.5').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=2.46.5').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
@@ -68,8 +68,8 @@ export function action(a) {
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
     case 'isir': return Isir.openIsir(build);
-    case 'pdfa': return import('./pdfa.js?v=2.46.4').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=2.46.4').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=2.46.5').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=2.46.5').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -502,6 +502,8 @@ export function lineObject(pv, L) {
   }
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
   if (o.place) fitText(o);
+  if (L.tilt && !rot) o.tilt = L.tilt; // (a crooked scan's slant, 2.46.5)
+  if (pictureWords(pv, L)) { const cp = coverPatch(pv, o.cover); if (cp) o.coverImg = cp; } // (2.46.5)
   return { o, later, fi, family, id };
 }
 // A paragraph of the PDF as one wrapping text: its lines' words, its line spacing, alignment and first-line indent; the
@@ -565,6 +567,7 @@ function editParagraph(pv, P, d = 0) {
   }
   delete o.line;
   o.cover = Flow.coverOf(P.lines);
+  if (pictureWords(pv, P.lines[0])) { const cp = coverPatch(pv, o.cover); if (cp) o.coverImg = cp; else delete o.coverImg; }
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(P.left, L0.y + ASC * o.size, W, H, 0);
   o.look0 = lookOf(o);
   if (d) { o.rect = [o.rect[0], o.rect[1] + d, o.rect[2], o.rect[3] + d]; o.flowDy = d; }
@@ -629,6 +632,70 @@ function photoCanvas(pv, rect) { // the photo page's photo under rect, drawn as 
   const c = document.createElement('canvas'); c.width = Math.max(3, Math.round((x1 - x0) * sx)); c.height = Math.max(3, Math.round((y1 - y0) * sy));
   c.getContext('2d', { willReadFrequently: true }).drawImage(img, (x0 - R[0]) * sx, (R[3] - y1) * sy, c.width, c.height, 0, 0, c.width, c.height);
   return c;
+}
+// A cover that matches the picture under it (2.46.5) – for words that are part of a picture (a scan, a photo, a
+// searchable scan): one flat colour showed as a patch on shaded paper, a gradient or a fine pattern. Built from the
+// bands just above and below the line, column by column: the colour goes from the band above to the band below
+// (shading), and the bands' own fine detail is carried across (grain, a fine pattern); ink in the bands (the next
+// line's letters) is left out. Returned as a picture for the cover's place: { url, r }.
+const pictureWords = (pv, L) => !!(L?.ocr || pv.entry.hiddenText || !pv.entry.src);
+export function coverPatch(pv, rect) {
+  try {
+    const ry = (rect[3] - rect[1]) * 0.6; // the bands: 60 % of the line's height above and below
+    let cv = null, own = false, X0, Y0, w, h, k, top, bot;
+    const po = pv.entry.objs?.find(x => x.base && x.type === 'image' && !(x.rot || 0)), img = po ? photoOf(po.asset) : null;
+    if (img) { // a photo page: the photo's own pixels, cut out here (its picture is not on the page canvas)
+      const R = po.rect, sx = img.naturalWidth / (R[2] - R[0]), sy = img.naturalHeight / (R[3] - R[1]);
+      const e0 = Math.max(R[0], rect[0]), e1 = Math.min(R[2], rect[2]), t0 = Math.min(R[3], rect[3] + ry), b0 = Math.max(R[1], rect[1] - ry);
+      if (e1 - e0 < 2 || t0 - b0 < 2) return null;
+      cv = document.createElement('canvas'); own = true; w = cv.width = Math.max(4, Math.round((e1 - e0) * sx)); h = cv.height = Math.max(4, Math.round((t0 - b0) * sy));
+      cv.getContext('2d', { willReadFrequently: true }).drawImage(img, (e0 - R[0]) * sx, (R[3] - t0) * sy, w, h, 0, 0, w, h);
+      X0 = 0; Y0 = 0; top = Math.round((t0 - Math.min(t0, rect[3])) * sy); bot = Math.round((t0 - Math.max(b0, rect[1])) * sy);
+    } else {
+      cv = pv.canvas; if (!cv?.width || pv.vp.rotation) return null; k = cv.width / pv.vp.width; // (turned pages: flat colour)
+      const r = pv.vpRect(rect).map(v => v * k), rr = pv.vpRect([rect[0], rect[1] - ry, rect[2], rect[3] + ry]).map(v => v * k);
+      X0 = Math.max(0, Math.floor(r[0])); const X1 = Math.min(cv.width, Math.ceil(r[2]));
+      Y0 = Math.max(0, Math.floor(rr[1])); const Y1 = Math.min(cv.height, Math.ceil(rr[3]));
+      w = X1 - X0; h = Y1 - Y0; top = Math.max(1, Math.floor(r[1]) - Y0); bot = Math.min(h - 1, Math.ceil(r[3]) - Y0);
+    }
+    if (w < 4 || bot - top < 3 || top < 1 || h - bot < 1) return null;
+    const scale = Math.min(1, 900 / w); // (a long line: at most 900 px wide)
+    const d = cv.getContext('2d', { willReadFrequently: true }).getImageData(X0, Y0, w, h).data; if (own) cv.width = cv.height = 0;
+    const px = (x, y) => (y * w + x) * 4;
+    // the paper: the bands' middle colour; ink: far from it
+    const band = []; for (let y = 0; y < h; y++) { if (y >= top && y < bot) continue; for (let x = 0; x < w; x += 2) band.push(px(x, y)); }
+    const med = (idx, ch) => { const v = idx.map(i => d[i + ch]).sort((a, b) => a - b); return v[v.length >> 1] ?? 255; };
+    const paper = [0, 1, 2].map(ch => med(band, ch));
+    const isInk = (i) => Math.abs(d[i] - paper[0]) + Math.abs(d[i + 1] - paper[1]) + Math.abs(d[i + 2] - paper[2]) > 90;
+    // each column's colour above and below (its ink left out), smoothed along the line
+    const colOf = (y0, y1) => { const out = new Array(w).fill(null); for (let x = 0; x < w; x++) { const idx = []; for (let y = y0; y < y1; y++) { const i = px(x, y); if (!isInk(i)) idx.push(i); } if (idx.length) out[x] = [0, 1, 2].map(ch => med(idx, ch)); } 
+      let last = null; for (let x = 0; x < w; x++) { if (out[x]) last = out[x]; else out[x] = last; } last = null; for (let x = w - 1; x >= 0; x--) { if (out[x] && !last) last = out[x]; if (!out[x]) out[x] = last || paper; }
+      const s = Math.max(2, Math.round((bot - top) * 0.8)), sm = out.map((_, x) => { const a = [0, 0, 0]; let n = 0; for (let j = Math.max(0, x - s); j <= Math.min(w - 1, x + s); j++) { a[0] += out[j][0]; a[1] += out[j][1]; a[2] += out[j][2]; n++; } return a.map(v => v / n); }); return sm; };
+    const up = colOf(0, top), dn = colOf(bot, h);
+    // the patch: shading from above to below, plus the detail of the band above (tiled), its ink left out
+    const c = document.createElement('canvas'); const H = bot - top; c.width = Math.max(2, Math.round(w * scale)); c.height = Math.max(2, Math.round(H * scale));
+    const g = c.getContext('2d'), out = g.createImageData(w, H);
+    for (let y = 0; y < H; y++) {
+      // the bands mirrored at the edges (back and forth when the line is taller than a band): the texture runs on
+      // across each edge without a seam; above and below blended smoothly in between
+      const pp = (n, m) => { const q = n % (2 * m); return q < m ? q : 2 * m - 1 - q; };
+      const t = H > 1 ? y / (H - 1) : 0.5, sy = top - 1 - pp(y, top), sy2 = bot + pp(H - 1 - y, h - bot), wt = t * t * (3 - 2 * t);
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4, i1 = px(x, sy), i2 = px(x, sy2), ink1 = isInk(i1), ink2 = isInk(i2);
+        for (let ch = 0; ch < 3; ch++) {
+          const base = up[x][ch] * (1 - t) + dn[x][ch] * t;
+          // detail: each band pixel's difference from its column's colour (none where it is ink)
+          const d1 = ink1 ? 0 : Math.max(-40, Math.min(40, d[i1 + ch] - up[x][ch])), d2 = ink2 ? 0 : Math.max(-40, Math.min(40, d[i2 + ch] - dn[x][ch]));
+          out.data[o + ch] = Math.max(0, Math.min(255, Math.round(base + d1 * (1 - wt) + d2 * wt)));
+        }
+        out.data[o + 3] = 255;
+      }
+    }
+    if (scale < 1) { const t = document.createElement('canvas'); t.width = w; t.height = H; t.getContext('2d').putImageData(out, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(t, 0, 0, c.width, c.height); t.width = t.height = 0; }
+    else g.putImageData(out, 0, 0);
+    const url = c.toDataURL('image/jpeg', 0.88); c.width = c.height = 0;
+    return { url, r: rect.map(v => +v.toFixed(2)) };
+  } catch (err) { console.warn('cover patch', err); return null; }
 }
 // the paper (the edge's middle colour) and the letters (the middle of the pixels least like the paper: a photo's noise
 // is not taken for ink – 2.43.10)
@@ -1236,7 +1303,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   busy('Making the Word file…');
   try {
-    const W = await import('./word.js?v=2.46.4');
+    const W = await import('./word.js?v=2.46.5');
     const d = await W.pdfToDocx(r.bytes, { onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const note = ['Text, fonts, sizes, bold / italic, tables and pictures carried over; colours, drawings and exact page breaks may differ.', ...d.warnings].join(' ');
@@ -1249,7 +1316,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   busy('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=2.46.4');
+    const X = await import('./toexcel.js?v=2.46.5');
     const d = await X.pdfToXlsx(r.bytes, { onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1359,7 +1426,7 @@ export function openSave(opts = {}) {
       let lockNote = '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=2.46.4');
+        const P = await import('./pdfa.js?v=2.46.5');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
