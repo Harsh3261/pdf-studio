@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=2.46.2';
-import { drawMarks } from './marks.js?v=2.46.2';
-import * as IsirData from './isirdata.js?v=2.46.2';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.46.2';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.46.2';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=2.46.3';
+import { drawMarks } from './marks.js?v=2.46.3';
+import * as IsirData from './isirdata.js?v=2.46.3';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.46.3';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.46.3';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -359,16 +359,19 @@ export function initViewer(scroller, pagesEl) {
 export async function syncPages() {
   const keep = new Set(S.pages.map(p => p.key));
   for (const [k, pv] of V.views) if (!keep.has(k)) { io.unobserve(pv.el); V._far.unobserve(pv.el); pv.el.remove(); V.views.delete(k); }
-  const frag = [];
+  const frag = [], fresh = [];
   for (const e of S.pages) {
     let pv = V.views.get(e.key);
-    if (!pv) { pv = new PageView(e); V.views.set(e.key, pv); V.hooks.viewCreated?.(pv); io.observe(pv.el); V._far.observe(pv.el); } // every page gets its input handlers here, however it was created
+    if (!pv) { pv = new PageView(e); V.views.set(e.key, pv); V.hooks.viewCreated?.(pv); fresh.push(pv); } // every page gets its input handlers here, however it was created
     pv.entry = e; frag.push(pv.el);
   }
   // reorder DOM to match
   let prev = null;
   for (const n of frag) { if ((prev ? prev.nextSibling : V.pagesEl.firstChild) !== n) V.pagesEl.insertBefore(n, prev ? prev.nextSibling : V.pagesEl.firstChild); prev = n; }
   await layoutAll();
+  // watched for being in view only once laid out (2.46.3): watched before, every new page was still 0 px tall, so all of
+  // them were "in view" – a 200-page file drew some 90 full-size pages on opening, about 2 of them on screen
+  for (const pv of fresh) if (V.views.get(pv.key) === pv) { io.observe(pv.el); V._far.observe(pv.el); }
 }
 export async function layoutAll() {
   // fit width/page from the WIDEST page (every page fits), not the first one: a cropped or small first page used to blow
