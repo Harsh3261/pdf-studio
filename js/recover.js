@@ -2,8 +2,8 @@
 // and every edit – is kept on this device (never sent anywhere), a moment after each change. If the page is closed
 // by the browser (an iPhone drops a tab in the background; a reload; an update), the start screen offers it back.
 // The copy is deleted as soon as the document is saved, closed or discarded.
-import { idbTx, idbReq, el } from './lib.js?v=2.46.5';
-import { S, addSource, undoDepth } from './state.js?v=2.46.5';
+import { idbTx, idbReq, el } from './lib.js?v=2.46.6';
+import { S, addSource, undoDepth } from './state.js?v=2.46.6';
 
 const STORE = 'recover', LAST = 'pdfstudio.recoverLast'; // (LAST: the edits as the page closed – written at once)
 let timer = 0, written = new Set(), docId = null, busyNow = false, again = false, baseEdits = 0;
@@ -20,7 +20,7 @@ async function keep(filesOnly) {
   if (busyNow) { again = true; return; }
   busyNow = true;
   try {
-    const used = new Set(S.pages.flatMap(e => (e.objs || []).flatMap(o => [o.asset, o.block?.src && null].filter(Boolean)))); for (const e of S.pages) if (e.look?.src) used.add(e.look.src);
+    const used = new Set(S.pages.flatMap(e => (e.objs || []).flatMap(o => [o.asset, o.inkBase, o.block?.src && null].filter(Boolean)))); for (const e of S.pages) if (e.look?.src) used.add(e.look.src);
     const srcs = S.sources.filter(s => S.pages.some(e => e.src === s.id) || S.pages.some(e => e.objs?.some(o => o.block?.src === s.id)));
     await idbTx(STORE, 'readwrite', (st) => {
       for (const s of srcs) { const k = 'src:' + s.id; if (!written.has(k)) { st.put({ id: k, doc: docId, name: s.name, bytes: s.bytes, encrypted: s.encrypted === true }); written.add(k); } }
@@ -78,7 +78,7 @@ export function flushNow(commitTyping) {
   if (!S.dirty) return;
   clearTimeout(timer); first = 0;
   try {
-    const used = [...new Set(S.pages.flatMap(e => (e.objs || []).map(o => o.asset).filter(Boolean)).concat(S.pages.map(e => e.look?.src).filter(Boolean)))].filter(id => S.assets.get(id)?.bytes);
+    const used = [...new Set(S.pages.flatMap(e => (e.objs || []).flatMap(o => [o.asset, o.inkBase]).filter(Boolean)).concat(S.pages.map(e => e.look?.src).filter(Boolean)))].filter(id => S.assets.get(id)?.bytes);
     const srcs = S.sources.filter(s => S.pages.some(e => e.src === s.id) || S.pages.some(e => e.objs?.some(o => o.block?.src === s.id))).map(s => s.id);
     const files = srcs.every(id => written.has('src:' + id)) && used.every(id => written.has('asset:' + id));
     localStorage.setItem(LAST, JSON.stringify({ id: 'state', doc: docId, t: Date.now(), edits: work(), fileName: S.fileName, pages: S.pages.length, srcs, assets: used, files, state: state() }));
