@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.46.8');
+@import url('fonts.css?v=2.46.9');
 :root {
   --bg: #0b0e0e; --panel: #111515; --raised: #181d1d; --raised2: #202626; --line: #263030; --line2: #323d3d; /* near-black with a trace of teal (2.46.2) */
   --text: #ecedea; --muted: #a0aaa8; --dim: #85908e; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */
@@ -226,6 +226,7 @@ mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
 #toast { position: fixed; left: 50%; top: calc(var(--top-h) + env(safe-area-inset-top, 0px) + 10px); transform: translateX(-50%) translateY(-12px); opacity: 0; pointer-events: none; background: var(--toast-bg); color: var(--toast-fg); padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px; max-width: min(92vw, 520px); text-align: center; transition: .2s; z-index: 200; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
 #toast.on { opacity: 1; transform: translateX(-50%); }
 #toast.err { background: #ffd3d3; }
+#busyStop { margin-top: 12px; }
 #busy { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 300; }
 .busy-card { background: var(--panel); border: 1px solid var(--line2); padding: 18px 22px; border-radius: 14px; display: flex; align-items: center; gap: 14px; }
 .spin { width: 22px; height: 22px; border: 3px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: sp 0.8s linear infinite; }

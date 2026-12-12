@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.46.8';
-import { padRect, uid } from './lib.js?v=2.46.8';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView } from './state.js?v=2.46.9';
+import { padRect, uid } from './lib.js?v=2.46.9';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -78,7 +78,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.46.8');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.46.9');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -166,6 +166,9 @@ export function paragraphOf(all, L, rules = []) {
   }
   if (P.length < 2) return null;
   // running text: the lines before the last carry several words across some width (not a column of figures or units)
+  // (2.46.9: and no dot leaders – a contents page or price list, “A-12 ……… Gauge set ……… P9”, is rows, not a paragraph:
+  // edited as one row, it no longer rewraps the whole table)
+  if (P.some(a => /\.{4,}|…{2,}|(\. ){4,}|_{4,}/.test(a.str))) return null;
   if (P.slice(0, -1).some(a => a.str.trim().split(/\s+/).length < 3 || a.w < a.size * 8) || P.some(a => /\S {3,}\S/.test(a.str) || (a.items || []).some(it => !it.str.trim() && it.w > a.size * 1.2))) return null;
   // columns: cells after a wide gap starting at the same x on most of the lines (a table with no rules between rows)
   const starts = P.map(a => { const r = []; (a.items || []).forEach((it, k) => { if (!it.str.trim() && it.w > a.size * 0.5 && a.items[k + 1]) r.push(a.items[k + 1].x); }); return r; });

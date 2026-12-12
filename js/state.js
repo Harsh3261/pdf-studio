@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.46.8';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.46.9';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -142,7 +142,7 @@ function layoutLines0(o) {
   }
   return out;
 }
-// Rich text: o.spans = [{t, b, i, c}] — bold, italic and colour on any part of the text (descriptions; and, 2.41.2, any
+// Rich text: o.spans = [{t, b, i, c, sup, sub}] — bold, italic, colour, superscript / subscript (2.46.9) on any part of the text (descriptions; and, 2.41.2, any
 // text box or edited line/paragraph); one family and size for the box. A part whose face the family lacks (a PDF's own
 // font usually has no bold) is set in the family's look-alike, which has it.
 export const richOf = (o) => o.spans && o.spans.length ? o.spans : [{ t: o.text || '', b: !!o.bold, i: !!o.italic }];
@@ -150,16 +150,19 @@ export function segFace(o, sg) {
   const f = FAMILIES[famOf(o)], want = (sg.b ? 1 : 0) + (sg.i ? 2 : 0);
   let family = famOf(o);
   if (want && !f.has[want] && f.fallback && FAMILIES[f.fallback]) family = f.fallback;
-  return { ...o, family, bold: !!sg.b, italic: !!sg.i };
+  return { ...o, family, bold: !!sg.b, italic: !!sg.i, ...(sg.sup || sg.sub ? { size: o.size * SCRIPT.k } : {}) };
 }
-const sameStyle = (a, b) => !!a.b === !!b.b && !!a.i === !!b.i && (a.c || null) === (b.c || null);
+// superscript / subscript: smaller, raised (or lowered) – the proportions word processors use
+export const SCRIPT = { k: 0.62, up: 0.34, down: 0.14 };
+export const scriptShift = (sg, size) => sg.sup ? size * SCRIPT.up : sg.sub ? -size * SCRIPT.down : 0;
+const sameStyle = (a, b) => !!a.b === !!b.b && !!a.i === !!b.i && (a.c || null) === (b.c || null) && !!a.sup === !!b.sup && !!a.sub === !!b.sub;
 export function normSpans(sp) {
   const out = [];
-  for (const z of sp) { if (!z.t) continue; const l = out[out.length - 1]; if (l && sameStyle(l, z)) l.t += z.t; else out.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}) }); }
+  for (const z of sp) { if (!z.t) continue; const l = out[out.length - 1]; if (l && sameStyle(l, z)) l.t += z.t; else out.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}), ...(z.sup ? { sup: true } : z.sub ? { sub: true } : {}) }); }
   return out;
 }
 // per-character styles ↔ spans
-const charsOf = (sp) => { const a = []; for (const z of sp) for (const ch of z.t) a.push({ t: ch, b: z.b, i: z.i, c: z.c }); return a; };
+const charsOf = (sp) => { const a = []; for (const z of sp) for (const ch of z.t) a.push({ t: ch, b: z.b, i: z.i, c: z.c, sup: z.sup, sub: z.sub }); return a; };
 // the text was typed over (old → new): what was kept keeps its style; what was typed takes the style of the letter before it
 export function spansAfterEdit(sp, oldT, newT) {
   const A = charsOf(sp), o = [...oldT], n = [...newT];
@@ -167,17 +170,20 @@ export function spansAfterEdit(sp, oldT, newT) {
   let p = 0; while (p < o.length && p < n.length && o[p] === n[p]) p++;
   let q = 0; while (q < o.length - p && q < n.length - p && o[o.length - 1 - q] === n[n.length - 1 - q]) q++;
   const st = A[p - 1] || A[p + (o.length - p - q)] || A[0] || {};
-  const mid = n.slice(p, n.length - q).map(ch => ({ t: ch, b: st.b, i: st.i, c: st.c }));
+  // (a space typed after a superscript – “4th ” – goes back to the line, and so does what follows it)
+  let scr = !!(st.sup || st.sub);
+  const mid = n.slice(p, n.length - q).map(ch => { if (/\s/.test(ch)) scr = false; return { t: ch, b: st.b, i: st.i, c: st.c, ...(scr ? { sup: st.sup, sub: st.sub } : {}) }; });
   return normSpans([...A.slice(0, p), ...mid, ...A.slice(o.length - q)]);
 }
-// set a style (k: 'b' | 'i' | 'c') on the characters [a, z) (code-unit offsets of the text, as a text box's selection)
+// set a style (k: 'b' | 'i' | 'c' | 'sup' | 'sub') on the characters [a, z) (code-unit offsets of the text, as a text box's selection)
 export function styleRange(o, a, z, k, v) {
   const text = o.text || ''; const A = charsOf(o.spans?.length ? o.spans : [{ t: text, b: !!o.bold, i: !!o.italic, c: null }]);
-  let u = 0; A.forEach(ch => { const s0 = u; u += ch.t.length; if (s0 >= a && s0 < z) ch[k] = v || undefined; });
+  const other = k === 'sup' ? 'sub' : k === 'sub' ? 'sup' : null; // (one or the other)
+  let u = 0; A.forEach(ch => { const s0 = u; u += ch.t.length; if (s0 >= a && s0 < z) { ch[k] = v || undefined; if (v && other) ch[other] = undefined; } });
   if (!o.spans?.length) A.forEach(ch => { ch.c = ch.c || undefined; });
   o.spans = normSpans(A);
   // the box's own style stays as its default; a single all-plain span in the box colour is no rich text at all
-  if (o.spans.length <= 1 && !o.spans.some(x => x.c && x.c !== o.color)) { const x = o.spans[0] || {}; o.bold = !!x.b; o.italic = !!x.i; delete o.spans; }
+  if (o.spans.length <= 1 && !o.spans.some(x => (x.c && x.c !== o.color) || x.sup || x.sub)) { const x = o.spans[0] || {}; o.bold = !!x.b; o.italic = !!x.i; delete o.spans; }
 }
 // is the style on for all of [a, z)?
 export function styleAll(o, a, z, k) {
@@ -189,20 +195,25 @@ export function styleAll(o, a, z, k) {
 // o.wrapW, the first line indented by o.indent; each line knows if a paragraph ends there (not stretched when justified).
 export function layoutRich(o) {
   const toks = [];
-  for (const sp of richOf(o)) for (const part of sp.t.split(/(\n|\s+)/)) if (part) toks.push({ t: part, b: !!sp.b, i: !!sp.i, c: sp.c, nl: part === '\n' });
+  for (const sp of richOf(o)) for (const part of sp.t.split(/(\n|\s+)/)) if (part) toks.push({ t: part, b: !!sp.b, i: !!sp.i, c: sp.c, sup: !!sp.sup, sub: !!sp.sub, nl: part === '\n' });
   const w = (t, sg) => measure(t, segFace(o, sg));
   const lines = []; let cur = [], cw = 0;
   const W = () => o.wrapW - (!lines.length && o.indent ? o.indent : 0);
   const push = (end) => {
     while (cur.length && !cur[cur.length - 1].t.trim()) { cw -= w(cur[cur.length - 1].t, cur[cur.length - 1]); cur.pop(); }
     const segs = [];
-    for (const s of cur) { const l = segs[segs.length - 1]; if (l && sameStyle(l, s)) l.t += s.t; else segs.push({ t: s.t, b: s.b, i: s.i, c: s.c }); }
+    for (const s of cur) { const l = segs[segs.length - 1]; if (l && sameStyle(l, s)) l.t += s.t; else segs.push({ t: s.t, b: s.b, i: s.i, c: s.c, sup: s.sup, sub: s.sub }); }
     lines.push({ segs, w: Math.max(0, cw), end }); cur = []; cw = 0;
   };
   for (const tk of toks) {
     if (tk.nl) { push(true); continue; }
     const tw = w(tk.t, tk);
-    if (o.wrapW && cur.length && tk.t.trim() && cw + tw > W()) push(false);
+    if (o.wrapW && cur.length && tk.t.trim() && cw + tw > W()) {
+      // a word in two looks (4 + th, a bold part): it goes to the next line whole, not cut where the look changes
+      let k = cur.length; while (k > 0 && cur[k - 1].t.trim()) k--;
+      if (k > 0 && k < cur.length) { const carry = cur.splice(k); for (const c of carry) cw -= w(c.t, c); push(false); for (const c of carry) { cur.push(c); cw += w(c.t, c); } }
+      else push(false);
+    }
     if (!cur.length && !tk.t.trim()) continue; // no leading spaces after a wrap
     cur.push(tk); cw += tw;
   }
@@ -366,6 +377,18 @@ export function linesFromContent(tc) {
       const L = lines[lines.length - 1];
       // a "space" as wide as a column gap (tables written as one run per row): the row's cells are separate lines
       if (!r.str.trim() && r.w > r.size * 1.6) { if (L) L.eol = true; continue; }
+      // a small run raised or lowered next to the line (the “th” of 4th, a footnote mark, the 2 of H2O, 2.46.9): part of
+      // the line, marked as superscript / subscript, instead of a line of its own
+      const dyS = L ? (r.y - L.y) / L.size : 0, small = L && r.size < L.size * 0.86 && r.size > L.size * 0.4;
+      const scr = L && L.angle === 0 && r.angle === 0 && small && !L.eol && r.str.trim() && (dyS > 0.12 && dyS < 0.6 ? 'sup' : dyS < -0.06 && dyS > -0.35 ? 'sub' : null);
+      if (scr) {
+        const gap = r.x - (L.x + L.w);
+        if (gap > -L.size * 0.3 && gap < L.size * 0.6) {
+          L.items.push({ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size, [scr]: true });
+          L.str += r.str; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol; L.scripts = (L.scripts || 0) + 1;
+          continue;
+        }
+      }
       if (L && L.angle === r.angle && L.angle === 0 && Math.abs(L.y - r.y) < r.size * 0.25 && Math.abs(L.size - r.size) < r.size * 0.3 && !L.eol) {
         const gap = r.x - (L.x + L.w);
         if (gap > -r.size * 0.5 && gap < r.size * 1.6) {
@@ -377,6 +400,18 @@ export function linesFromContent(tc) {
         }
       }
       if (!r.str.trim()) { if (L) L.eol = L.eol || r.eol; continue; }
+      // the mark written before its word (a running head “Brand®” whose ® comes first): the lone small raised run
+      // just before becomes this line's superscript instead of a line of its own
+      if (L && L.items.length === 1 && L.angle === 0 && r.angle === 0 && L.size < r.size * 0.86 && L.size > r.size * 0.4 && !L.scripts && L.str.trim().length <= 3 && r.str.trim().length >= 2) { // (a mark – ®, TM, 1 – before a word; not a tolerance next to an asterisk)
+        const dy = (L.y - r.y) / r.size, k = dy > 0.12 && dy < 0.6 ? 'sup' : dy < -0.06 && dy > -0.35 ? 'sub' : null;
+        const after = L.x - (r.x + r.w), before = r.x - (L.x + L.w);
+        if (k && (after > -r.size * 0.3 && after < r.size * 0.6 || before > -r.size * 0.3 && before < r.size * 0.3)) {
+          const m = { ...L.items[0], size: L.size, [k]: true }, own = { str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size };
+          const x0 = Math.min(r.x, L.x), its = m.x < r.x ? [m, own] : [own, m];
+          lines[lines.length - 1] = { str: its.map(i => i.str).join(''), x: x0, y: r.y, w: Math.max(r.x + r.w, L.x + L.w) - x0, size: r.size, angle: 0, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: its, scripts: 1 };
+          continue;
+        }
+      }
       lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size }] });
     }
     for (const L of lines) {
