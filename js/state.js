@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.46.2';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.46.3';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -261,9 +261,7 @@ export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
 // ---------- sources ----------
 export async function addSource(bytes, name, askPassword) {
   const copy = bytes.slice();
-  let encrypted = false;
-  try { const d = await PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false }); encrypted = d.isEncrypted; }
-  catch (e) { /* pdf-lib can't parse – pdf.js may still render it; saving will report */ encrypted = 'unparsable'; }
+  let encrypted = false; // (known once src.checked is done)
   const task = pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() });
   let usedPw = null; // kept in memory only, to unlock this copy if asked; never stored
   task.onPassword = async (update, reason) => {
@@ -272,10 +270,17 @@ export async function addSource(bytes, name, askPassword) {
   };
   const pdf = await task.promise;
   const src = { id: uid('s'), name, bytes: copy, pdf, count: pdf.numPages, encrypted, pw: usedPw };
+  // whether the PDF writer can read it (protected? too broken to write back?): after the pages show, in slices, so
+  // the app stays smooth (2.46.3: this full read came first and was most of the wait – 0.9 of 1.2 s for a 9 MB manual,
+  // about 4 s on a phone). What needs the answer waits for it: sourcesChecked().
+  src.checked = new Promise((res) => setTimeout(res, 0)).then(() => PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false, parseSpeed: 150 }))
+    .then((d) => { src.encrypted = d.isEncrypted; }, () => { src.encrypted = 'unparsable'; /* pdf.js may still render it; saving will say */ });
   S.sources.push(src);
   return src;
 }
 export const srcById = (id) => S.sources.find(s => s.id === id);
+// every open file's writer check done (see addSource)
+export const sourcesChecked = () => Promise.all(S.sources.map(s => s.checked).filter(Boolean));
 // Swap a source's file for an unlocked (decrypted) copy: same id, so its pages, edits and form values stay attached.
 export async function replaceSourceBytes(src, bytes) {
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
