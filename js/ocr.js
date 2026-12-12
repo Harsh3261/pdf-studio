@@ -3,13 +3,13 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.46.4';
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.46.4';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=2.46.4';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.46.4';
-import { icon } from './icons.js?v=2.46.4';
-import { V, scrollToPage } from './viewer.js?v=2.46.4';
-import { updateChrome } from './app.js?v=2.46.4';
+import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.46.5';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.46.5';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=2.46.5';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.46.5';
+import { icon } from './icons.js?v=2.46.5';
+import { V, scrollToPage } from './viewer.js?v=2.46.5';
+import { updateChrome } from './app.js?v=2.46.5';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
@@ -18,7 +18,7 @@ let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCan
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
   return wk ??= Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.46.4', import.meta.url).href,
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.46.5', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -103,6 +103,37 @@ let psmNow = null;
 async function psmTo(w, m) { if (psmNow === m) return; try { await w.setParameters({ tessedit_pageseg_mode: m }); psmNow = m; } catch { } }
 async function dpiTo(w, dpi) { try { await w.setParameters({ user_defined_dpi: String(Math.round(dpi)) }); } catch { } }
 
+// Uneven light (a shadow across a photo, a dark corner): the engine turns the page black and white by one threshold,
+// so a shaded side went solid black and nothing was read (2.46.5). The paper's own brightness, measured in blocks
+// (the bright end of each block), smoothed and divided out: the paper comes out even, the letters stay dark. Only
+// where the paper's brightness really varies across the page – a plain scan is read as it is.
+function evenLight(canvas) {
+  const W = canvas.width, H = canvas.height; if (W < 64 || H < 64) return null;
+  let img; try { img = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H); } catch { return null; }
+  const d = img.data, B = Math.max(24, Math.round(Math.min(W, H) / 40)), bw = Math.ceil(W / B), bh = Math.ceil(H / B), bg = new Float32Array(bw * bh);
+  const lum = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    const hist = new Uint32Array(64); let n = 0;
+    for (let y = by * B; y < Math.min(H, by * B + B); y += 2) for (let x = bx * B; x < Math.min(W, bx * B + B); x += 2) { hist[lum((y * W + x) * 4) >> 2]++; n++; }
+    let acc = 0, k = 63; for (; k > 0; k--) { acc += hist[k]; if (acc >= n * 0.1) break; } // the brightest tenth: the paper
+    bg[by * bw + bx] = (k + 0.5) * 4;
+  }
+  // smoothed (3 × 3 blocks, twice)
+  for (let pass = 0; pass < 2; pass++) { const c = bg.slice(); for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { let s = 0, m = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const yy = y + j, xx = x + i; if (yy >= 0 && yy < bh && xx >= 0 && xx < bw) { s += c[yy * bw + xx]; m++; } } bg[y * bw + x] = s / m; } }
+  let lo = 255, hi = 0; for (const v of bg) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (hi - lo < 28 || hi < 60) return null; // even enough (or a dark page): read as it is
+  const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d'), o = g.createImageData(W, H), od = o.data;
+  for (let y = 0; y < H; y++) {
+    const fy = Math.min(bh - 1.001, Math.max(0, y / B - 0.5)), y0 = Math.floor(fy), ty = fy - y0;
+    for (let x = 0; x < W; x++) {
+      const fx = Math.min(bw - 1.001, Math.max(0, x / B - 0.5)), x0 = Math.floor(fx), tx = fx - x0;
+      const p = bg[y0 * bw + x0] * (1 - tx) * (1 - ty) + bg[y0 * bw + x0 + 1] * tx * (1 - ty) + bg[(y0 + 1) * bw + x0] * (1 - tx) * ty + bg[(y0 + 1) * bw + x0 + 1] * tx * ty;
+      const i = (y * W + x) * 4, v = Math.min(255, lum(i) * 255 / Math.max(30, p));
+      od[i] = od[i + 1] = od[i + 2] = v; od[i + 3] = 255;
+    }
+  }
+  g.putImageData(o, 0, 0); return out;
+}
 // ---- read one page → words in page units ----
 // each word: t (text), a / b (start / end of its baseline), h (height), c (confidence 0–100), l (line number)
 export async function readPage(e, progress) {
@@ -111,7 +142,8 @@ export async function readPage(e, progress) {
   try {
     onProgress = progress;
     // the engine gets its own encoded copy, so freeing the canvas (done, or Stop) can never race with its reading
-    const png = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    const even = evenLight(canvas); // (uneven light evened out first, 2.46.5)
+    const png = await new Promise(r => (even || canvas).toBlob(r, 'image/png')); if (even) freeCanvas(even);
     if (!png) throw new Error('this page is too large to read on this device');
     // light words on a coloured or dark band (a white label on a purple button, 2.44.1): the engine reads the page as it
     // is and misses them, so the light pixels alone are read again as dark words on white – only where the page has

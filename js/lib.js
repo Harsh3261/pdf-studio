@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.46.4';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.46.4';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.46.5';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.46.5';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.46.4', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.46.5', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.46.4', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.46.5', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -104,6 +104,13 @@ export function frame(rect, rot) {
   const W = r % 180 === 0 ? x2 - x1 : y2 - y1;
   const H = r % 180 === 0 ? y2 - y1 : x2 - x1;
   return { ax, ay, ux: c, uy: s, dx: s, dy: -c, W, H, rot: r, m: [c, s, s, -c, ax, ay] };
+}
+// A text's frame turned by a small tilt (degrees, anticlockwise) about the start of its first baseline (a: how far
+// that baseline is below the top) – a retyped line of a crooked scan follows the scan's slant (2.46.5). The box stays.
+export function tiltFrame(f, tilt, a) {
+  const t = +tilt || 0; if (!t || f.rot) return f;
+  const c = Math.cos(t * Math.PI / 180), s = Math.sin(t * Math.PI / 180), ax = f.ax - s * a, ay = f.ay - a + c * a;
+  return { ...f, ax, ay, ux: c, uy: s, dx: s, dy: -c, rot: t, m: [c, s, s, -c, ax, ay] };
 }
 // Box (axis aligned, user space) for content of size W×H whose top-left sits at user point (ax, ay).
 export function rectFromAnchor(ax, ay, W, H, rot) {
