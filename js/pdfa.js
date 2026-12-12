@@ -5,9 +5,9 @@
 // forbidden actions and comments with no look of their own taken out (and listed). A file that cannot honestly be
 // converted here – CMYK colour, a symbol font that is not embedded, a PostScript drawing – is refused with the reason.
 // The result is checked against the main rules on the written file; it is not a formal validation (veraPDF is that).
-import { PL, fontkit, el, baseName } from './lib.js?v=2.47.0';
-import { S, srcById } from './state.js?v=2.47.0';
-import { openSheet, closeSheet, toast, busy, deliverFile } from './ui.js?v=2.47.0';
+import { PL, fontkit, el, baseName } from './lib.js?v=2.47.1';
+import { S, srcById } from './state.js?v=2.47.1';
+import { openSheet, closeSheet, toast, busy, deliverFile } from './ui.js?v=2.47.1';
 // (generated) sRGB IEC61966-2.1 ICC v2.1 display profile, written by PDF Studio from the published sRGB numbers
 const ICC_B64 = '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';
 // WinAnsi, Standard and MacRoman encodings (code → Unicode) and the Adobe Glyph List names this needs
@@ -75,11 +75,25 @@ export function twinOf(baseFont) {
   if (/^(helvetica|arial|arialmt|liberationsans|arimo|nimbussans)/.test(k)) fam = 'Sans';
   else if (/^(times|timesnewroman|timesroman|liberationserif|tinos|nimbusroman)/.test(k)) fam = 'Serif';
   else if (/^(courier|couriernew|liberationmono|cousine|nimbusmono)/.test(k)) fam = 'Mono';
+  else if (/^centurygothic/.test(k)) fam = 'Gothic'; // (2.47.1: TeX Gyre Adventor, renamed, with Century Gothic's widths)
   if (!fam) return null;
   const st = bold && italic ? 'BoldItalic' : bold ? 'Bold' : italic ? 'Italic' : 'Regular';
+  if (fam === 'Gothic') return { file: `PDFStudioGothic-${st}`, fam: 'Sans', bold, italic, ps: `PDFStudioGothic${st === 'Regular' ? '' : '-' + st}` };
   return { file: `Liberation${fam}-${st}`, fam, bold, italic, ps: `Liberation${fam}${st === 'Regular' ? '' : '-' + st}` };
 }
 
+// what the document no longer reaches (a colour profile or colour formula replaced above) is left out
+function pruneUnreached(doc) {
+  const ctx = doc.context, t = ctx.trailerInfo, seen = new Set(), stack = [t.Root, t.Info].filter(Boolean);
+  while (stack.length) {
+    const o = stack.pop();
+    if (o instanceof PL.PDFRef) { if (seen.has(o.tag)) continue; seen.add(o.tag); const v = ctx.lookup(o); if (v) stack.push(v); }
+    else if (o instanceof PL.PDFDict) { for (const [, v] of o.entries()) stack.push(v); }
+    else if (o instanceof PL.PDFArray) { for (const v of o.asArray()) stack.push(v); }
+    else if (o instanceof PL.PDFStream) stack.push(o.dict);
+  }
+  for (const [ref] of [...ctx.enumerateIndirectObjects()]) if (!seen.has(ref.tag)) ctx.delete(ref);
+}
 export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFString, PDFHexString, PDFNumber, PDFRawStream, PDFStream, PDFHeader } = PL;
   const N = (s) => PDFName.of(s);
@@ -89,6 +103,15 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   const look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
   const nm = (v) => { v = look(v); return v instanceof PDFName ? v.decodeText() : null; };
   const dictOf = (o) => o instanceof PDFDict ? o : o instanceof PDFStream ? o.dict : null;
+  // (2.47.1) a form setup with no fields (often left by the program that made the file) goes: its default fonts – a
+  // ZapfDingbats nobody uses – are not in any page, and PDF/A asked for them to be embedded
+  { const af = dictOf(look(cat.get(N('AcroForm')))); const fl = af ? look(af.get(N('Fields'))) : null; if (af && (!(fl instanceof PDFArray) || !fl.size())) cat.delete(N('AcroForm')); }
+  // print (CMYK) colours turned into screen colours (sRGB) – as the viewer shows them – so no press colour profile is needed
+  onProgress?.('Turning print colours into screen colours…');
+  const { convertCmyk } = await import('./cmyk.js?v=2.47.1');
+  const conv = await convertCmyk(doc);
+  pruneUnreached(doc);
+  if (conv.converted) notes.push('Print (CMYK) colours were turned into screen colours (sRGB), as they look on screen – printed on a press, colours may differ slightly.');
   onProgress?.('Checking colours, fonts and actions…');
 
   // ---- every object: colours, images, graphics states ----
@@ -140,7 +163,7 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
     cleanGS(dictOf(look(p.node.get(N('Resources')))));
   }
   for (const f of forms) { if (contentCMYK(f)) cmyk = true; cleanGS(dictOf(look(f.dict.get(N('Resources'))))); }
-  if (cmyk) refuse.push('It uses CMYK (print) colours. A PDF/A file with CMYK needs a printing-press colour profile, which this app does not have – export it from the program that made it, as PDF/A with sRGB.');
+  if (cmyk) refuse.push(`It uses CMYK (print) colours that could not be turned into screen colours here${conv.left.length ? ` (${conv.left.join('; ')})` : ''}. A PDF/A file with CMYK needs a printing-press colour profile, which this app does not have – export it from the program that made it, as PDF/A with sRGB.`);
   // inline pictures inside the page text: "/I true" (interpolate) is not allowed either
   const contentRefs = new Set();
   for (const p of pages) { const c = p.node.get(N('Contents')); for (const r of c instanceof PDFArray ? c.asArray() : c ? [c] : []) if (r instanceof PDFRef) contentRefs.add(r); }
@@ -205,6 +228,29 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
     if (hasProgram(fd)) continue;
     const t = twinOf(base);
     if (!t && !isUsed(d)) continue; // never drawn with: nothing to embed (it goes with the clean-up below if nothing points to it)
+    // (2.47.1) ZapfDingbats / Symbol (form check marks, bullets, Greek letters): the free stand-ins pdf.js itself uses,
+    // whose every glyph has the standard font's width – embedded as they are, with the standard encoding written out
+    const symKey = /^(itc)?zapfdingbats$|^dingbats$/i.test(base.replace(/[\s,_-]/g, '')) ? 'ZapfDingbats' : /^symbol(mt)?$/i.test(base.replace(/[\s,_-]/g, '')) ? 'Symbol' : null;
+    if (!t && symKey) {
+      try {
+        const E = PL.StandardFontEmbedder.for(symKey), M = E.font, names = new Array(256).fill(null);
+        for (const v of Object.values(E.encoding.unicodeMappings || {})) if (Array.isArray(v) && v[0] >= 0 && v[0] < 256) names[v[0]] = v[1];
+        const e0 = look(d.get(N('Encoding'))), dif0 = e0 instanceof PDFDict ? look(e0.get(N('Differences'))) : null;
+        if (dif0 instanceof PDFArray) { let code = 0; for (const x of dif0.asArray()) { const v = look(x); if (v instanceof PDFNumber) code = v.asNumber(); else if (v instanceof PDFName) names[code++] = v.decodeText(); } }
+        const widthOf = (n) => { try { return n ? M.getWidthOfGlyph(n) || 0 : 0; } catch { return 0; } };
+        const cff = new Uint8Array(await (await fetch(new URL(`../vendor/standard_fonts/${symKey === 'Symbol' ? 'FoxitSymbol' : 'FoxitDingbats'}.pfb`, import.meta.url))).arrayBuffer());
+        const ff = ctx.register(ctx.flateStream(cff, { Subtype: 'Type1C' })), bb = M.FontBBox;
+        const fdNew = ctx.obj({ Type: 'FontDescriptor', FontName: symKey, Flags: 4, FontBBox: bb, ItalicAngle: 0, Ascent: bb[3], Descent: bb[1], CapHeight: bb[3], StemV: M.StdVW || 90, FontFile3: ff });
+        const dif = []; let last = -2; for (let c = 0; c < 256; c++) { if (!names[c]) continue; if (c !== last + 1) dif.push(PDFNumber.of(c)); dif.push(N(names[c])); last = c; }
+        const toU = d.get(N('ToUnicode'));
+        for (const key of [...d.keys()]) d.delete(key);
+        d.set(N('Type'), N('Font')); d.set(N('Subtype'), N('Type1')); d.set(N('BaseFont'), N(symKey)); d.set(N('FirstChar'), PDFNumber.of(0)); d.set(N('LastChar'), PDFNumber.of(255));
+        d.set(N('Widths'), ctx.obj(names.map(widthOf))); d.set(N('FontDescriptor'), ctx.register(fdNew)); d.set(N('Encoding'), ctx.obj({ Type: 'Encoding', Differences: dif }));
+        if (toU) d.set(N('ToUnicode'), toU);
+        if (!done.fonts.includes(`${base} → embedded`)) done.fonts.push(`${base} → embedded`);
+        continue;
+      } catch (e) { console.warn('symbol font', e); }
+    }
     if (!t) { refuse.push(`The font “${base || 'unnamed'}” is not embedded and has no free twin here${/symbol|dingbat/i.test(base) ? ' (symbol fonts cannot be swapped)' : ''}.`); continue; }
     // the codes the text uses → Unicode, through the font's own encoding
     const e = look(d.get(N('Encoding')));

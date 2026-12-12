@@ -7,7 +7,7 @@
 // (unfiltered) saying part 2 / conformance B and agreeing with the document information, every font embedded and
 // every simple TrueType font's widths equal to its embedded program's, no JavaScript / attachments / extra actions,
 // comments printable and visible with their own appearance, no CMYK, no interpolation; it looks the same (pixels)
-// and reads the same (pdftotext). A CMYK file and a symbol font that is not embedded are refused with the reason.
+// and reads the same (pdftotext). A CMYK file is converted and ZapfDingbats / Symbol embedded (2.47.1).
 // (veraPDF itself cannot be installed in this workspace; this is the "main rules" check the app promises.)
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
@@ -284,11 +284,18 @@ async function run(mobile) {
   // 5) refused, with the reason
   await open(`${OUT}/cmyk.pdf`, 1);
   res = await pdfa('x.pdf');
-  ok(res.refused && /CMYK/.test(res.refused.join(' ')), `${tag} CMYK file refused: “${(res.refused || []).join(' ').slice(0, 80)}…”`);
+  // (2.47.1: print colours are turned into screen colours – the archive copy is made, with no CMYK left in it)
+  { const left = res.f ? JSON.parse(spawnSync('python3', ['-c', `import pikepdf,json\np=pikepdf.open('${res.f}')\nprint(json.dumps(any(b'DeviceCMYK' in repr(o).encode() or (isinstance(o,pikepdf.Stream) and o.get('/Subtype') is None and b' k' in o.read_bytes()) for o in p.objects)))`], { encoding: 'utf8' }).stdout || 'true') : true;
+    ok(!res.refused && res.f && left === false, `${tag} CMYK file: made PDF/A with its colours turned into screen colours (${res.refused ? 'refused: ' + res.refused.join(' ').slice(0, 80) : 'no CMYK left'})`); }
   await p.click('#sheet .btn.primary').catch(() => { });
   await open(`${OUT}/sym.pdf`, 1);
   res = await pdfa('y.pdf');
-  ok(res.refused && /ZapfDingbats/.test(res.refused.join(' ')), `${tag} a symbol font that is not embedded: refused – “${(res.refused || []).join(' ').slice(0, 90)}”`);
+  // (2.47.1: ZapfDingbats gets the free stand-in pdf.js uses – same widths – embedded; it looks the same)
+  { let same = -1;
+    if (res.f) { sh('pdftoppm', ['-r', '72', '-gray', '-singlefile', res.f, `${OUT}/syma`]); sh('pdftoppm', ['-r', '72', '-gray', '-singlefile', `${OUT}/sym.pdf`, `${OUT}/symo`]);
+      same = +sh('python3', ['-c', `from PIL import Image, ImageChops\na=Image.open('${OUT}/syma.pgm'); b=Image.open('${OUT}/symo.pgm')\nd=ImageChops.difference(a,b).crop((60,70,200,110)); print(sum(1 for v in d.getdata() if v>100))`]).stdout.trim(); }
+    const fonts = res.f ? sh('pdffonts', [res.f]).stdout : '';
+    ok(!res.refused && /ZapfDingbats\s+Type 1C\s+\S+\s+yes/.test(fonts) && same >= 0 && same < 40, `${tag} a ZapfDingbats that is not embedded: embedded now, the marks look the same (${res.refused ? 'refused: ' + res.refused.join(' ').slice(0, 60) : same + ' pixels differ'})`); }
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }

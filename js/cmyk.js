@@ -1,0 +1,258 @@
+// Print (CMYK) colours → screen colours (sRGB), for PDF/A (2.47.1). A PDF/A file with CMYK needs a printing-press
+// colour profile; a copy with its colours turned into sRGB needs none. The conversion is the one the viewer itself uses
+// (pdf.js's fitted print-to-screen curve), so the archive copy looks as the document looked here.
+// Converted: colours set in CMYK (k / K, or a CMYK colour space + sc / scn), CMYK colour spaces in resources (named,
+// ICC-based with 4 components, Indexed over CMYK), Separation and DeviceN colours whose alternate is CMYK (their tint
+// transform worked out for each tint used), CMYK pictures (Flate / uncompressed, and JPEG). Anything else in CMYK is
+// left as it is – PDF/A then still says why it cannot be made.
+import { PL } from './lib.js?v=2.47.1';
+import { ops as parseOps } from './textstrip.js?v=2.47.1';
+
+const clamp = (v) => Math.min(1, Math.max(0, v));
+export function cmykToRgb(c, m, y, k) {
+  const s = clamp(c), n = clamp(m), o = clamp(y), g = clamp(k);
+  const r = 255 + s * (-4.387332384609988 * s + 54.48615194189176 * n + 18.82290502165302 * o + 212.25662451639585 * g - 285.2331026137004) + n * (1.7149763477362134 * n - 5.6096736904047315 * o + -17.873870861415444 * g - 5.497006427196366) + o * (-2.5217340131683033 * o - 21.248923337353073 * g + 17.5119270841813) + g * (-21.86122147463605 * g - 189.48180835922747);
+  const gg = 255 + s * (8.841041422036149 * s + 60.118027045597366 * n + 6.871425592049007 * o + 31.159100130055922 * g - 79.2970844816548) + n * (-15.310361306967817 * n + 17.575251261109482 * o + 131.35250912493976 * g - 190.9453302588951) + o * (4.444339102852739 * o + 9.8632861493405 * g - 24.86741582555878) + g * (-20.737325471181034 * g - 187.80453709719578);
+  const b = 255 + s * (.8842522430003296 * s + 8.078677503112928 * n + 30.89978309703729 * o - .23883238689178934 * g - 14.183576799673286) + n * (10.49593273432072 * n + 63.02378494754052 * o + 50.606957656360734 * g - 112.23884253719248) + o * (.03296041114873217 * o + 115.60384449646641 * g - 193.58209356861505) + g * (-22.33816807309886 * g - 180.12613974708367);
+  return [clamp(r / 255), clamp(gg / 255), clamp(b / 255)];
+}
+
+// ---------- PDF functions (for a Separation's / DeviceN's tint transform): types 0, 2, 3, 4 → fn(inputs) | null ----------
+function pdfFunction(doc, f) {
+  const { PDFDict, PDFStream, PDFArray, PDFNumber, PDFRef, PDFRawStream } = PL;
+  const look = (v) => v instanceof PDFRef ? doc.context.lookup(v) : v;
+  f = look(f);
+  const d = f instanceof PDFStream ? f.dict : f instanceof PDFDict ? f : null; if (!d) return null;
+  const g = (k) => look(d.get(PL.PDFName.of(k)));
+  const nums = (k) => { const a = g(k); return a instanceof PDFArray ? a.asArray().map(x => { x = look(x); return x instanceof PDFNumber ? x.asNumber() : 0; }) : null; };
+  const type = g('FunctionType')?.asNumber?.(), domain = nums('Domain') || [0, 1], range = nums('Range');
+  const clip = (v, i, r) => r ? Math.min(r[2 * i + 1], Math.max(r[2 * i], v)) : v;
+  const bytes = () => f instanceof PDFRawStream ? PL.decodePDFRawStream(f).decode() : f.getContents?.();
+  if (type === 2) {
+    const c0 = nums('C0') || [0], c1 = nums('C1') || [1], n = g('N')?.asNumber?.() ?? 1;
+    return (x) => { const t = clip(x[0], 0, domain), p = t ** n; return c0.map((a, i) => clip(a + p * (c1[i] - a), i, range)); };
+  }
+  if (type === 3) {
+    const fs = (g('Functions')?.asArray?.() || []).map(x => pdfFunction(doc, x)); if (fs.some(x => !x)) return null;
+    const bounds = nums('Bounds') || [], enc = nums('Encode') || [];
+    return (x) => {
+      const t = clip(x[0], 0, domain); let k = 0; while (k < bounds.length && t >= bounds[k]) k++;
+      const a = k ? bounds[k - 1] : domain[0], b = k < bounds.length ? bounds[k] : domain[1];
+      const e0 = enc[2 * k] ?? 0, e1 = enc[2 * k + 1] ?? 1, u = b === a ? e0 : e0 + (t - a) * (e1 - e0) / (b - a);
+      return fs[k]([u]).map((v, i) => clip(v, i, range));
+    };
+  }
+  if (type === 0) {
+    const size = nums('Size'), bps = g('BitsPerSample')?.asNumber?.() || 8, enc = nums('Encode'), dec = nums('Decode') || range;
+    if (!size || size.length !== 1 || !range) return null; // (a one-input sample table: what tint transforms are)
+    const data = bytes(); if (!data) return null;
+    const nOut = range.length / 2, max = 2 ** bps - 1, n = size[0];
+    const sample = (j, o) => { let bit = (j * nOut + o) * bps, v = 0; for (let b = 0; b < bps; b++, bit++) v = (v << 1) | ((data[bit >> 3] >> (7 - (bit & 7))) & 1); return v / max; };
+    return (x) => {
+      const t = clip(x[0], 0, domain), e0 = enc ? enc[0] : 0, e1 = enc ? enc[1] : n - 1;
+      const u = Math.min(n - 1, Math.max(0, e0 + (t - domain[0]) * (e1 - e0) / ((domain[1] - domain[0]) || 1))), j0 = Math.floor(u), j1 = Math.min(n - 1, j0 + 1), w = u - j0;
+      const out = []; for (let o = 0; o < nOut; o++) { const s = sample(j0, o) * (1 - w) + sample(j1, o) * w; out.push(clip(dec[2 * o] + s * (dec[2 * o + 1] - dec[2 * o]), o, range)); }
+      return out;
+    };
+  }
+  if (type === 4) {
+    const data = bytes(); if (!data) return null;
+    let src = ''; for (const b of data) src += String.fromCharCode(b);
+    const toks = src.replace(/%[^\n]*/g, ' ').match(/[{}]|[^\s{}]+/g) || [];
+    let i = 0; const parse = () => { const out = []; while (i < toks.length) { const t = toks[i++]; if (t === '{') out.push(parse()); else if (t === '}') return out; else out.push(isNaN(+t) ? t : +t); } return out; };
+    i = 0; const prog = parse(); const body = Array.isArray(prog[0]) ? prog[0] : prog;
+    const run = (code, st) => {
+      for (let k = 0; k < code.length; k++) {
+        const t = code[k];
+        if (typeof t === 'number' || Array.isArray(t)) { st.push(t); continue; }
+        const b = () => st.pop(), a2 = () => { const y = b(), x = b(); return [x, y]; };
+        switch (t) {
+          case 'true': st.push(true); break; case 'false': st.push(false); break;
+          case 'add': { const [x, y] = a2(); st.push(x + y); break; } case 'sub': { const [x, y] = a2(); st.push(x - y); break; }
+          case 'mul': { const [x, y] = a2(); st.push(x * y); break; } case 'div': { const [x, y] = a2(); st.push(y ? x / y : 0); break; }
+          case 'idiv': { const [x, y] = a2(); st.push(y ? Math.trunc(x / y) : 0); break; } case 'mod': { const [x, y] = a2(); st.push(y ? x % y : 0); break; }
+          case 'neg': st.push(-b()); break; case 'abs': st.push(Math.abs(b())); break; case 'sqrt': st.push(Math.sqrt(b())); break;
+          case 'floor': st.push(Math.floor(b())); break; case 'ceiling': st.push(Math.ceil(b())); break; case 'round': st.push(Math.round(b())); break; case 'truncate': st.push(Math.trunc(b())); break;
+          case 'exp': { const [x, y] = a2(); st.push(x ** y); break; } case 'ln': st.push(Math.log(b())); break; case 'log': st.push(Math.log10(b())); break;
+          case 'sin': st.push(Math.sin(b() * Math.PI / 180)); break; case 'cos': st.push(Math.cos(b() * Math.PI / 180)); break; case 'atan': { const [x, y] = a2(); let r = Math.atan2(x, y) * 180 / Math.PI; if (r < 0) r += 360; st.push(r); break; }
+          case 'cvi': st.push(Math.trunc(b())); break; case 'cvr': break;
+          case 'dup': st.push(st[st.length - 1]); break; case 'pop': b(); break; case 'exch': { const [x, y] = a2(); st.push(y, x); break; }
+          case 'copy': { const n = b(); st.push(...st.slice(st.length - n)); break; } case 'index': { const n = b(); st.push(st[st.length - 1 - n]); break; }
+          case 'roll': { const j = b(), n = b(); if (n > 0) { const part = st.splice(st.length - n, n); const s2 = ((j % n) + n) % n; st.push(...part.slice(n - s2), ...part.slice(0, n - s2)); } break; }
+          case 'eq': { const [x, y] = a2(); st.push(x === y); break; } case 'ne': { const [x, y] = a2(); st.push(x !== y); break; }
+          case 'gt': { const [x, y] = a2(); st.push(x > y); break; } case 'ge': { const [x, y] = a2(); st.push(x >= y); break; }
+          case 'lt': { const [x, y] = a2(); st.push(x < y); break; } case 'le': { const [x, y] = a2(); st.push(x <= y); break; }
+          case 'and': { const [x, y] = a2(); st.push(typeof x === 'boolean' ? x && y : x & y); break; } case 'or': { const [x, y] = a2(); st.push(typeof x === 'boolean' ? x || y : x | y); break; }
+          case 'xor': { const [x, y] = a2(); st.push(typeof x === 'boolean' ? x !== y : x ^ y); break; } case 'not': { const x = b(); st.push(typeof x === 'boolean' ? !x : ~x); break; }
+          case 'bitshift': { const [x, y] = a2(); st.push(y >= 0 ? x << y : x >> -y); break; }
+          case 'if': { const p = b(), c = b(); if (c) run(p, st); break; }
+          case 'ifelse': { const p2 = b(), p1 = b(), c = b(); run(c ? p1 : p2, st); break; }
+          default: throw new Error('PostScript operator not known: ' + t);
+        }
+      }
+      return st;
+    };
+    return (x) => { const st = run(body, x.map((v, k) => clip(v, k, domain))); const n = range ? range.length / 2 : st.length; return st.slice(st.length - n).map((v, k) => clip(+v || 0, k, range)); };
+  }
+  return null;
+}
+
+// ---------- the conversion ----------
+// → { converted: number of colours / spaces / pictures changed, left: [what could not be converted] }
+export async function convertCmyk(doc) {
+  const { PDFName, PDFDict, PDFArray, PDFRef, PDFNumber, PDFStream, PDFRawStream, PDFHexString, PDFString } = PL;
+  const ctx = doc.context, N = (k) => PDFName.of(k), look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
+  const nm = (v) => { v = look(v); return v instanceof PDFName ? v.decodeText() : null; };
+  const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
+  let converted = 0; const left = new Set();
+  // a colour space → { kind: 'cmyk' | 'sep' | 'idx' | 'other', n (components), fn (for sep) }
+  const spaceOf = (cs) => {
+    const c = look(cs);
+    if (c instanceof PDFName) return c.decodeText() === 'DeviceCMYK' ? { kind: 'cmyk', n: 4 } : { kind: 'other' };
+    if (!(c instanceof PDFArray)) return { kind: 'other' };
+    const a = c.asArray(), fam = nm(a[0]);
+    if (fam === 'ICCBased') { const s = look(a[1]); const n = s instanceof PDFStream ? look(s.dict.get(N('N')))?.asNumber?.() : null; return n === 4 ? { kind: 'cmyk', n: 4 } : { kind: 'other' }; }
+    if ((fam === 'Separation' || fam === 'DeviceN') && spaceOf(a[2]).kind === 'cmyk') {
+      const fn = pdfFunction(doc, a[3]); const n = fam === 'Separation' ? 1 : (look(a[1])?.asArray?.().length || 1);
+      return fn ? { kind: 'sep', n, fn } : { kind: 'other', why: 'a spot colour whose colour formula cannot be worked out here' };
+    }
+    if (fam === 'Indexed' && spaceOf(a[1]).kind === 'cmyk') return { kind: 'idx', arr: c };
+    return { kind: 'other' };
+  };
+  const toRgbOf = (sp, vals) => sp.kind === 'cmyk' ? cmykToRgb(...vals) : sp.kind === 'sep' ? (() => { const out = sp.fn(vals); return cmykToRgb(out[0] || 0, out[1] || 0, out[2] || 0, out[3] || 0); })() : null;
+  // Indexed over CMYK: its colour table turned into RGB
+  const fixIndexed = (arr) => {
+    const a = arr.asArray(), hival = look(a[2])?.asNumber?.() ?? 255, t = look(a[3]);
+    let bytes = null;
+    if (t instanceof PDFStream) bytes = t instanceof PDFRawStream ? PL.decodePDFRawStream(t).decode() : t.getContents();
+    else if (t instanceof PDFHexString) bytes = t.asBytes(); else if (t instanceof PDFString) bytes = t.asBytes();
+    if (!bytes) return false;
+    const out = new Uint8Array((hival + 1) * 3);
+    for (let i = 0; i <= hival; i++) { const [r, g, b] = cmykToRgb(bytes[4 * i] / 255, bytes[4 * i + 1] / 255, bytes[4 * i + 2] / 255, bytes[4 * i + 3] / 255); out.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)], 3 * i); }
+    arr.set(1, N('DeviceRGB')); arr.set(3, PDFHexString.of([...out].map(v => v.toString(16).padStart(2, '0')).join(''))); return true;
+  };
+  // every resource dictionary (pages, forms, patterns, Type 3 fonts, annotation looks) and every content stream
+  const resList = [], streams = []; const seenRes = new Set();
+  const addRes = (r) => { r = look(r); if (r instanceof PDFDict && !seenRes.has(r)) { seenRes.add(r); resList.push(r); } return r; };
+  for (const p of doc.getPages()) {
+    const res = addRes(p.node.get(N('Resources')));
+    const c = p.node.get(N('Contents')); for (const r of c instanceof PDFArray ? c.asArray() : c ? [c] : []) { const s = look(r); if (s instanceof PDFStream) streams.push({ s, res, page: p }); }
+  }
+  for (const [, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFStream)) continue;
+    const sub = nm(obj.dict.get(N('Subtype'))), type = nm(obj.dict.get(N('Type'))), pt = look(obj.dict.get(N('PatternType')))?.asNumber?.();
+    if (sub === 'Form' || pt === 1) { const res = addRes(obj.dict.get(N('Resources'))); streams.push({ s: obj, res }); }
+    void type;
+  }
+  // Type 3 glyph procedures use their font's resources
+  for (const [, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFDict) || nm(obj.get(N('Subtype'))) !== 'Type3') continue;
+    const res = addRes(obj.get(N('Resources'))), cp = look(obj.get(N('CharProcs')));
+    if (cp instanceof PDFDict) for (const [, v] of cp.entries()) { const s = look(v); if (s instanceof PDFStream) streams.push({ s, res }); }
+  }
+  // the colour spaces each resource dict names (looked up while its streams are rewritten), then replaced
+  const spacesIn = new Map();
+  for (const res of resList) {
+    const csd = look(res.get(N('ColorSpace'))); const m = new Map();
+    if (csd instanceof PDFDict) for (const [k, v] of csd.entries()) m.set(k.decodeText(), spaceOf(v));
+    spacesIn.set(res, m);
+  }
+  // ---- content streams ----
+  const refOf = new Map(); for (const [r, o] of ctx.enumerateIndirectObjects()) refOf.set(o, r);
+  for (const { s, res } of streams) {
+    let b; try { b = s instanceof PDFRawStream ? PL.decodePDFRawStream(s).decode() : s.getContents(); } catch { left.add('a part that could not be read'); continue; }
+    let src = ''; for (let i = 0; i < b.length; i += 0x8000) src += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    const list = parseOps(src), named = spacesIn.get(res) || new Map(), edits = [];
+    let fill = { kind: 'other' }, stroke = { kind: 'other' }; const stack = [];
+    const unesc = (n) => n.replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))); // (/PANTONE#20151#20C)
+    const spaceByName = (n) => { n = unesc(n); return n === 'DeviceCMYK' ? { kind: 'cmyk', n: 4 } : named.get(n) || { kind: 'other' }; };
+    for (const o of list) {
+      const a = o.args, op = o.op;
+      if (op === 'q') { stack.push([fill, stroke]); continue; }
+      if (op === 'Q') { const t = stack.pop(); if (t) [fill, stroke] = t; continue; }
+      if (op === 'k' || op === 'K') { const v = a.map(Number); if (v.length === 4 && v.every(isFinite)) { const [r, g, bb] = cmykToRgb(...v); edits.push({ start: o.start, end: o.end, text: `${fmt(r)} ${fmt(g)} ${fmt(bb)} ${op === 'k' ? 'rg' : 'RG'}` }); converted++; } if (op === 'k') fill = { kind: 'other' }; else stroke = { kind: 'other' }; continue; }
+      if (op === 'g' || op === 'rg') { fill = { kind: 'other' }; continue; }
+      if (op === 'G' || op === 'RG') { stroke = { kind: 'other' }; continue; }
+      if (op === 'cs' || op === 'CS') {
+        const n = a[0]?.name || '', sp = spaceByName(n);
+        if (op === 'cs') fill = sp; else stroke = sp;
+        if (sp.kind === 'cmyk' || sp.kind === 'sep') {
+          // the colour starts as black / full tint: set to that, in RGB
+          const init = toRgbOf(sp, sp.kind === 'cmyk' ? [0, 0, 0, 1] : new Array(sp.n).fill(1));
+          edits.push({ start: o.start, end: o.end, text: `/DeviceRGB ${op} ${init.map(fmt).join(' ')} ${op === 'cs' ? 'sc' : 'SC'}` }); converted++;
+        }
+        continue;
+      }
+      if (op === 'sc' || op === 'scn' || op === 'SC' || op === 'SCN') {
+        const sp = op === 'sc' || op === 'scn' ? fill : stroke;
+        if (sp.kind !== 'cmyk' && sp.kind !== 'sep') continue;
+        const v = a.filter(x => typeof x === 'number' || (typeof x === 'string' && x !== '' && !isNaN(+x))).map(Number);
+        if (v.length !== sp.n) { left.add('a colour set in a way this conversion does not know'); continue; }
+        const rgb = toRgbOf(sp, v); edits.push({ start: o.start, end: o.end, text: `${rgb.map(fmt).join(' ')} ${op === 'sc' || op === 'scn' ? 'sc' : 'SC'}` }); converted++;
+        continue;
+      }
+      if (op === 'BI') { const t = src.slice(o.start, o.end); if (/\/(CS|ColorSpace)\s*\/(CMYK|DeviceCMYK)\b/.test(t)) left.add('a small picture written inside the page in CMYK'); continue; }
+    }
+    if (!edits.length) continue;
+    edits.sort((x, y) => x.start - y.start);
+    let out = '', at = 0; for (const e of edits) { if (e.start < at) continue; out += src.slice(at, e.start) + e.text; at = e.end; } out += src.slice(at);
+    const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
+    const ns = ctx.flateStream(bytes);
+    for (const [k, v] of s.dict.entries()) { const kk = k.decodeText(); if (!['Length', 'Filter', 'DecodeParms'].includes(kk)) ns.dict.set(k, v); }
+    const ref = refOf.get(s);
+    if (ref) ctx.assign(ref, ns);
+    else left.add('a part that could not be rewritten');
+  }
+  // ---- the named colour spaces: CMYK ones become RGB (their colours were converted in the streams above) ----
+  for (const res of resList) {
+    const csd = look(res.get(N('ColorSpace'))); if (!(csd instanceof PDFDict)) continue;
+    for (const [k, v] of csd.entries()) {
+      const sp = spaceOf(v);
+      if (sp.kind === 'cmyk' || sp.kind === 'sep') { csd.set(k, N('DeviceRGB')); converted++; }
+      else if (sp.kind === 'idx') { if (fixIndexed(look(v))) converted++; else left.add('an indexed CMYK colour table'); }
+      else if (sp.why) left.add(sp.why);
+    }
+  }
+  // ---- pictures in CMYK ----
+  for (const [ref, obj] of [...ctx.enumerateIndirectObjects()]) {
+    if (!(obj instanceof PDFStream) || nm(obj.dict.get(N('Subtype'))) !== 'Image') continue;
+    const sp = spaceOf(obj.dict.get(N('ColorSpace')));
+    if (sp.kind === 'idx') { if (fixIndexed(look(obj.dict.get(N('ColorSpace'))))) converted++; continue; }
+    if (sp.kind !== 'cmyk') continue;
+    const d = obj.dict, w = look(d.get(N('Width')))?.asNumber?.(), h = look(d.get(N('Height')))?.asNumber?.(), bpc = look(d.get(N('BitsPerComponent')))?.asNumber?.() || 8;
+    const fl = look(d.get(N('Filter'))), filters = fl instanceof PDFArray ? fl.asArray().map(nm) : fl ? [nm(fl)] : [];
+    const dec = look(d.get(N('Decode'))), inverted = dec instanceof PDFArray && look(dec.asArray()[0])?.asNumber?.() === 1;
+    try {
+      let rgb = null;
+      if (filters.length && filters[filters.length - 1] === 'DCTDecode') {
+        // a CMYK JPEG: the browser decodes it (Adobe's inverted CMYK included); drawn on a canvas, saved as an RGB JPEG
+        // (a JPEG wrapped in ASCII85 / Flate first is unwrapped)
+        let raw = obj instanceof PDFRawStream ? obj.contents : obj.getContents();
+        if (filters.length > 1) {
+          const keep = d.get(N('Filter')), keepP = d.get(N('DecodeParms'));
+          d.set(N('Filter'), filters.length === 2 ? N(filters[0]) : ctx.obj(filters.slice(0, -1).map(f => N(f)))); d.delete(N('DecodeParms'));
+          try { raw = PL.decodePDFRawStream(obj).decode(); } finally { d.set(N('Filter'), keep); if (keepP) d.set(N('DecodeParms'), keepP); }
+        }
+        const bmp = await createImageBitmap(new Blob([raw], { type: 'image/jpeg' }));
+        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); bmp.close?.();
+        // (browsers undo the inversion Adobe's CMYK JPEGs are stored with; the PDF's own /Decode says what a PDF viewer
+        // shows – inverted only where the two disagree)
+        const adobe = (() => { for (let i = 0; i + 11 < raw.length && i < 65536; i++) if (raw[i] === 0xFF && raw[i + 1] === 0xEE && raw[i + 4] === 0x41 && raw[i + 5] === 0x64 && raw[i + 6] === 0x6F && raw[i + 7] === 0x62 && raw[i + 8] === 0x65) return true; return false; })();
+        if (adobe !== inverted) { const id = g.getImageData(0, 0, c.width, c.height); for (let i = 0; i < id.data.length; i += 4) { id.data[i] = 255 - id.data[i]; id.data[i + 1] = 255 - id.data[i + 1]; id.data[i + 2] = 255 - id.data[i + 2]; } g.putImageData(id, 0, 0); }
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); c.width = c.height = 0;
+        const jpg = new Uint8Array(await blob.arrayBuffer());
+        const ns = ctx.stream(jpg, {}); for (const [k, v] of d.entries()) { const kk = k.decodeText(); if (!['Length', 'Filter', 'DecodeParms', 'ColorSpace', 'Decode'].includes(kk)) ns.dict.set(k, v); }
+        ns.dict.set(N('Filter'), N('DCTDecode')); ns.dict.set(N('ColorSpace'), N('DeviceRGB')); ns.dict.set(N('BitsPerComponent'), PDFNumber.of(8));
+        ctx.assign(ref, ns); converted++; continue;
+      }
+      if (bpc !== 8 || !w || !h) { left.add('a CMYK picture in a form this conversion does not read'); continue; }
+      const px = filters.length === 0 ? obj.getContents() : (filters.length === 1 && filters[0] === 'FlateDecode' && !d.has(N('DecodeParms')) ? PL.decodePDFRawStream(obj).decode() : null);
+      if (!px || px.length < w * h * 4) { left.add('a CMYK picture in a form this conversion does not read'); continue; }
+      rgb = new Uint8Array(w * h * 3);
+      for (let i = 0, j = 0; i < w * h * 4; i += 4, j += 3) { const f = (v) => (inverted ? 255 - v : v) / 255; const [r, g, b] = cmykToRgb(f(px[i]), f(px[i + 1]), f(px[i + 2]), f(px[i + 3])); rgb[j] = Math.round(r * 255); rgb[j + 1] = Math.round(g * 255); rgb[j + 2] = Math.round(b * 255); }
+      const ns = ctx.flateStream(rgb); for (const [k, v] of d.entries()) { const kk = k.decodeText(); if (!['Length', 'Filter', 'DecodeParms', 'ColorSpace', 'Decode'].includes(kk)) ns.dict.set(k, v); }
+      ns.dict.set(N('ColorSpace'), N('DeviceRGB')); ctx.assign(ref, ns); converted++;
+    } catch (e) { console.warn('cmyk picture', e); left.add('a CMYK picture that could not be converted'); }
+  }
+  return { converted, left: [...left] };
+}
