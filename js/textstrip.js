@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.46.8';
+import { PL } from './lib.js?v=2.46.9';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -141,6 +141,9 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
   // places whose letters taken out were invisible (render mode 3/7: a scan's searchable text layer – the words seen are
   // in the picture under it, so the place still needs its cover, 2.46.4)
   const invisIn = new Set();
+  // the fill colour each removed line was written in, as the PDF has it (2.46.9: CMYK stays CMYK – a print colour turned
+  // into screen RGB came out a different blue in every viewer)
+  const fillIn = new Map();
   // the page's XObjects: images (unit square) and forms (BBox, Matrix)
   const look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
   const resX = (() => { try { const res = look(page.node.get(N('Resources'))); return res instanceof PDFDict ? look(res.get(N('XObject'))) : null; } catch { return null; } })();
@@ -161,15 +164,20 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
   const edits = []; // { start, end, text }
   let ctm = [1, 0, 0, 1, 0, 0]; const st = [];
   let tm = null, tlm = null, TL = 0, rise = 0, moved = 0, removed = 0;
-  let font = null, fs = 0, Tc = 0, Tw = 0, Tr = 0;
+  let font = null, fs = 0, Tc = 0, Tw = 0, Tr = 0, fill = { g: [0] }, fcs = '';
   const fontW = fontWidths(doc, page);
   let path = []; // indexes of the current path's construction operators
   const inside = (x, y, r) => x >= r[0] - 0.5 && x <= r[2] + 0.5 && y >= r[1] - 0.5 && y <= r[3] + 0.5;
   for (let k = 0; k < list.length; k++) {
     const o = list[k], a = o.args, op = o.op;
     switch (op) {
-      case 'q': st.push([ctm, rise, font, fs, Tc, Tw, Tr]); break;
-      case 'Q': { const p0 = st.pop(); if (p0) [ctm, , font, fs, Tc, Tw, Tr] = p0; break; }
+      case 'q': st.push([ctm, rise, font, fs, Tc, Tw, Tr, fill, fcs]); break;
+      case 'Q': { const p0 = st.pop(); if (p0) [ctm, , font, fs, Tc, Tw, Tr, fill, fcs] = p0; break; }
+      case 'g': fill = { g: a.map(Number) }; break;
+      case 'rg': fill = { rg: a.map(Number) }; break;
+      case 'k': fill = { k: a.map(Number) }; break;
+      case 'cs': fcs = a[0]?.name || ''; fill = fcs === 'DeviceCMYK' ? { k: [0, 0, 0, 1] } : fcs === 'DeviceRGB' ? { rg: [0, 0, 0] } : fcs === 'DeviceGray' ? { g: [0] } : null; break;
+      case 'sc': case 'scn': { const v = a.filter(x => typeof x === 'number' || (x !== null && x !== '' && !isNaN(+x) && typeof x !== 'object')).map(Number); fill = fcs === 'DeviceCMYK' && v.length === 4 ? { k: v } : fcs === 'DeviceRGB' && v.length === 3 ? { rg: v } : fcs === 'DeviceGray' && v.length === 1 ? { g: v } : null; break; }
       case 'Tr': Tr = +a[0] || 0; break;
       case 'Tf': font = a[0]?.name || null; fs = +a[1] || 0; break;
       case 'Tc': Tc = +a[0] || 0; break;
@@ -186,7 +194,7 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
     if (SHOW.has(op) && tm) {
       const M = mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), x = M[4], y = M[5];
       const hidden = Tr === 3 || Tr === 7;
-      if (dropSet.has(k)) { removed++; drop.forEach((r, i) => { if (inside(x, y, r)) { removedIn.add(i); if (hidden) invisIn.add(i); } }); continue; } // (taken out below)
+      if (dropSet.has(k)) { removed++; drop.forEach((r, i) => { if (inside(x, y, r)) { removedIn.add(i); if (hidden) invisIn.add(i); if (!fillIn.has(i)) fillIn.set(i, fill); } }); continue; } // (taken out below)
       // a row set as one TJ (cells apart by large kerns): the cells starting inside an edited place are taken out,
       // each replaced by a kern of its own width, so what follows stays where it was (needs the font's widths)
       // moved right or left (a widened column, 2.42.0): a kern before the letters, and one back after them, so what
@@ -199,7 +207,7 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
         if (upright && arr) kerned = kernCells(arr, fontW(font), fs, Tc, Tw, T0, dxAt);
       }
       const cut = op === 'TJ' && Array.isArray(a[0]) && fs && drop.length ? cutCells(a[0], fontW(font), fs, Tc, Tw, mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), (cx, cy) => drop.map((r, i) => inside(cx, cy, r) ? i : -1).filter(i => i >= 0)) : null;
-      if (cut) { edits.push({ start: o.start, end: o.end, text: kerned ? kernText(cut.text, kerned) : cut.text }); removed++; cut.hit.forEach(i => { removedIn.add(i); if (hidden) invisIn.add(i); }); }
+      if (cut) { edits.push({ start: o.start, end: o.end, text: kerned ? kernText(cut.text, kerned) : cut.text }); removed++; cut.hit.forEach(i => { removedIn.add(i); if (hidden) invisIn.add(i); if (!fillIn.has(i)) fillIn.set(i, fill); }); }
       else { drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); }); if (kerned) { edits.push({ start: o.start, end: o.end, text: kerned.text }); moved++; } }
       const d = textDy(x, y);
       const T = mul(tm, ctm); // (the rise is in text space: a page move of d is a rise of d / T[3] for upright text)
@@ -266,14 +274,14 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
     }
   }
   for (const k of dropSet) { const o = list[k]; edits.push({ start: o.start, end: o.end, text: o.op === "'" ? ' T* ' : o.op === '"' ? ` ${o.args[0]} Tw ${o.args[1]} Tc T* ` : ' ' }); }
-  if (!edits.length) return { removed: 0, moved: 0, keptIn, removedIn, invisIn };
+  if (!edits.length) return { removed: 0, moved: 0, keptIn, removedIn, invisIn, fillIn };
   edits.sort((x, y) => x.start - y.start || x.end - y.end);
   let out = '', at = 0;
   for (const e of edits) { if (e.start < at) continue; out += src.slice(at, e.start) + e.text; at = e.end; }
   out += src.slice(at);
   const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
   page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
-  return { removed, moved, keptIn, removedIn, invisIn };
+  return { removed, moved, keptIn, removedIn, invisIn, fillIn };
 }
 
 // ---------- cells inside one TJ (2.41.1) ----------
