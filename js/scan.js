@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL, accentColor } from './lib.js?v=2.46.5';
-import { S, emit, checkpoint } from './state.js?v=2.46.5';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.46.5';
-import { icon } from './icons.js?v=2.46.5';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.46.5';
-import { scrollToPage } from './viewer.js?v=2.46.5';
-import * as Live from './livescan.js?v=2.46.5';
+import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=2.46.6';
+import { S, emit, checkpoint } from './state.js?v=2.46.6';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.46.6';
+import { icon } from './icons.js?v=2.46.6';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.46.6';
+import { scrollToPage } from './viewer.js?v=2.46.6';
+import * as Live from './livescan.js?v=2.46.6';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -657,9 +657,30 @@ async function imageOf(asset) {
 }
 // ---------- the look of a page already in the document (2.43.7): a scan made here (from its picture as taken), or a
 // photo page (from its picture). Presets and adjustments, Before held, Apply – or Apply to every scanned page.
+// A PDF page that is only a picture (a scan saved as a PDF, no text on it) made a picture page, so Adjust can work on it
+// – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
+// stays; Undo puts the PDF page back.
+async function pictureFromPdfPage(e) {
+  const Ocr = await import('./ocr.js?v=2.46.6'), St = await import('./state.js?v=2.46.6');
+  if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
+  const m = await St.pageMeta(e), page = m.page; if (!page) return null;
+  const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
+  if (!ol.fnArray.some(f => f === O.paintImageXObject || f === O.paintJpegXObject || f === O.paintInlineImageXObject)) return null;
+  const vp0 = page.getViewport({ scale: 1, rotation: m.rotate }), k = Math.min(300 / 72, 3000 / Math.max(vp0.width, vp0.height)), vp = page.getViewport({ scale: k, rotation: m.rotate });
+  const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: g, viewport: vp }).promise;
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
+  const App = await import('./app.js?v=2.46.6'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  checkpoint();
+  const w = vp0.width, h = vp0.height;
+  Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
+  e.objs = [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [0, 0, w, h], base: true }, ...(e.objs || [])];
+  emit('pages'); return e.objs[0];
+}
 export async function adjustPage(e) {
-  const base = e?.objs?.find(o => o.base && o.type === 'image');
-  if (!base) { toast(e?.src ? 'Adjust works on scanned and photo pages – this page is a PDF page (its text and drawings are not a picture).' : 'This page has no picture to adjust.', true); return; }
+  let base = e?.objs?.find(o => o.base && o.type === 'image');
+  if (!base && e?.src) { busy('Reading the page’s picture…'); try { base = await pictureFromPdfPage(e); } catch (err) { console.warn(err); } finally { busy(null); } }
+  if (!base) { toast(e?.src ? 'Adjust works on scanned and photo pages – this page has text and drawings of its own, not just a picture.' : 'This page has no picture to adjust.', true); return; }
   busy('Opening the page…');
   let srcImg = null;
   try { srcImg = await imageOf(e.look?.src || base.asset); } catch { } finally { busy(null); }
@@ -762,7 +783,7 @@ async function addPage() {
 // written or signed on since shows as it was saved. Returns how many pages came back.
 export async function restoreLooks(bytes, entries) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (!new TextDecoder('latin1').decode(u8).includes('PDFStudioScan')) return 0;
+  if (findBytes(u8, 'PDFStudioScan') < 0) return 0; // (the engine's byte search: decoding the whole file to text cost ~50 ms a file, 2.46.6)
   let d; try { d = await PL.PDFDocument.load(u8.slice(), { ignoreEncryption: true, updateMetadata: false }); } catch { return 0; }
   const N = PL.PDFName.of, pages = d.getPages(); let n = 0;
   for (let i = 0; i < pages.length && i < entries.length; i++) {
@@ -868,7 +889,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.46.5').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=2.46.6').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

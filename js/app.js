@@ -1,28 +1,28 @@
 // App shell: tabs, tools, property bar, file handling, shortcuts, keyboard-safe layout.
-import * as Measure from './measure.js?v=2.46.5';
-import * as Flow from './flow.js?v=2.46.5';
-import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, isIOS, edgeFor } from './lib.js?v=2.46.5';
-import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize, balloonNext, subLetter } from './state.js?v=2.46.5';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.46.5';
-import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.46.5';
-import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.46.5';
-import { icon } from './icons.js?v=2.46.5';
-import { toast, clearToast, busy, modal, swipeToClose, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.46.5';
-import * as Panels from './panels.js?v=2.46.5';
-import * as Report from './report.js?v=2.46.5';
-import * as Scan from './scan.js?v=2.46.5';
-import * as ViewerMod from './viewer.js?v=2.46.5';
-import * as StateMod from './state.js?v=2.46.5';
-import * as SaveMod from './save.js?v=2.46.5';
-import * as Recent from './recent.js?v=2.46.5';
-import * as Recover from './recover.js?v=2.46.5';
-import * as Basics from './basics.js?v=2.46.5';
-import * as Theme from './theme.js?v=2.46.5';
-import * as UserFonts from './userfonts.js?v=2.46.5';
-import * as Compare from './compare.js?v=2.46.5';
-import * as Ocr from './ocr.js?v=2.46.5';
-import * as DocInfo from './docinfo.js?v=2.46.5';
-import * as Isir from './isir.js?v=2.46.5';
+import * as Measure from './measure.js?v=2.46.6';
+import * as Flow from './flow.js?v=2.46.6';
+import { $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, isTouch, isIOS, edgeFor } from './lib.js?v=2.46.6';
+import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize, balloonNext, subLetter } from './state.js?v=2.46.6';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=2.46.6';
+import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, deleteSelected, duplicateSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=2.46.6';
+import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=2.46.6';
+import { icon } from './icons.js?v=2.46.6';
+import { toast, clearToast, busy, modal, swipeToClose, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=2.46.6';
+import * as Panels from './panels.js?v=2.46.6';
+import * as Report from './report.js?v=2.46.6';
+import * as Scan from './scan.js?v=2.46.6';
+import * as ViewerMod from './viewer.js?v=2.46.6';
+import * as StateMod from './state.js?v=2.46.6';
+import * as SaveMod from './save.js?v=2.46.6';
+import * as Recent from './recent.js?v=2.46.6';
+import * as Recover from './recover.js?v=2.46.6';
+import * as Basics from './basics.js?v=2.46.6';
+import * as Theme from './theme.js?v=2.46.6';
+import * as UserFonts from './userfonts.js?v=2.46.6';
+import * as Compare from './compare.js?v=2.46.6';
+import * as Ocr from './ocr.js?v=2.46.6';
+import * as DocInfo from './docinfo.js?v=2.46.6';
+import * as Isir from './isir.js?v=2.46.6';
 
 // Safety net: an error nothing else caught must never be silent. Say so, keep the work, let the user try again.
 let lastOops = 0;
@@ -45,7 +45,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@lookpage', 'Adjust scan', 'tune'], ['@bcard', 'Business card', 'id'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark'], ['@control', 'Document control', 'stamp']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@word', 'Save as Word', 'word'], ['@excel', 'Save as Excel', 'excel'], ['@pdfa', 'Save as PDF/A', 'archive'], ['@ocr', 'Searchable (OCR)', 'ocrscan'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split']] },
 ];
-export const APP_VERSION = '2.46.5';
+export const APP_VERSION = '2.46.6';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -120,7 +120,7 @@ function init() {
     if (id === 'scan') { Scan.startScan(); return; }
     if (id === 'word') { wordStart(); return; }
     if (id === 'excel') { excelStart(); return; }
-    if (id === 'batch') { import('./batch.js?v=2.46.5').then(m => m.openBatch()).catch(e => toast('Batch could not start: ' + e.message, true)); return; }
+    if (id === 'batch') { import('./batch.js?v=2.46.6').then(m => m.openBatch()).catch(e => toast('Batch could not start: ' + e.message, true)); return; }
     pendingIntent = id; openPicker();
   } }));
   $('#bannerDone').onclick = () => { Panels.commitInline?.(); setTool(TABS.find(t => t.id === curTab).def); }; // (Done: the text being typed is finished too)
@@ -433,7 +433,7 @@ function initDoubleTap() {
 }
 function markTools() { for (const b of $$('#toolstrip .tool[aria-pressed], #tray .tool[aria-pressed]')) b.setAttribute('aria-pressed', String(b.dataset.t === V.tool)); Report.markReportBar(); }
 export async function setTool(t) { if (t !== 'hand') Recover.prime(); // (the files go into the unsaved-work copy as editing starts, 2.45.3)
-  if (t === 'edittext') { Panels.preloadPhotos?.(); setTimeout(() => { if (V.tool === 'edittext' && S.pages.length) import('./ocr.js?v=2.46.5').then(O => O.autoRead(() => V.tool === 'edittext', () => updateChrome())).catch(() => { }); }, 300); } // (photo pages: their colours read from the photo; picture pages: their words read by themselves, 2.44.1)
+  if (t === 'edittext') { Panels.preloadPhotos?.(); setTimeout(() => { if (V.tool === 'edittext' && S.pages.length) import('./ocr.js?v=2.46.6').then(O => O.autoRead(() => V.tool === 'edittext', () => updateChrome())).catch(() => { }); }, 300); } // (photo pages: their colours read from the photo; picture pages: their words read by themselves, 2.44.1)
   const prev = V.tool;
   if (prev === t && !['image'].includes(t)) { markTools(); renderProps(); return; }
   cancelDrag();
@@ -447,6 +447,8 @@ export async function setTool(t) { if (t !== 'hand') Recover.prime(); // (the fi
   if (t === 'image') { $('#fileImage').click(); }
   if ((t === 'sign' || t === 'initials') && !Panels.hasChosen(t)) Panels.openSign(t);
 }
+const INK = ['#111111', '#1b2a6b', '#1d4ed8', '#0b6b3a', '#b91c1c']; // signature ink: black, blue-black, blue, green, red (2.46.6)
+const STAMPC = ['#c0392b', '#1d4ed8', '#0b6b3a', '#6b4c00', '#111111'];
 const BANNER = { measure: 'Drag, or tap two points, to measure', balloon: 'Tap each dimension to balloon it 1, 2, 3…', marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
 // the hint shows in full for a few seconds (or until the first stroke), then shrinks to just its Done button
 let bannerT = 0, bannerFor = null;
@@ -516,7 +518,7 @@ function renderPropsInner() {
   const btn = (ic, label, fn, cls = '') => el('button', { type: 'button', class: 'btn small ' + cls, html: icon(ic) + `<span>${label}</span>`, onclick: fn });
   const colorCtl = (list, cur, apply, none) => swatches(S.report && list !== HILITE ? Report.MARKUP_COLOURS : list, cur, apply, none);
   if (o) {
-    add(info((o.balloon ? 'Balloon' : o.measure ? (o.measure.ref ? 'Scale reference' : 'Measure') : TYPE_LABEL[o.type]) + (o.sig ? ` (visual ${o.sig})` : '')));
+    add(info(o.balloon ? 'Balloon' : o.measure ? (o.measure.ref ? 'Scale reference' : 'Measure') : o.sig ? (o.sig === 'initials' ? 'Initials' : 'Signature') : TYPE_LABEL[o.type])); // (2.46.6: was "Image (visual sign)")
     if (o.type === 'markup') { add(colorCtl(o.sub === 'highlight' ? HILITE : STROKE, o.color, (c) => mutateSel(x => x.color = c, 'c', true))); if (o.sub === 'highlight') add(range('Opacity', 0.15, 1, 0.05, o.opacity, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%')); add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true))); }
     if (o.measure) {
       // Photo Measure: its value, colour, the reference length; delete removes just this one
@@ -556,6 +558,16 @@ function renderPropsInner() {
     }
     if (o.type === 'note') { add(colorCtl(HILITE, o.color, (c) => mutateSel(x => x.color = c, 'c', true), false)); add(btn('edit', 'Open note', () => Panels.openNote(o, viewFor(V.selPage)))); }
     if (o.type === 'stamp') add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'));
+    // a signature's ink: colour and thickness (2.46.6) – a restyled copy of the ink as drawn, so going back is exact
+    if (o.type === 'image' && o.sig) {
+      // (quick changes in a row: each builds on the last one asked for, and a result overtaken by a later one is dropped)
+      const restyle = (patch, k) => { const cur = o._inkWant = { color: o._inkWant?.color ?? o.inkColor ?? '#111111', weight: o._inkWant?.weight ?? o.inkWeight ?? 0, ...patch }; const seq = o._inkSeq = (o._inkSeq || 0) + 1;
+        import('./inkstyle.js?v=2.46.6').then(m => m.restyle(o, cur)).then(({ id, base }) => { if (seq !== o._inkSeq) return; delete o._inkWant; mutateSel(x => { x.asset = id; x.inkBase = base; x.inkColor = cur.color; x.inkWeight = cur.weight; if (x.inkColor === '#111111' && !x.inkWeight) { x.asset = base; delete x.inkBase; delete x.inkColor; delete x.inkWeight; } }, k); })
+          .catch(e => toast('The signature could not be restyled: ' + (e.message || e), true)); };
+      add(el('label', { text: 'Ink' }), colorCtl(INK, o.inkColor || '#111111', (c) => restyle({ color: c }, 'inkc')));
+      add(range('Thickness', -1, 3, 1, o.inkWeight || 0, (v) => restyle({ weight: v }, 'inkw'), v => v > 0 ? 'Bolder +' + v : v < 0 ? 'Thinner' : 'As drawn'));
+    }
+    if (o.type === 'stamp') add(colorCtl(STAMPC, o.color, (c) => mutateSel(x => x.color = c, 'c', true))); // (2.46.6)
     if (o.type === 'image') add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'), btn('rotr', 'Rotate', () => mutateSel(x => {
       const f = frame(x.rect, x.rot || 0), cx = (x.rect[0] + x.rect[2]) / 2, cy = (x.rect[1] + x.rect[3]) / 2;
       x.rot = ((x.rot || 0) + 270) % 360; // a quarter turn clockwise
@@ -583,7 +595,7 @@ function renderPropsInner() {
     if (o.type === 'redact') add(info('Removed permanently when you save (page becomes an image).', true));
     if (o.type === 'field') { add(btn('edit', 'Field properties', () => Panels.openField(o))); add(info('Fillable after saving')); }
     if (o.type !== 'markup') {
-      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.46.5').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
+      const nudge = (dx, dy, label, ch) => el('button', { type: 'button', class: 'tg nud', text: ch, 'aria-label': label, onclick: () => import('./objects.js?v=2.46.6').then(({ translateObj }) => mutateSel(x => translateObj(x, dx, dy), 'nudge')) });
       add(el('div', { class: 'grp nudges', title: 'Nudge 1 pt' }, nudge(-1, 0, 'Nudge left', '←'), nudge(0, 1, 'Nudge up', '↑'), nudge(0, -1, 'Nudge down', '↓'), nudge(1, 0, 'Nudge right', '→')));
     }
     add(btn('duplicate', 'Duplicate', () => duplicateSelected()), btn('trash', 'Delete', () => deleteSelected(), 'danger'));
@@ -794,10 +806,10 @@ async function excelToPdfFiles(files) {
     if (/\.xls$/i.test(f.name)) { toast(`“${f.name}” is an old Excel file (.xls). Save it as .xlsx in Excel first.`, true); continue; }
     busy(`Making a PDF from “${f.name}”…`);
     try {
-      const X = await import('./xlpdf.js?v=2.46.5');
+      const X = await import('./xlpdf.js?v=2.46.6');
       const base = f.name.replace(/\.(xlsx|xlsm|csv)$/i, '');
       let r;
-      if (/\.csv$/i.test(f.name) || /text\/csv/.test(f.type)) { const { readCsv } = await import('./xlsx.js?v=2.46.5'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(await readFile(f)), { raw: true }), onProgress: (m) => busy(m) }); }
+      if (/\.csv$/i.test(f.name) || /text\/csv/.test(f.type)) { const { readCsv } = await import('./xlsx.js?v=2.46.6'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(await readFile(f)), { raw: true }), onProgress: (m) => busy(m) }); }
       else r = await X.xlsxToPdf(await readFile(f), { name: base, onProgress: (m) => busy(m) });
       out.push(new File([r.bytes], base + '.pdf', { type: 'application/pdf' }));
       const sh = r.sheets.filter(x => x.pages);
@@ -817,7 +829,7 @@ async function wordToPdfFiles(files) {
     if (!/\.docx$/i.test(f.name) && f.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { out.push(f); continue; }
     busy(`Making a PDF from “${f.name}”…`);
     try {
-      const W = await import('./word.js?v=2.46.5');
+      const W = await import('./word.js?v=2.46.6');
       const r = await W.docxToPdf(await readFile(f), { onProgress: (m) => busy(m) });
       out.push(new File([r.bytes], f.name.replace(/\.docx$/i, '') + '.pdf', { type: 'application/pdf' }));
       setTimeout(() => toast(`“${f.name}” → ${r.pages} page${r.pages > 1 ? 's' : ''} of PDF.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''} Check it, then Save.`, !!r.warnings.length), 400);
@@ -846,7 +858,7 @@ export async function openFiles(files, handle) {
 // A damaged PDF: rebuild it (repair.js) and open the rebuilt copy, saying what happened
 async function openRepaired(bytes, name, why) {
   busy(`“${name}” is damaged – repairing it…`);
-  const { repairPdf } = await import('./repair.js?v=2.46.5');
+  const { repairPdf } = await import('./repair.js?v=2.46.6');
   let r;
   try { r = await repairPdf(bytes, { onProgress: (m) => busy(m) }); }
   catch (e) { throw new Error(/not a PDF/.test(e.message) ? 'it is not a PDF file (nothing in it is PDF data)' : `it is damaged and could not be repaired (${e.message || e})`); }
@@ -859,7 +871,7 @@ async function openRepaired(bytes, name, why) {
 // opens and shows, but its structure is too broken to write back: rebuild it underneath, same pages
 async function repairForSaving(src, name) {
   try {
-    const { repairPdf } = await import('./repair.js?v=2.46.5');
+    const { repairPdf } = await import('./repair.js?v=2.46.6');
     const r = await repairPdf(src.bytes);
     if (r.how !== 'qpdf' || r.pages !== src.count) throw new Error('not the same pages');
     await replaceSourceBytes(src, r.bytes); src.encrypted = false; src.repaired = r;
@@ -885,12 +897,12 @@ export async function insertFiles(files, at, fresh) {
         const mine = []; for (let i = 0; i < src.count; i++) mine.push(newEntry(src.id, i));
         entries.push(...mine);
         // saved here before with ISIR balloons? they come back as live balloons
-        try { const IsirData = await import('./isirdata.js?v=2.46.5'); const data = await IsirData.readData(bytes); const nb = data ? IsirData.restore(src, mine, data) : 0; if (nb) setTimeout(() => toast(`${nb} ISIR balloon${nb > 1 ? 's' : ''} from the last save ${nb > 1 ? 'are' : 'is'} back, with ${nb > 1 ? 'their' : 'its'} specs and measured values (Comment → Balloon / ISIR).`), 700); } catch (err) { console.warn(err); }
+        try { const IsirData = await import('./isirdata.js?v=2.46.6'); const data = await IsirData.readData(bytes); const nb = data ? IsirData.restore(src, mine, data) : 0; if (nb) setTimeout(() => toast(`${nb} ISIR balloon${nb > 1 ? 's' : ''} from the last save ${nb > 1 ? 'are' : 'is'} back, with ${nb > 1 ? 'their' : 'its'} specs and measured values (Comment → Balloon / ISIR).`), 700); } catch (err) { console.warn(err); }
         // saved here with its scans' pictures as taken? those pages come back as scanned pages (their look can change)
-        try { const Scan = await import('./scan.js?v=2.46.5'); const ns = await Scan.restoreLooks(bytes, mine); if (ns) setTimeout(() => toast(`${ns === mine.length ? (ns === 1 ? 'The scanned page' : `All ${ns} scanned pages`) : `${ns} scanned page${ns > 1 ? 's' : ''}`} can still be adjusted – Pages → Adjust scan.`), 700); } catch (err) { console.warn(err); }
+        try { const Scan = await import('./scan.js?v=2.46.6'); const ns = await Scan.restoreLooks(bytes, mine); if (ns) setTimeout(() => toast(`${ns === mine.length ? (ns === 1 ? 'The scanned page' : `All ${ns} scanned pages`) : `${ns} scanned page${ns > 1 ? 's' : ''}`} can still be adjusted – Pages → Adjust scan.`), 700); } catch (err) { console.warn(err); }
         if (fresh) Recent.remember(bytes, f.name, src.count, src.pdf); // the start screen's Recent list (this device only)
         // digitally signed? check its signatures (in the background) and say so
-        import('./sign.js?v=2.46.5').then(m => m.checkSource(src)).then(list => {
+        import('./sign.js?v=2.46.6').then(m => m.checkSource(src)).then(list => {
           if (!list?.length) return;
           const good = list.filter(r => r.intact && r.valid).length;
           setTimeout(() => toast(good === list.length ? `“${f.name}” is digitally signed (${list.length === 1 ? 'by ' + (list[0].name || 'someone') : list.length + ' signatures'}) – unchanged since signing. Fill & Sign → Check signatures for details.` : `“${f.name}”: ${list.length - good} of ${list.length} signature${list.length > 1 ? 's are' : ' is'} BROKEN – the file was changed after signing. Fill & Sign → Check signatures.`, good !== list.length), 900);
@@ -1013,7 +1025,7 @@ function initKeys() {
     if (V.selected && e.key.startsWith('Arrow')) {
       e.preventDefault();
       const d = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
-      import('./objects.js?v=2.46.5').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
+      import('./objects.js?v=2.46.6').then(({ translateObj }) => mutateSel(o => translateObj(o, m[0], m[1]), 'arrow'));
       return;
     }
     if (e.key === 'PageDown') { scrollToPage(Math.min(S.pages.length - 1, V.current + 1)); }

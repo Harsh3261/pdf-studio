@@ -3,9 +3,9 @@
 // look, place — plus the ISIR header go into one small stream the catalog points to (/PDFStudioData). Opening such
 // a file brings the balloons back as live, editable balloons, hides the drawn copies (that group) while they are
 // live here, and the next save replaces the drawn copies instead of stacking a second set. Nothing leaves the device.
-import { PL } from './lib.js?v=2.46.5';
-import { S, emit } from './state.js?v=2.46.5';
-import { uid } from './lib.js?v=2.46.5';
+import { findBytes, PL } from './lib.js?v=2.46.6';
+import { S, emit } from './state.js?v=2.46.6';
+import { uid } from './lib.js?v=2.46.6';
 
 export const OCG_NAME = 'PDF Studio ISIR balloons';
 export const PROP = 'PSBalloons';
@@ -13,7 +13,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const latin = (u8, a, b) => { let s = ''; for (let i = a; i < b; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, Math.min(b, i + 0x8000))); return s; };
 function allIndexOf(u8, needle) {
   const n = enc.encode(needle), out = [];
-  outer: for (let i = 0; i <= u8.length - n.length; i++) { if (u8[i] !== n[0]) continue; for (let k = 1; k < n.length; k++) if (u8[i + k] !== n[k]) continue outer; out.push(i); }
+  for (let i = findBytes(u8, n); i !== -1; i = findBytes(u8, n, i + 1)) out.push(i);
   return out;
 }
 // the data in a file's bytes (the last copy wins, as in an updated file) → object or null
