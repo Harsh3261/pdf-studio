@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.46.4';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.46.5';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -409,6 +409,8 @@ export function ocrLines(entry) {
     while (ws.length > 1 && lone(ws[0], ws[1])) ws.shift();
     while (ws.length > 1 && lone(ws[ws.length - 1], ws[ws.length - 2])) ws.pop();
     const a = ws[0].a, end = ws[ws.length - 1].b, w = Math.max(1, along(end) - along(a));
+    // a slightly crooked scan: the line's own slant (first word to last), kept as a tilt for a retyped line (2.46.5)
+    let tilt = 0; if (ws.length > 1 && angle === 0) { const t = Math.atan2(end[1] - a[1], end[0] - a[0]) * 180 / Math.PI; if (Math.abs(t) >= 0.4 && Math.abs(t) <= 4) tilt = +t.toFixed(2); }
     const str = ws.map(x => x.t).join(' ');
     const hs = ws.map(x => x.h).sort((x, y) => x - y), hMed = hs[Math.floor(hs.length / 2)] || 10, hMax = hs[hs.length - 1] || hMed;
     // the size from the letters' height (what the words reach: descenders g j p q y, capitals and tall letters, or
@@ -420,7 +422,7 @@ export function ocrLines(entry) {
     const nx = -uy, ny = ux, up = hMax, dn = size * 0.22, pts = [];
     for (const x of ws) for (const p of [x.a, x.b]) pts.push([p[0] + nx * up, p[1] + ny * up], [p[0] - nx * dn, p[1] - ny * dn]);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    out.push({ id: 'O' + l, str, x: a[0], y: a[1], w, size, angle, fontName: '', styleFamily: '', asc: 0.8, desc: -0.2, eol: true, ocr: true,
+    out.push({ id: 'O' + l, str, x: a[0], y: a[1], w, size, angle, ...(tilt ? { tilt } : {}), fontName: '', styleFamily: '', asc: 0.8, desc: -0.2, eol: true, ocr: true,
       rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], items: [{ str, x: a[0], w }] });
   }
   return out;
