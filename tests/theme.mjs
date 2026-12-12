@@ -29,7 +29,7 @@ for (const scheme of ['light', 'dark']) {
   await p.goto(BASE); await p.waitForSelector('.tile'); await p.waitForTimeout(300);
   const st = await p.evaluate(() => ({ atBody: window.__atBody, now: document.documentElement.dataset.theme, tc: document.querySelector('meta[name="theme-color"]').content, sb: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content, bg: getComputedStyle(document.body).backgroundColor }));
   ok(st.atBody === scheme && st.now === scheme, `[phone ${scheme}] Auto: ${scheme} theme in place before the page body exists (no flash) – ${st.bg}`);
-  ok(st.tc === (scheme === 'light' ? '#eceae4' : '#0e1015') && st.sb === (scheme === 'light' ? 'default' : 'black-translucent'), `[phone ${scheme}] browser bar ${st.tc}, iPhone status bar "${st.sb}" (dark clock on light, light clock on dark)`);
+  ok(st.tc === (scheme === 'light' ? '#eceae4' : '#0b0e0e') && st.sb === (scheme === 'light' ? 'default' : 'black-translucent'), `[phone ${scheme}] browser bar ${st.tc}, iPhone status bar "${st.sb}" (dark clock on light, light clock on dark)`);
   const low = (await p.evaluate(CONTRAST)).filter(x => !x.dis && x.cr < 4.5);
   const all = await p.evaluate(CONTRAST);
   ok(!low.length, `[phone ${scheme}] start screen: ${all.length} texts checked, all ≥ 4.5:1 contrast (lowest ${Math.min(...all.map(x => x.cr))})${low.length ? ' – low: ' + low.map(x => `"${x.t}" ${x.cr}`).join(', ') : ''}`);

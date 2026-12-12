@@ -1,9 +1,9 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage } from './lib.js?v=2.46.1';
-import { drawMarks } from './marks.js?v=2.46.1';
-import * as IsirData from './isirdata.js?v=2.46.1';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.46.1';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.46.1';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=2.46.2';
+import { drawMarks } from './marks.js?v=2.46.2';
+import * as IsirData from './isirdata.js?v=2.46.2';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.46.2';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.46.2';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -168,7 +168,7 @@ class PageView {
     if (V.tool === 'crop' && this.entry.crop) {
       const v = this.meta.view, c = this.entry.crop;
       svgEl('path', { d: `M${v[0]} ${v[1]}H${v[2]}V${v[3]}H${v[0]}Z M${c[0]} ${c[1]}V${c[3]}H${c[2]}V${c[1]}Z`, fill: 'rgba(10,12,20,.55)', 'fill-rule': 'evenodd' }, this.g);
-      svgEl('rect', { x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1], fill: 'none', stroke: '#7c6cff', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' }, this.g);
+      svgEl('rect', { x: c[0], y: c[1], width: c[2] - c[0], height: c[3] - c[1], fill: 'none', stroke: accentColor(), 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-dasharray': '6 4' }, this.g);
     }
     setHitPad((COARSE ? 14 : 6) / V.zoom); setPageBox(this.meta?.view); setSelectedId(V.selPage === this.key ? V.selected : null);
     svgEl('g', { class: 'pads-end' }, this.g); // finger-sized padding of every item goes before this marker, under all items
