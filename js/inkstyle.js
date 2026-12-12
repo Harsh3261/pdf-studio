@@ -2,8 +2,8 @@
 // copy is made from it each time – recoloured, and its strokes grown (bolder) or shrunk (thinner) by whole pixels.
 // The ink is read by darkness as well as by transparency, so a signature photographed on white paper comes out as ink
 // on nothing, not a coloured block.
-import { S } from './state.js?v=2.46.6';
-import { loadImage, uid } from './lib.js?v=2.46.6';
+import { S } from './state.js?v=2.46.7';
+import { loadImage, uid } from './lib.js?v=2.46.7';
 
 const base = new Map(); // asset id → { w, h, ink: Uint8ClampedArray (0–255 per pixel) }
 async function inkOf(id) {
