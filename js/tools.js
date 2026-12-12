@@ -1,12 +1,12 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=2.46.6';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.46.6';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=2.46.7';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.46.7';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.46.6';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.46.6';
-import * as SH from './shapes.js?v=2.46.6';
-import * as Measure from './measure.js?v=2.46.6';
+import { V, viewFor, redraw } from './viewer.js?v=2.46.7';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.46.7';
+import * as SH from './shapes.js?v=2.46.7';
+import * as Measure from './measure.js?v=2.46.7';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -321,7 +321,7 @@ export async function placeAt(pv, t, x, y, rot) {
   if (t === 'marker') {
     const n = Math.max(0, ...entry.objs.filter(o => o.type === 'marker' && !o.balloon).map(o => o.n)) + 1;
     const d = P.marker.size || 22;
-    addObj(entry, S.report ? { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: RC(), edge: '#1a1a1a', ink: inkOn(RC()) } : { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color }, true);
+    addObj(entry, S.report ? { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: RC(), edge: '#1a1a1a', ink: inkOn(RC()) } : { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color, ...((P.marker.alpha ?? 1) < 1 ? { alpha: P.marker.alpha, ...(P.marker.alpha < 0.5 ? { ink: P.marker.color, edge: P.marker.color } : {}) } : {}) }, true); // (its fill strength, 2.46.7)
     return;
   }
   if (t === 'check' || t === 'cross' || t === 'dot') { addObj(entry, { type: 'mark', sub: t, rect: centeredRect(x, y, 14, 14, 0), color: P.mark.color, width: P.mark.width }, true); return; }
@@ -354,7 +354,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.46.6');
+  const { pageAnnots } = await import('./state.js?v=2.46.7');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }

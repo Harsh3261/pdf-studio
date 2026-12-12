@@ -1,8 +1,8 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=2.46.6';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.46.6';
-import * as SH from './shapes.js?v=2.46.6';
-import * as Measure from './measure.js?v=2.46.6';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=2.46.7';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel } from './state.js?v=2.46.7';
+import * as SH from './shapes.js?v=2.46.7';
+import * as Measure from './measure.js?v=2.46.7';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -195,8 +195,9 @@ export function drawObj(o, g, entry, covered) {
     case 'note': {
       const f = frame(o.rect, o.rot || 0);
       const n = SH.notePath(f.m.map((v, i) => i < 4 ? v : v));
-      svgEl('path', { d: SH.toSvgD(n.outline), fill: o.color, stroke: '#222', 'stroke-width': 0.8, 'stroke-linejoin': 'round' }, root);
-      svgEl('path', { d: SH.toSvgD(n.lines), stroke: '#222', 'stroke-width': 1, fill: 'none' }, root);
+      const ng = svgEl('g', { opacity: o.opacity ?? 1 }, root); // (see-through, as saved, 2.46.7)
+      svgEl('path', { d: SH.toSvgD(n.outline), fill: o.color, stroke: '#222', 'stroke-width': 0.8, 'stroke-linejoin': 'round' }, ng);
+      svgEl('path', { d: SH.toSvgD(n.lines), stroke: '#222', 'stroke-width': 1, fill: 'none' }, ng);
       hitRect(o.rect, root);
       break;
     }
