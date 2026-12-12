@@ -27,12 +27,20 @@ const opened = (p) => p.waitForFunction(() => window.__pdfstudio.S.pages.length 
 const modalUp = (p) => p.evaluate(() => !document.querySelector('#modal').hidden && document.querySelector('#modalTitle').textContent);
 await run('fail', async (p) => {
   await p.click('#btnOpen'); await p.waitForTimeout(500);
-  ok(await modalUp(p) === 'Choose a file' && /could not open here/.test(await p.textContent('#modalBody')), 'window fails: an offer of the plain chooser, with the reason');
+  ok(await modalUp(p) === 'Choose a file' && /does not allow its file window/.test(await p.textContent('#modalBody')), 'window fails: an offer of the plain chooser, in plain words');
   const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }), p.click('#modalActions [data-act="open-plain"]')]);
   await fc.setFiles(`${OUT}/a.pdf`); ok(await opened(p), '…its button opens the plain chooser, and the file opens');
   await p.evaluate(() => { window.__pdfstudio.S.dirty = false; });
   const [fc2] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), p.click('#btnOpen')]);
   ok(fc2 && await p.evaluate(() => window.__calls) === 1, 'next time the plain chooser comes straight away (the failing window not tried again)');
+  await fc2?.setFiles([]).catch(() => { });
+  // 2.46.1: remembered on the next visit
+  await p.reload(); await p.waitForSelector('.tile');
+  const [fc3] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), p.click('#btnOpen')]);
+  await p.waitForTimeout(400);
+  ok(fc3 && await p.evaluate(() => window.__calls) === 0 && !await modalUp(p), 'after a reload: straight to the plain chooser, no offer, the failing window not tried');
+  await fc3?.setFiles(`${OUT}/a.pdf`); await p.waitForTimeout(4500);
+  ok(!/No file window appeared/.test(await p.evaluate(() => document.querySelector('#toast').textContent)), 'a chooser that was answered: no message');
 });
 await run('hang', async (p) => {
   await p.click('#btnOpen'); await p.waitForTimeout(800);
@@ -41,6 +49,16 @@ await run('hang', async (p) => {
   ok(await modalUp(p) === 'Choose a file' && /did not open/.test(await p.textContent('#modalBody')), 'window never shows: the offer comes after a moment');
   const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }), p.click('#modalActions [data-act="open-plain"]')]);
   await fc.setFiles(`${OUT}/a.pdf`); ok(await opened(p), '…and the file opens through it');
+});
+// 2.46.1: a plain chooser that never shows (no window, no file, no cancel): said after a moment
+await run('fail', async (p) => {
+  await p.evaluate(() => localStorage.setItem('pdfstudio.plainOpen', '1')); await p.reload(); await p.waitForSelector('.tile');
+  p.on('filechooser', () => { }); // (taken and never answered: the window that does not show)
+  await p.click('#btnOpen'); await p.waitForTimeout(1500);
+  ok(!/No file window/.test(await p.evaluate(() => document.querySelector('#toast').textContent)), 'plain chooser not shown: nothing said at first');
+  await p.waitForTimeout(3200);
+  ok(/No file window appeared.*drag the file onto this page/.test(await p.evaluate(() => document.querySelector('#toast').textContent)), 'plain chooser not shown: said after a moment, with the other way in');
+  await p.click('.tray-btn[data-tool="pages"], [data-tab="pages"]').catch(() => { });
 });
 await run('abort', async (p) => {
   await p.click('#btnOpen'); await p.waitForTimeout(3200);
