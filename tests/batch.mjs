@@ -71,7 +71,7 @@ async function run(mobile) {
   ok(r.lines.some(l => /broken\.pdf.*✓.*repaired/.test(l)) && r.lines.some(l => /locked\.pdf.*✗.*password/.test(l)) && r.lines.some(l => /notes\.pdf.*✗.*not a PDF/.test(l)), `${tag} per-file lines: ${r.lines.join(' | ')}`);
   ok(/report\.pdf page 1/.test(txt(`${OUT}/z1-${mobile}/broken.pdf`)) && files.every(n => /No syntax or stream encoding errors/.test(sh('qpdf', ['--check', `${OUT}/z1-${mobile}/${n}`]).stdout)), `${tag} every result is clean (qpdf), the damaged one repaired`);
   // watermark with custom text
-  r = await job('watermark', ['report.pdf', 'memo.pdf'], async () => { await p.fill('#sheet [data-batch="wmtext"]', 'FOR REVIEW'); await p.dispatchEvent('#sheet [data-batch="wmtext"]', 'input'); });
+  r = await job('watermark', ['report.pdf', 'memo.pdf'], async () => { await p.waitForSelector('#sheet [aria-label="Watermark text"]'); await p.fill('#sheet [aria-label="Watermark text"]', 'FOR REVIEW'); });
   files = unzip(r.f, `${OUT}/z2-${mobile}`);
   const wm = files.map(n => +sh('python3', ['-c', `import pypdf;r=pypdf.PdfReader('${OUT}/z2-${mobile}/${n}');print(sum(1 for p in r.pages if 'FOR REVIEW' in p.extract_text().replace(chr(10),' ') or 'FORREVIEW' in p.extract_text().replace(chr(10),'').replace(' ','')))`]).stdout.trim());
   ok(JSON.stringify(wm) === '[1,6]', `${tag} watermark “FOR REVIEW” on every page (memo ${wm[0]}, report ${wm[1]})`);

@@ -1,18 +1,25 @@
 // Batch: one job on many files, on the device, one file at a time (so a phone's memory holds only one): compress,
-// watermark, page numbers, password, PDF → Word, PDF → Excel, Word → PDF. Damaged files are repaired on the way;
+// watermark, header & footer, document control, password, page size, rotate, searchable text, PDF/A, PDF → Word,
+// PDF → Excel, Word → PDF. Each job offers the same choices as the tool for one open document – the watermark,
+// header & footer and document-control boxes are the very same controls (marks.js), so the two cannot drift apart. Damaged files are repaired on the way;
 // a file that cannot be done is listed with the reason and the rest carry on. The results come back as one ZIP
 // (or the file itself when there is only one).
-import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch } from './lib.js?v=2.46.7';
-import { S, addSource, newEntry } from './state.js?v=2.46.7';
-import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=2.46.7';
-import { icon } from './icons.js?v=2.46.7';
-import { startDoc } from './app.js?v=2.46.7';
+import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch } from './lib.js?v=2.46.8';
+import { S, addSource, newEntry } from './state.js?v=2.46.8';
+import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=2.46.8';
+import { icon } from './icons.js?v=2.46.8';
+import { startDoc } from './app.js?v=2.46.8';
 
 export const JOBS = [
-  ['compress', 'Compress', 'Make each PDF smaller (pictures re-saved).'],
-  ['watermark', 'Watermark', 'The same text across every page of every file.'],
-  ['pagenum', 'Page numbers', '“Page 1 of 9” at the foot of every page.'],
-  ['protect', 'Password', 'Each PDF opens only with the password you type.'],
+  ['compress', 'Compress', 'Make each PDF smaller, or fit each under a size for email.'],
+  ['watermark', 'Watermark', 'The same text across the pages – size, angle, colour, position as you choose.'],
+  ['pagenum', 'Header & footer', 'Page numbers, Bates numbers, date or your own text.'],
+  ['control', 'Document control', 'A status stamp with document no., revision and approver.'],
+  ['protect', 'Password', 'A password to open, and/or no printing, copying or editing.'],
+  ['pagesize', 'Page size', 'Every page to Letter, A4 or another size.'],
+  ['rotate', 'Rotate', 'Turn the pages a quarter or half turn.'],
+  ['ocr', 'Searchable text', 'Read the scanned pages so their text can be found and copied.'],
+  ['pdfa', 'PDF/A', 'An archive copy (PDF/A-2b) of each PDF.'],
   ['word', 'PDF → Word', 'Each PDF as a Word file (.docx).'],
   ['excel', 'PDF → Excel', 'Each PDF as an Excel file (.xlsx).'],
   ['topdf', 'Word → PDF', 'Each Word file (.docx) as a PDF.'],
@@ -21,7 +28,11 @@ export const JOBS = [
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const isDocx = (f) => /\.docx$/i.test(f.name);
 const isSheet = (f) => /\.(xlsx|xlsm|csv)$/i.test(f.name);
-let files = [], job = 'compress', opts = { preset: 'medium', text: 'CONFIDENTIAL', password: '' }, running = false;
+let files = [], job = 'compress', running = false;
+// the choices, kept while the app is open (like the single-file tools' last settings)
+const opts = { preset: 'medium', fitMb: 0, password: '', prot: { open: '', owner: '', noPrint: false, noCopy: false, noEdit: false },
+  wm: null, hf: null, ctrl: null, size: 'letter', sizeMode: 'fit', turn: 90, rotWhich: 'all' };
+let Marks = null;
 
 export function openBatch(preset) {
   if (preset) files = preset;
@@ -40,9 +51,43 @@ export function openBatch(preset) {
     const ob = el('div', { class: 'batch-opts' });
     const optsBox = () => {
       ob.replaceChildren();
-      if (job === 'compress') ob.append(el('div', { class: 'seg', role: 'group' }, ...[['medium', 'Balanced'], ['strong', 'Strong']].map(([k, l]) => el('button', { type: 'button', 'data-preset': k, 'aria-pressed': String(opts.preset === k), text: l, onclick: () => { opts.preset = k; optsBox(); } }))));
-      if (job === 'watermark') { const i = el('input', { class: 'field', value: opts.text, 'aria-label': 'Watermark text', 'data-batch': 'wmtext', maxlength: 60 }); i.addEventListener('input', () => { opts.text = i.value; }); ob.append(i); }
-      if (job === 'protect') { const i = el('input', { class: 'field', type: 'password', value: opts.password, 'aria-label': 'Password', 'data-batch': 'password', autocomplete: 'new-password' }); i.addEventListener('input', () => { opts.password = i.value; }); ob.append(i, el('p', { class: 'hint', text: 'Keep this password safe: nothing can open the files without it.' })); }
+      const seg = (key, list, onPick) => el('div', { class: 'seg wrap', role: 'group' }, ...list.map(([k, l]) => el('button', { type: 'button', 'data-opt': key, 'data-v': String(k), 'aria-pressed': String(opts[key] === k), text: l, onclick: (ev) => {
+        opts[key] = k; for (const x of ev.currentTarget.parentNode.children) x.setAttribute('aria-pressed', String(x === ev.currentTarget)); onPick?.(k); } })));
+      const lbl = (t) => el('div', { class: 'lbl', text: t }), hint = (t) => el('p', { class: 'hint', text: t });
+      if (job === 'compress') {
+        ob.append(lbl('Compress'), seg('preset', [['medium', 'Balanced'], ['strong', 'Strong'], ['fit', 'Fit for email']], () => optsBox()));
+        if (opts.preset === 'fit') { if (!opts.fitMb) opts.fitMb = 10; ob.append(lbl('Each file under'), seg('fitMb', [[5, '5 MB'], [10, '10 MB'], [20, '20 MB']]), hint('Each file gets the lightest step that brings it under the size, so its pictures lose no more than they must.')); }
+        else ob.append(hint(opts.preset === 'strong' ? 'Strong: pictures to at most 1200 px at lower quality; large uncompressed pictures re-saved too.' : 'Balanced: large photos re-saved at most 1800 px.'));
+        ob.append(hint('A file that does not get smaller is kept as it was.'));
+      }
+      // the same controls as Watermark / Header & footer / Document control for one document
+      const marks = (kind, build, def) => {
+        if (!Marks) { ob.append(hint('Loading…')); import('./marks.js?v=2.46.8').then(m => { Marks = m; if (job === kind0) optsBox(); }).catch(e => toast('Could not load the options: ' + e.message, true)); return; }
+        opts[kind] ??= def();
+        Marks[build](ob, opts[kind], () => { });
+        ob.append(hint('The pages are counted in each file; leave “to” blank to go to the last page of every file.'));
+      };
+      const kind0 = job;
+      if (job === 'watermark') marks('wm', 'wmControls', () => Marks.WM_DEF());
+      if (job === 'pagenum') marks('hf', 'hfControls', () => Marks.HF_DEF());
+      if (job === 'control') marks('ctrl', 'ctrlControls', () => Marks.CTRL_DEF());
+      if (job === 'protect') {
+        const P = opts.prot;
+        const pw = (label, key, act) => { const i = el('input', { class: 'field', type: 'password', value: P[key], 'aria-label': label, 'data-batch': act, autocomplete: 'new-password' }); i.addEventListener('input', () => { P[key] = i.value; if (key === 'open') opts.password = i.value; }); return i; };
+        const box = (label, key) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: P[key], 'data-perm': key, onchange: (e) => { P[key] = e.target.checked; own.hidden = !(P.noPrint || P.noCopy || P.noEdit); } }), el('span', { text: label }));
+        const own = el('div', { class: 'col' }, el('label', { text: 'Owner password (lifts the restrictions; optional)' }), pw('Owner password', 'owner', 'owner'));
+        own.hidden = !(P.noPrint || P.noCopy || P.noEdit);
+        ob.append(lbl('Password to open (optional)'), pw('Password', 'open', 'password'), lbl('Restrictions'), box('Block printing', 'noPrint'), box('Block copying text', 'noCopy'), box('Block editing', 'noEdit'), own,
+          hint('Set a password to open, restrictions, or both. With no owner password the restrictions cannot be lifted later – keep the originals.'));
+      }
+      if (job === 'pagesize') {
+        import('./basics.js?v=2.46.8').then(Bm => { if (job !== 'pagesize') return;
+          ob.append(lbl('New size'), seg('size', Bm.SIZES.map(([k, l]) => [k, l])), lbl('Content'), seg('sizeMode', [['fit', 'Scale to fit'], ['keep', 'Keep its size']]),
+            hint('Content is centred and keeps its proportions; landscape pages stay landscape. “Keep its size” can cut off content on a smaller page.')); });
+      }
+      if (job === 'rotate') ob.append(lbl('Turn'), seg('turn', [[90, 'Right ↻'], [-90, 'Left ↺'], [180, 'Upside down']]), lbl('Pages'), seg('rotWhich', [['all', 'All pages'], ['odd', 'Odd pages'], ['even', 'Even pages'], ['land', 'Landscape pages']]));
+      if (job === 'ocr') ob.append(hint('Pages that already have text are left as they are; only pictures and scans are read. On a phone this takes a while per page – keep the app open.'));
+      if (job === 'pdfa') ob.append(hint('A file that cannot be made PDF/A (for example one with transparency the standard does not allow) is listed with the reason; the rest carry on.'));
     };
     const prog = el('ol', { class: 'batch-prog', 'data-batch': 'progress' });
     const run = el('button', { type: 'button', class: 'btn primary big', 'data-act': 'batch-run', html: icon('check') + '<span>Run</span>', onclick: () => runBatch(prog) });
@@ -61,15 +106,15 @@ async function doOne(f, step) {
   if (job === 'xltopdf') {
     if (/\.xls$/i.test(f.name)) throw new Error('an old Excel file (.xls) – save it as .xlsx first');
     if (!isSheet(f)) throw new Error('not a spreadsheet (.xlsx or .csv)');
-    const X = await import('./xlpdf.js?v=2.46.7');
+    const X = await import('./xlpdf.js?v=2.46.8');
     let r;
-    if (/\.csv$/i.test(f.name)) { const { readCsv } = await import('./xlsx.js?v=2.46.7'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(bytes), { raw: true }), onProgress: step }); }
+    if (/\.csv$/i.test(f.name)) { const { readCsv } = await import('./xlsx.js?v=2.46.8'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(bytes), { raw: true }), onProgress: step }); }
     else r = await X.xlsxToPdf(bytes, { name: base, onProgress: step });
     return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}${r.warnings.length ? ' – ' + r.warnings.join(' ') : ''}` };
   }
   if (job === 'topdf') {
     if (!isDocx(f)) throw new Error('not a Word file (.docx)');
-    const W = await import('./word.js?v=2.46.7'); const r = await W.docxToPdf(bytes, { onProgress: step });
+    const W = await import('./word.js?v=2.46.8'); const r = await W.docxToPdf(bytes, { onProgress: step });
     return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}` };
   }
   if (!isPdf(f)) throw new Error('not a PDF');
@@ -80,29 +125,75 @@ async function doOne(f, step) {
   catch (e) {
     if (e?.name === 'PasswordException' || /password|destroy/i.test(e?.message || '')) throw new Error('it is password-protected');
     step('Repairing…');
-    const { repairPdf } = await import('./repair.js?v=2.46.7');
+    const { repairPdf } = await import('./repair.js?v=2.46.8');
     const r = await repairPdf(bytes).catch((x) => { throw new Error(/not a PDF/.test(x.message) ? 'not a PDF' : 'damaged beyond repair'); });
     src = await addSource(r.bytes, f.name, null); repaired = ' (repaired)';
   }
   await src.checked; if (src.encrypted === true) throw new Error('it is password-protected');
   for (let i = 0; i < src.count; i++) S.pages.push(newEntry(src.id, i));
-  const Marks = await import('./marks.js?v=2.46.7'), { buildPdf } = await import('./save.js?v=2.46.7');
-  if (job === 'watermark') S.marks = { wm: { ...Marks.WM_DEF(), text: opts.text || 'CONFIDENTIAL' } };
-  if (job === 'pagenum') S.marks = { hf: Marks.HF_DEF() };
+  const { buildPdf, FIT_STEPS } = await import('./save.js?v=2.46.8');
+  const pages = `${src.count} page${src.count > 1 ? 's' : ''}`, pdf = (b, note) => ({ name: base + '.pdf', bytes: b, mime: 'application/pdf', note: note + repaired });
+  const mk = { watermark: 'wm', pagenum: 'hf', control: 'ctrl' }[job];
+  if (mk) {
+    const m = structuredClone(opts[mk]); if (mk === 'hf' && !m.date) m.date = Marks.dateStr();
+    if ((m.from || 1) > src.count) return pdf(bytes, `only ${pages} – starts after its last page, left as it was`);
+    S.marks = { [mk]: m };
+  }
+  if (job === 'pagesize') {
+    const Bm = await import('./basics.js?v=2.46.8'), [, label, W, H] = Bm.SIZES.find(s => s[0] === opts.size);
+    step('Changing page size…'); await Bm.applyPageSize(S.pages.slice(), W, H, opts.sizeMode);
+    return pdf((await buildPdf({ progress: step })).bytes, `${pages} → ${label}`);
+  }
+  if (job === 'rotate') {
+    let n = 0;
+    for (const [i, e] of S.pages.entries()) {
+      let hit = opts.rotWhich === 'all' || (opts.rotWhich === 'odd' && i % 2 === 0) || (opts.rotWhich === 'even' && i % 2 === 1);
+      if (opts.rotWhich === 'land') { const vp = (await src.pdf.getPage(e.idx + 1)).getViewport({ scale: 1 }); hit = vp.width > vp.height; }
+      if (hit) { e.rot = ((e.rot + opts.turn) % 360 + 360) % 360; n++; }
+    }
+    if (!n) return pdf(bytes, 'no pages matched – left as it was');
+    return pdf((await buildPdf({ progress: step })).bytes, `${n} of ${pages} turned`);
+  }
+  if (job === 'ocr') {
+    const O = await import('./ocr.js?v=2.46.8'), todo = await O.picturePages();
+    if (!todo.length) return pdf(bytes, 'already has text – left as it was');
+    let words = 0;
+    for (const [k, e] of todo.entries()) { step(`Reading page ${k + 1} of ${todo.length}…`); const r = await O.readPage(e, () => { }); e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; words += r.words.length; }
+    return pdf((await buildPdf({ progress: step })).bytes, `${todo.length} page${todo.length > 1 ? 's' : ''} read, ${words} words`);
+  }
+  if (job === 'pdfa') {
+    const A = await import('./pdfa.js?v=2.46.8'), built = await buildPdf({ progress: step });
+    const font = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('font file missing (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); });
+    let res; try { res = await A.toPdfA(built.bytes, { info: { title: base }, fontBytes: font, onProgress: step }); }
+    catch (e) { throw new Error(e?.message || 'could not be made PDF/A'); }
+    return { name: base + '-PDFA.pdf', bytes: res.bytes, mime: 'application/pdf', note: 'PDF/A-2b' + repaired };
+  }
+  if (job === 'compress' && opts.preset === 'fit') {
+    const lim = opts.fitMb * 1024 * 1024; let best = (await buildPdf({ progress: step })).bytes;
+    if (best.length <= lim) return pdf(best, `${fmtBytes(best.length)} – already under ${opts.fitMb} MB`);
+    for (const [i, st] of FIT_STEPS.entries()) {
+      step(`Making it smaller (step ${i + 1} of ${FIT_STEPS.length})…`);
+      const r = (await buildPdf({ compress: st.noOrig ? null : st, noScanOriginals: true, progress: () => { } })).bytes;
+      if (r.length < best.length) best = r; if (r.length <= lim) break;
+    }
+    if (best.length > lim) throw new Error(`could only get it to ${fmtBytes(best.length)}, not under ${opts.fitMb} MB (it is mostly text or drawings, not pictures)`);
+    return pdf(best, `${fmtBytes(bytes.length)} → ${fmtBytes(best.length)}`);
+  }
   const built = await buildPdf({ compress: job === 'compress' ? opts.preset : null, progress: step });
   const out = built.bytes;
-  if (job === 'compress') return { name: base + '.pdf', bytes: out, mime: 'application/pdf', note: `${fmtBytes(bytes.length)} → ${fmtBytes(out.length)}${repaired}` };
-  if (job === 'watermark' || job === 'pagenum') return { name: base + '.pdf', bytes: out, mime: 'application/pdf', note: `${src.count} page${src.count > 1 ? 's' : ''}${repaired}` };
-  if (job === 'protect') { const Q = await import('./qpdf.js?v=2.46.7'); const r = await Q.protectPdf(out, { open: opts.password }); return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: 'protected' + repaired }; }
-  if (job === 'word') { const W = await import('./word.js?v=2.46.7'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
-  if (job === 'excel') { const X = await import('./toexcel.js?v=2.46.7'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
+  if (job === 'compress') return out.length < bytes.length || repaired ? pdf(out, `${fmtBytes(bytes.length)} → ${fmtBytes(out.length)}`) : pdf(bytes, `no reduction – kept as it was (${fmtBytes(bytes.length)})`);
+  if (mk) return pdf(out, pages);
+  if (job === 'protect') { const Q = await import('./qpdf.js?v=2.46.8'); const r = await Q.protectPdf(out, opts.prot); return pdf(r.bytes, [opts.prot.open && 'password to open', opts.prot.noPrint && 'no printing', opts.prot.noCopy && 'no copying', opts.prot.noEdit && 'no editing'].filter(Boolean).join(', ')); }
+  if (job === 'word') { const W = await import('./word.js?v=2.46.8'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
+  if (job === 'excel') { const X = await import('./toexcel.js?v=2.46.8'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
   throw new Error('unknown job');
 }
 async function runBatch(prog) {
   if (running) return;
   if (!files.length) { toast('Add the files first (Add files).', true); return; }
-  if (job === 'protect' && !opts.password) { toast('Type the password first.', true); return; }
-  if (job === 'watermark' && !opts.text.trim()) { toast('Type the watermark text first.', true); return; }
+  { const P = opts.prot; if (job === 'protect' && !P.open && !P.noPrint && !P.noCopy && !P.noEdit) { toast('Type a password or tick a restriction first.', true); return; } }
+  const mk = { watermark: 'wm', pagenum: 'hf', control: 'ctrl' }[job];
+  if (mk) { if (!Marks || !opts[mk]) { toast('The options are still loading – try again.', true); return; } const pr = Marks.marksProblem(mk, opts[mk]); if (pr) { toast(pr, true); return; } }
   if (S.pages.length && S.dirty) {
     const okClose = await modal('Close the open document?', 'Batch works on the files you picked; the document that is open now has changes that are not saved.', [{ label: 'Cancel', value: false }, { label: 'Discard and run', value: true, danger: true }]);
     if (!okClose) return;

@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=2.46.7';
-import { S, emit, checkpoint } from './state.js?v=2.46.7';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.46.7';
-import { icon } from './icons.js?v=2.46.7';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.46.7';
-import { scrollToPage } from './viewer.js?v=2.46.7';
-import * as Live from './livescan.js?v=2.46.7';
+import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=2.46.8';
+import { S, emit, checkpoint } from './state.js?v=2.46.8';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.46.8';
+import { icon } from './icons.js?v=2.46.8';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=2.46.8';
+import { scrollToPage } from './viewer.js?v=2.46.8';
+import * as Live from './livescan.js?v=2.46.8';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -661,7 +661,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=2.46.7'), St = await import('./state.js?v=2.46.7');
+  const Ocr = await import('./ocr.js?v=2.46.8'), St = await import('./state.js?v=2.46.8');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -670,7 +670,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=2.46.7'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=2.46.8'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -889,7 +889,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.46.7').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=2.46.8').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
