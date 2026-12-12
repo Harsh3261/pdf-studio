@@ -1,4 +1,4 @@
-@import url('fonts.css?v=2.46.5');
+@import url('fonts.css?v=2.46.6');
 :root {
   --bg: #0b0e0e; --panel: #111515; --raised: #181d1d; --raised2: #202626; --line: #263030; --line2: #323d3d; /* near-black with a trace of teal (2.46.2) */
   --text: #ecedea; --muted: #a0aaa8; --dim: #85908e; /* dim ≥ 4.5:1 on panels (was #6c7286, 3.7:1) */

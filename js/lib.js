@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.46.5';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.46.5';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=2.46.6';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=2.46.6';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.46.5', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=2.46.6', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.46.5', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=2.46.6', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -172,6 +172,15 @@ export const baseName = (n) => (n || 'document').replace(/\.pdf$/i, '');
 export const fmtBytes = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
 export function canvasToBytes(canvas, type = 'image/png', q = 0.92) {
   return new Promise((res, rej) => canvas.toBlob(async b => b ? res(new Uint8Array(await b.arrayBuffer())) : rej(new Error('Canvas export failed')), type, q));
+}
+// Where a run of bytes (or a latin-1 string) first occurs in a file's bytes at or after `from`, or -1 (2.46.6): jumps
+// with the engine's own byte search to each place the first byte occurs (a byte-by-byte loop in script, or the file
+// turned into a string, cost a tenth of a second or more per opened file at phone speed)
+const ENC = new TextEncoder();
+export function findBytes(u8, needle, from = 0) {
+  const n = typeof needle === 'string' ? ENC.encode(needle) : needle, last = u8.length - n.length;
+  for (let i = u8.indexOf(n[0], from); i !== -1 && i <= last; i = u8.indexOf(n[0], i + 1)) { let k = 1; while (k < n.length && u8[i + k] === n[k]) k++; if (k === n.length) return i; }
+  return -1;
 }
 export function dataUrlToBytes(url) {
   const b = atob(url.split(',')[1]);

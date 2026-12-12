@@ -3,18 +3,18 @@
 // valid; the signature covers the whole file. Checking reads every signature in a PDF: who signed, when, whether
 // the signed bytes are unchanged and the signature is mathematically valid, and whether anything was added after.
 // Trust (is the signer's certificate issued by an authority you trust?) is not checked here – said so plainly.
-import { PL, el } from './lib.js?v=2.46.5';
-import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=2.46.5';
-import { S } from './state.js?v=2.46.5';
-import { V } from './viewer.js?v=2.46.5';
-import { icon } from './icons.js?v=2.46.5';
+import { findBytes, PL, el } from './lib.js?v=2.46.6';
+import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=2.46.6';
+import { S } from './state.js?v=2.46.6';
+import { V } from './viewer.js?v=2.46.6';
+import { icon } from './icons.js?v=2.46.6';
 
 let forgeP = null;
 export function loadForge() {
   return forgeP ??= new Promise((res, rej) => {
     if (window.forge?.pkcs7) return res(window.forge);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/forge/forge.min.js?v=2.46.5', import.meta.url).href;
+    s.src = new URL('../vendor/forge/forge.min.js?v=2.46.6', import.meta.url).href;
     s.onload = () => window.forge ? res(window.forge) : rej(new Error('the signing tool did not start'));
     s.onerror = () => { forgeP = null; rej(new Error('the signing tool could not be loaded')); };
     document.head.append(s);
@@ -245,7 +245,7 @@ const saved = () => { try { return JSON.parse(localStorage.getItem(KEEP) || 'nul
 const b64 = (u8) => btoa(bin(u8)), unb64 = (s) => u8of(atob(s));
 // a signed PDF just opened: which signatures, and are they intact? (kept on the source; shown on request)
 export async function checkSource(src) {
-  if (!src?.bytes || !bin(src.bytes.subarray(0, Math.min(src.bytes.length, 4 << 20))).includes('/ByteRange') && !bin(src.bytes.subarray(Math.max(0, src.bytes.length - (4 << 20)))).includes('/ByteRange')) return null;
+  if (!src?.bytes || findBytes(src.bytes, '/ByteRange') < 0) return null; // (the whole file, by the engine's byte search, 2.46.6)
   const list = await checkSignatures(src.bytes).catch(() => []);
   src.sigs = list;
   return list;
