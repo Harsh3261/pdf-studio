@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.47.1';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=2.47.1';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=2.47.1';
-import * as Flow from './flow.js?v=2.47.1';
-import * as SH from './shapes.js?v=2.47.1';
-import * as UserFonts from './userfonts.js?v=2.47.1';
-import * as DocFonts from './docfonts.js?v=2.47.1';
-import * as Marks from './marks.js?v=2.47.1';
-import * as DocInfo from './docinfo.js?v=2.47.1';
-import * as IsirData from './isirdata.js?v=2.47.1';
-import * as Measure from './measure.js?v=2.47.1';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.48.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=2.48.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=2.48.0';
+import * as Flow from './flow.js?v=2.48.0';
+import * as SH from './shapes.js?v=2.48.0';
+import * as UserFonts from './userfonts.js?v=2.48.0';
+import * as DocFonts from './docfonts.js?v=2.48.0';
+import * as Marks from './marks.js?v=2.48.0';
+import * as DocInfo from './docinfo.js?v=2.48.0';
+import * as IsirData from './isirdata.js?v=2.48.0';
+import * as Measure from './measure.js?v=2.48.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -352,7 +352,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=2.47.1'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=2.48.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -660,7 +660,7 @@ export async function buildPdf(opts = {}) {
 
   progress('Writing edits…');
   const fonts = new Map(), imgCache = new Map(); fonts.warn = warn;
-  const redactions = [], balloonPages = []; let strippedLines = 0;
+  const redactions = [], balloonPages = [], links = []; let strippedLines = 0;
   for (let i = 0; i < final.length; i++) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
@@ -682,7 +682,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.47.1');
+        const TS = await import('./textstrip.js?v=2.48.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -719,7 +719,7 @@ export async function buildPdf(opts = {}) {
     if (bal.length) balloonPages.push({ i, page, bal });
     if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
     if (!objs.length) continue;
-    const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
+    const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact', 'link'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);
     // the covers of edited lines first, under every text: a line moved down onto the place of the next one (Flow) is not
     // hidden by that one's cover
@@ -734,6 +734,7 @@ export async function buildPdf(opts = {}) {
     for (const o of objs) {
       if (o.base) continue;
       if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }
+      if (o.type === 'link') { links.push({ page, o }); continue; }
       if (o.type === 'field') { try { createField(base, page, o, warn); } catch (err) { warn(`Field "${o.name}" could not be created: ${err.message}`); } continue; }
       if (o.type === 'line' && o.measure) { await drawMeasure(base, page, o, e, fonts); continue; }
       if (['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)) {
@@ -768,6 +769,16 @@ export async function buildPdf(opts = {}) {
     const refOf = (key) => final.find(x => x.e.key === key)?.page.ref || null;
     if (bm?.length || base.catalog.get(N('Outlines'))) DocInfo.writeOutline(base, bm || [], refOf, PL);
   } catch (err) { warn('Bookmarks could not be written: ' + err.message); }
+  // links you drew (2.48.0): real Link annotations, no border; a page link points at that page's place in this file
+  for (const { page, o } of links) {
+    try {
+      const ctx = base.context, d = { Type: 'Annot', Subtype: 'Link', Rect: o.rect.slice(0, 4), Border: [0, 0, 0], F: 4, NM: PDFHexString.fromText(o.id) };
+      if (o.url) d.A = { Type: 'Action', S: 'URI', URI: PDFString.of(o.url) };
+      else if (o.toKey) { const ref = final.find(x => x.e.key === o.toKey)?.page.ref; if (!ref) { warn('A link to a page that is no longer in the file was left out.'); continue; } d.Dest = [ref, N('Fit')]; }
+      else { warn('A link with nowhere to go was left out.'); continue; }
+      page.node.addAnnot(ctx.register(ctx.obj(d)));
+    } catch (err) { warn('A link could not be written: ' + err.message); }
+  }
   // document properties you edited (the file's XMP copy would otherwise show the old ones in some apps)
   if (S.docInfo) {
     const d = S.docInfo;
@@ -847,7 +858,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=2.47.1'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=2.48.0'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);

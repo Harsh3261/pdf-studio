@@ -1,12 +1,12 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=2.47.1';
-import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.47.1';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=2.48.0';
+import { S, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize, balloonLook, balloonNext, nextLabel, subLetter } from './state.js?v=2.48.0';
 const RC = () => P.report?.color || '#ffd400';
 const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.55 ? '#111111' : '#ffffff'; };
-import { V, viewFor, redraw } from './viewer.js?v=2.47.1';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.47.1';
-import * as SH from './shapes.js?v=2.47.1';
-import * as Measure from './measure.js?v=2.47.1';
+import { V, viewFor, redraw } from './viewer.js?v=2.48.0';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=2.48.0';
+import * as SH from './shapes.js?v=2.48.0';
+import * as Measure from './measure.js?v=2.48.0';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -21,7 +21,7 @@ P.shape = { ...P.shape, fill: null };
 export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify({ ...P, shape: { ...P.shape, fill: null } })); } catch { } };
 export const propKey = (tool) => ({ rect: 'shape', ellipse: 'shape', arrow: 'line', date: 'text', check: 'mark', cross: 'mark', dot: 'mark' })[tool] || tool;
 
-export const DRAW_TOOLS = new Set(['measure', 'marker', 'balloon', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
+export const DRAW_TOOLS = new Set(['measure', 'marker', 'balloon', 'highlight', 'underline', 'strike', 'note', 'ink', 'rect', 'ellipse', 'line', 'arrow', 'stamp', 'text', 'image', 'whiteout', 'link', 'redact', 'crop', 'sign', 'initials', 'date', 'check', 'cross', 'dot', 'ftext', 'fmulti', 'fcheck', 'fdrop', 'fsig']);
 export const H = {}; // hooks set by app: openText, openNote, select, toast, pendingAsset(), afterCreate
 
 export const findObj = (key, id) => S.pages.find(p => p.key === key)?.objs.find(o => o.id === id);
@@ -193,7 +193,7 @@ function onMove(e, pv) {
           const r = normRect([d.x0, d.y0, x, y]);
           const path = t === 'ellipse' ? SH.ellipsePath(r) : SH.rectPath(r);
           if (pedge && (t === 'rect' || t === 'ellipse')) svgEl('path', { d: SH.toSvgD(path), stroke: pedge, 'stroke-width': pw + 2, fill: 'none' }, g);
-          const st = t === 'rect' || t === 'ellipse' ? { stroke: pc, 'stroke-width': pw, fill: (rep ? null : P.shape.fill) || 'none' } : t === 'whiteout' ? { fill: '#fff', stroke: accentColor(), 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' } : t === 'redact' ? { fill: 'url(#redact-hatch)', stroke: '#d42828', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' } : { fill: accentColor(.12), stroke: accentColor(), 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'vector-effect': 'non-scaling-stroke' };
+          const st = t === 'rect' || t === 'ellipse' ? { stroke: pc, 'stroke-width': pw, fill: (rep ? null : P.shape.fill) || 'none' } : t === 'link' ? { fill: accentColor(0.08), stroke: accentColor(), 'stroke-width': 1, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke' } : t === 'whiteout' ? { fill: '#fff', stroke: accentColor(), 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' } : t === 'redact' ? { fill: 'url(#redact-hatch)', stroke: '#d42828', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' } : { fill: accentColor(.12), stroke: accentColor(), 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'vector-effect': 'non-scaling-stroke' };
           svgEl('path', { d: SH.toSvgD(path), ...st }, g);
         }
       },
@@ -260,6 +260,8 @@ function onUp(e, pv) {
       if (big) addObj(entry, S.report ? { type: 'shape', sub: t, rect: r, color: RC(), edge: '#1a1a1a', fill: null, width: 3, opacity: 1 } : { type: 'shape', sub: t, rect: r, color: P.shape.color, fill: P.shape.fill, width: P.shape.width, opacity: P.shape.opacity, ...(isPhotoPage(entry) ? { edge: edgeFor(P.shape.color) } : {}) }, true);
     } else if (t === 'whiteout') { if (big) addObj(entry, { type: 'whiteout', rect: r, color: '#ffffff' }, true); }
     else if (t === 'redact') { if (big) addObj(entry, { type: 'redact', rect: r }, true); }
+    // a link (2.48.0): the box drawn over the words, then where it goes – a web address or a page of this document
+    else if (t === 'link') { if (big) { const o = { type: 'link', rect: r, url: '' }; addObj(entry, o, true); H.askLink?.(o, entry, true); } }
     else if (t === 'crop') {
       const view = pv.meta.view;
       const c = intersectRect(r, view);
@@ -354,7 +356,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=2.47.1');
+  const { pageAnnots } = await import('./state.js?v=2.48.0');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }

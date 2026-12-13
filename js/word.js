@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip } from './lib.js?v=2.47.1';
-import { identifyFont } from './fontid.js?v=2.47.1';
-import { textRunsFor } from './save.js?v=2.47.1';
+import { PL, fontkit, makeZip } from './lib.js?v=2.48.0';
+import { identifyFont } from './fontid.js?v=2.48.0';
+import { textRunsFor } from './save.js?v=2.48.0';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -466,7 +466,7 @@ async function imageOf(page, id) {
 }
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.47.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.48.0');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = [1, 0, 0, 1, 0, 0]; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -476,7 +476,23 @@ async function pageGraphics(page) {
     if (fn === OPS.save) stack.push(m); else if (fn === OPS.restore) m = stack.pop() || m;
     else if (fn === OPS.transform) m = mul(m, a);
     else if (fn === OPS.paintFormXObjectBegin) { stack.push(m); if (a?.[0]) m = mul(m, a[0]); } else if (fn === OPS.paintFormXObjectEnd) m = stack.pop() || m;
-    else if (fn === OPS.constructPath) { const mm = a?.[2]; if (mm && mm.length >= 4 && isFinite(mm[0])) paths.push(boxOf(mm[0], mm[1], mm[2], mm[3])); }
+    else if (fn === OPS.constructPath) {
+      // its box from its own points, control points included (2.48.0: the box pdf.js gives a curved path is only where it
+      // starts – a circle was a dot, and a drawing of arcs went unseen)
+      const ops2 = a?.[0], d = a?.[1]; let mm = null;
+      if (Array.isArray(ops2) && d && d.length) {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, j = 0;
+        const add = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
+        for (const op of ops2) {
+          const n = op === OPS.moveTo || op === OPS.lineTo ? 2 : op === OPS.curveTo ? 6 : op === OPS.curveTo2 || op === OPS.curveTo3 ? 4 : op === OPS.rectangle ? 4 : 0;
+          if (op === OPS.rectangle) { add(d[j], d[j + 1]); add(d[j] + d[j + 2], d[j + 1] + d[j + 3]); } else for (let k = 0; k < n; k += 2) add(d[j + k], d[j + k + 1]);
+          j += n;
+        }
+        if (isFinite(x0)) mm = [x0, y0, x1, y1];
+      }
+      mm ||= a?.[2];
+      if (mm && mm.length >= 4 && isFinite(mm[0])) paths.push(boxOf(mm[0], mm[1], mm[2], mm[3]));
+    }
     else if (fn === OPS.paintImageXObject || fn === OPS.paintJpegXObject) {
       const box = boxOf(0, 0, 1, 1);
       if (box[2] - box[0] < 8 || box[3] - box[1] < 8) continue; // tiny marks, rules
@@ -489,19 +505,142 @@ async function pageGraphics(page) {
 const SYM = { 0xF0B7: '•', 0xF0A7: '▪', 0xF0D8: '➢', 0xF0FC: '✓', 0xF0A8: '□', 0xF076: '❖', 0xF0E0: '→', 0xF06E: '■', 0xF071: '❑', 0xF0B2: '◇' };
 const fixSym = (t) => t.replace(/[\uF000-\uF0FF]/g, (c) => SYM[c.charCodeAt(0)] || '•');
 const LEAD = /\.{4,}/; // dot leaders
+const stdCache = new Map();
+const stdFont = (fam, bold, italic) => { const name = fam === 'Times' ? (bold && italic ? 'Times-BoldItalic' : bold ? 'Times-Bold' : italic ? 'Times-Italic' : 'Times-Roman') : fam === 'Courier' ? (bold && italic ? 'Courier-BoldOblique' : bold ? 'Courier-Bold' : italic ? 'Courier-Oblique' : 'Courier') : (bold && italic ? 'Helvetica-BoldOblique' : bold ? 'Helvetica-Bold' : italic ? 'Helvetica-Oblique' : 'Helvetica'); if (!stdCache.has(name)) stdCache.set(name, PL.StandardFontEmbedder.for(name)); return stdCache.get(name); };
+const extOf = (b) => b[0] === 0x89 && b[1] === 0x50 ? 'png' : 'jpg'; // (a figure is a PNG: line work stays sharp)
+// ---- drawings and colours (2.48.0) ----
+// the page's drawings: its line work grouped into areas (pieces within a few points of each other); an area with enough
+// pieces and little text in it – a technical drawing, a chart, a logo drawn in lines – is a figure: it goes into the
+// Word file as a picture of that part of the page, with the words inside it (they are part of the drawing). A grid of
+// thin rules full of words is a table, and a single rule or a page frame is neither: those stay as they were.
+function figuresOf(paths, lines, PW, PH, vx0, vy0) {
+  const near = 10, page = PW * PH; // (hatching, a scale's ticks: pieces some points apart are one drawing)
+  // (page structure – frames, header and footer bars, column rules, anything half the page wide or tall – is not part of
+  // a drawing: it would chain the whole page into one)
+  const boxes = paths.filter(b => { const w = b[2] - b[0], h = b[3] - b[1]; if ((h < 6 && w > PW * 0.45) || (w < 6 && h > PH * 0.45) || w * h > page * 0.45) return false; return w > 0.2 || h > 0.2; });
+  const groups = [];
+  for (const b of boxes) {
+    let g = { box: b.slice(), n: 1, thin: (b[2] - b[0] < 2.5 || b[3] - b[1] < 2.5) ? 1 : 0 };
+    for (let k = groups.length - 1; k >= 0; k--) {
+      const q = groups[k].box;
+      if (g.box[0] - near < q[2] && g.box[2] + near > q[0] && g.box[1] - near < q[3] && g.box[3] + near > q[1]) {
+        g = { box: [Math.min(g.box[0], q[0]), Math.min(g.box[1], q[1]), Math.max(g.box[2], q[2]), Math.max(g.box[3], q[3])], n: g.n + groups[k].n, thin: g.thin + groups[k].thin };
+        groups.splice(k, 1);
+      }
+    }
+    groups.push(g);
+  }
+  // merging can make boxes overlap again: settle
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = 0; i < groups.length && !changed; i++) for (let j = i + 1; j < groups.length; j++) {
+      const a = groups[i].box, q = groups[j].box;
+      if (a[0] - near < q[2] && a[2] + near > q[0] && a[1] - near < q[3] && a[3] + near > q[1]) { groups[i] = { box: [Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.max(a[2], q[2]), Math.max(a[3], q[3])], n: groups[i].n + groups[j].n, thin: groups[i].thin + groups[j].thin }; groups.splice(j, 1); changed = true; break; }
+    }
+  }
+  const out = [];
+  for (const g of groups) {
+    const [x0, y0, x1, y1] = g.box, w = x1 - x0, h = y1 - y0;
+    if (w < 40 || h < 30 || g.n < 2 || (g.n < 6 && w * h < 2500)) continue; // (a schematic can be two long paths)
+    const inside = lines.filter(L => { const cx = L.x + L.w / 2, cy = L.y + L.size * 0.3; return cx > x0 && cx < x1 && cy > y0 && cy < y1; });
+    const textArea = inside.reduce((s, L) => s + L.w * L.size, 0), ratio = textArea / (w * h);
+    const thinShare = g.thin / g.n;
+    if (thinShare > 0.85 && ratio > 0.12) continue; // a ruled table: its words stay words
+    // running text inside it (a full line of a paragraph): a box around text, a sidebar – not a drawing
+    if (inside.some(L => L.w > w * 0.6 && L.str.trim().split(/\s+/).length >= 8)) continue;
+    if (ratio > 0.35) continue; // mostly text (a shaded paragraph box)
+    // a label that straddles the edge (a callout with its leader line) is taken in whole – else it showed twice: cut in the
+    // picture and again as words
+    let bx = [x0 - 2, y0 - 2, x1 + 2, y1 + 2]; const taken = inside.slice();
+    for (let pass = 0; pass < 3; pass++) for (const L of lines) {
+      if (taken.includes(L)) continue;
+      const lb = [L.x, L.y - L.size * 0.25, L.x + L.w, L.y + L.size * 0.85];
+      if (lb[0] < bx[2] + 5 && lb[2] > bx[0] - 5 && lb[1] < bx[3] + 5 && lb[3] > bx[1] - 5 && L.str.trim().split(/\s+/).length < 8) { /* (a label just beside it, too) */ taken.push(L); bx = [Math.min(bx[0], lb[0] - 1), Math.min(bx[1], lb[1] - 1), Math.max(bx[2], lb[2] + 1), Math.max(bx[3], lb[3] + 1)]; }
+    }
+    out.push({ box: bx, inside: taken });
+  }
+  return out;
+}
+// an 8-bit greyscale PNG of the canvas when every pixel is grey (r = g = b within a little), else null
+async function grayPng(g, w, h) {
+  const d = g.getImageData(0, 0, w, h).data, px = new Uint8Array(w * h);
+  for (let i = 0, j = 0; j < px.length; i += 4, j++) { const r = d[i], gg = d[i + 1], b = d[i + 2]; if (Math.abs(r - gg) > 14 || Math.abs(r - b) > 14 || Math.abs(gg - b) > 14) return null; px[j] = (r + gg + b) / 3 | 0; } // (a print black shows a hair bluish: still grey)
+  if (typeof CompressionStream === 'undefined') return null;
+  const raw = new Uint8Array((w + 1) * h); // each row: filter 1 (difference from the pixel to the left) – line work packs small
+  for (let y = 0; y < h; y++) { const o = y * (w + 1); raw[o] = 1; for (let x = 0; x < w; x++) raw[o + 1 + x] = (px[y * w + x] - (x ? px[y * w + x - 1] : 0)) & 255; }
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const crcT = grayPng.t ||= (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc = (b) => { let c = 0xFFFFFFFF; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const chunk = (type, data) => { const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer); dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i); out.set(data, 8); dv.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length))); return out; };
+  const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer); dv.setUint32(0, w); dv.setUint32(4, h); ihdr.set([8, 0, 0, 0, 0], 8);
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((s2, p) => s2 + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+// a part of the page as a picture (a figure), from the page as the viewer draws it
+async function renderPart(page, box, scale = 2) {
+  const vp = page.getViewport({ scale }), r = vp.convertToViewportRectangle(box);
+  const x = Math.floor(Math.min(r[0], r[2])), y = Math.floor(Math.min(r[1], r[3])), w = Math.ceil(Math.abs(r[2] - r[0])), h = Math.ceil(Math.abs(r[3] - r[1]));
+  if (w < 4 || h < 4 || w * h > 16e6) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  await page.render({ canvasContext: g, viewport: page.getViewport({ scale, offsetX: -x, offsetY: -y }) }).promise;
+  // a drawing in black and greys (most technical drawings): an 8-bit grey PNG – a quarter of the colour one's data
+  try { const gray = await grayPng(g, w, h); if (gray) { c.width = c.height = 0; return gray; } } catch { }
+  // PNG keeps line work sharp; a figure full of shading or photo-like fills is far smaller as JPEG
+  const png = await new Promise(res => c.toBlob(res, 'image/png')), jpg = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.88)); c.width = c.height = 0;
+  const blob = png && jpg && png.size > jpg.size * 2.5 ? jpg : png || jpg;
+  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+}
+// the colour each line is written in, read off the page as drawn: per line the pixels that differ most from what is
+// around them (white words on a dark band read right too) → hex, or null for black / near-black
+async function lineColours(page, lines) {
+  if (!lines.length) return new Map();
+  const scale = 1.5, vp = page.getViewport({ scale });
+  const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); if (c.width * c.height > 16e6) return new Map();
+  const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: g, viewport: vp }).promise;
+  const out = new Map();
+  for (const L of lines) {
+    const r = vp.convertToViewportRectangle([L.x, L.y - L.size * 0.15, L.x + L.w, L.y + L.size * 0.75]);
+    const x = Math.max(0, Math.floor(Math.min(r[0], r[2]))), y = Math.max(0, Math.floor(Math.min(r[1], r[3]))), w = Math.min(c.width - x, Math.ceil(Math.abs(r[2] - r[0]))), h = Math.min(c.height - y, Math.ceil(Math.abs(r[3] - r[1])));
+    if (w < 2 || h < 2) continue;
+    const d = g.getImageData(x, y, w, h).data;
+    // the background: the colour most of the box is (words cover little of it)
+    const counts = new Map(); for (let i = 0; i < d.length; i += 16) { const k = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4); counts.set(k, (counts.get(k) || 0) + 1); }
+    let bk = 0, bn = -1; for (const [k, n] of counts) if (n > bn) { bn = n; bk = k; }
+    const bg = [((bk >> 8) & 15) * 16 + 8, ((bk >> 4) & 15) * 16 + 8, (bk & 15) * 16 + 8];
+    // the ink: the pixels farthest from the background (the top fifth of them), averaged
+    const px = []; for (let i = 0; i < d.length; i += 4) { const dd = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]); if (dd > 90) px.push([dd, d[i], d[i + 1], d[i + 2]]); }
+    if (px.length < 4) continue;
+    px.sort((a, b) => b[0] - a[0]); const top = px.slice(0, Math.max(4, Math.round(px.length * 0.2)));
+    const m = [1, 2, 3].map(k => Math.round(top.reduce((s, p) => s + p[k], 0) / top.length));
+    if (Math.max(...m) < 70 && Math.max(...m) - Math.min(...m) < 30) continue; // black / near-black: no colour needed
+    out.set(L, m.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase());
+  }
+  c.width = c.height = 0;
+  return out;
+}
 export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.47.1');
-  const { linesFromContent } = await import('./state.js?v=2.47.1');
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.48.0');
+  const { linesFromContent } = await import('./state.js?v=2.48.0');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const media = [], warnings = [], body = [];
-  let first = { w: 612, h: 792 }, tables = 0;
+  let first = { w: 612, h: 792 }, tables = 0, positioned = 0;
   try {
     for (let pn = 1; pn <= pdf.numPages; pn++) {
       onProgress?.(`Page ${pn} of ${pdf.numPages}…`);
       const page = await pdf.getPage(pn);
       const [vx0, vy0, vx1, vy1] = page.view, PW = vx1 - vx0, PH = vy1 - vy0; if (pn === 1) first = { w: PW, h: PH };
-      const { images, paths } = await pageGraphics(page);
-      const lines = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim());
+      const { images: images0, paths } = await pageGraphics(page);
+      const lines0 = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim());
+      // drawings → pictures of those parts of the page (their words in them); the pictures inside them go with them
+      const figs = figuresOf(paths, lines0, PW, PH, vx0, vy0);
+      const inFig = (cx, cy) => figs.some(f => cx > f.box[0] && cx < f.box[2] && cy > f.box[1] && cy < f.box[3]);
+      const lines = lines0.filter(L => !figs.some(f => f.inside.includes(L)));
+      const images = images0.filter(im => !inFig((im.box[0] + im.box[2]) / 2, (im.box[1] + im.box[3]) / 2));
+      for (const f of figs) images.push({ fig: f, box: f.box });
+      const colours = await lineColours(page, lines).catch(() => new Map());
       if (lines.some(L => L.angle !== 0)) warnings.push('Turned (sideways) text was left out.');
       const fcache = new Map();
       const fontOf = (name) => { if (!fcache.has(name)) { let fi = null; try { fi = page.commonObjs.get(name); } catch { } const id = identifyFont(fi?.name || '', fi || {}, ''); fcache.set(name, { bold: !!id.bold, italic: !!id.italic, font: wordFont(fi?.name, id.family || '') }); } return fcache.get(name); };
@@ -512,7 +651,7 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
           // a superscript / subscript (2.46.9): Word's own raised / lowered run at the line's size (Word makes it small)
           const v = it.sup ? 'superscript' : it.sub ? 'subscript' : '';
           const f = it.fontName ? fontOf(it.fontName) : last ? last.f : fontOf(L.fontName), size = v ? L.size : it.size || L.size, t = fixSym(it.str);
-          if (last && last.f === f && Math.abs(last.size - size) < 0.3 && last.v === v) last.t += t; else { last = { t, f, size, v }; out.push(last); }
+          if (last && last.f === f && Math.abs(last.size - size) < 0.3 && last.v === v) last.t += t; else { last = { t, f, size, v, c: L.colour || null }; out.push(last); }
         }
         return out;
       };
@@ -529,8 +668,9 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         }
         return parts.length ? parts : [L];
       };
+      for (const L0 of lines) { L0.colour = colours.get(L0) || null; } // (the colour it is written in, carried into its parts)
       for (const L0 of lines) for (const L of split(L0)) items.push({ kind: 'line', L, top: vy1 - (L.y + L.size * 0.8), bottom: vy1 - (L.y - L.size * 0.2), x: L.x - vx0, w: L.w, size: L.size, base: vy1 - L.y, bold: fontOf(L.fontName).bold });
-      for (const im of images) items.push({ kind: 'img', id: im.id, top: vy1 - im.box[3], bottom: vy1 - im.box[1], x: im.box[0] - vx0, w: im.box[2] - im.box[0], h: im.box[3] - im.box[1] });
+      for (const im of images) items.push({ kind: 'img', id: im.id, fig: im.fig, top: vy1 - im.box[3], bottom: vy1 - im.box[1], x: im.box[0] - vx0, w: im.box[2] - im.box[0], h: im.box[3] - im.box[1] });
       items.sort((a, b) => a.top - b.top || a.x - b.x);
       const left = Math.max(18, Math.min(72, ...items.map(i => i.x)));
       // lines on one baseline → a row (table cells, or label … value)
@@ -564,12 +704,13 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         const it = bl.segs[0], gap = P ? it.base - P.lastBase : Infinity;
         const same = P && !LEAD.test(it.L.str) && !LEAD.test(P.lines[P.lines.length - 1].L.str) && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * left) * 0.55 && !/^\s*([•▪\-–]|\d+[.)]|[a-z][.)])\s/.test(it.L.str);
         if (same) { P.lines.push(it); P.lastBase = it.base; P.lastW = it.w; P.gaps.push(gap); continue; }
-        const mid = it.x + it.w / 2, center = Math.abs(mid - PW / 2) < PW * 0.03 && it.x > left + 20;
+        // (centred: a short line with its middle at the page's – a full justified line has its middle there too, 2.48.0)
+        const mid = it.x + it.w / 2, center = Math.abs(mid - PW / 2) < PW * 0.03 && it.x > left + 20 && it.w < (PW - 2 * left) * 0.75;
         const right = !center && it.x + it.w > PW - left - 4 && it.x > PW / 2;
         P = { kind: 'para', lines: [it], size: it.size, bold: it.bold, x: it.x, lastBase: it.base, lastW: it.w, gaps: [], center, right, top: it.top };
         paras.push(P);
       }
-      const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>${r.v ? `<w:vertAlign w:val="${r.v}"/>` : ''}</w:rPr>`; // (vertAlign after the size: Word reads these in schema order)
+      const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}${r.c ? `<w:color w:val="${r.c}"/>` : ''}${r.sp ? `<w:spacing w:val="${r.sp}"/>` : ''}${r.sc ? `<w:w w:val="${r.sc}"/>` : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>${r.v ? `<w:vertAlign w:val="${r.v}"/>` : ''}</w:rPr>`; // (vertAlign after the size: Word reads these in schema order)
       const runsXml = (runs) => runs.map(r => r.t.split('\t').map((t, k) => (k ? `<w:r>${rpr(r)}<w:tab/></w:r>` : '') + (t ? `<w:r>${rpr(r)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>` : '')).join('')).join('');
       // a row with dot leaders (a contents page, a price list – 2.46.9): each run of dots becomes a tab with a dot leader
       // to where the next text starts (the last one right-aligned when it ends the row), so the columns stay lined up
@@ -586,10 +727,115 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
       let prevBottom = Math.max(18, Math.min(72, items[0]?.top ?? 72));
       const topMargin = prevBottom;
       if (pn > 1) body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+      // ---- a page with things side by side (columns, drawings beside text, labels in the margin) – 2.48.0 ----
+      // Flowing it stacked what sat side by side, and the page ran on over two or three Word pages. Such a page is laid
+      // out as it is: each paragraph in a text frame where it was (its lines as they were), tables floating at their
+      // place, pictures anchored to the page. The words stay words – editable – and one PDF page is one Word page.
+      const extent = (p) => p.kind === 'img' ? [p.x, p.top, p.x + p.w, p.bottom] : p.kind === 'table' ? [p.cols[0] - 6, p.top, Math.max(...p.rows.flatMap(r => r.segs.map(s => s.x + s.w))) + 6, p.bottom]
+        : p.kind === 'row' ? [p.segs[0].x, p.top, Math.max(...p.segs.map(s => s.x + s.w)), p.bottom] : [Math.min(...p.lines.map(l => l.x)), p.top, Math.max(...p.lines.map(l => l.x + l.w)), p.lines[p.lines.length - 1].bottom];
+      const boxes = paras.map(extent);
+      const sideBySide = boxes.some((a, i) => boxes.some((b, j) => j > i && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 4 && (a[2] + 4 < b[0] || b[2] + 4 < a[0])));
+      // (content in the bottom margin – a footer – would flow over onto a page of its own: laid out as it is too)
+      const lowDown = paras.some((q, k) => q.kind !== 'img' && boxes[k][3] > PH - 40); // (words there; a full-page scan stays one inline picture)
+      if (sideBySide || lowDown) {
+        positioned++;
+        const tw = (v) => Math.round(v * 20), emu = (v) => Math.round(v * 12700);
+        const anchors = [], framed = [];
+        // a line that would come out wider in Word than it was (the PDF set it a little tighter): its letters drawn a little
+        // closer (Word's own character spacing), so it keeps to one line and does not push into what is below it
+        const fit = (rs, width) => {
+          let est = 0, n = 0;
+          for (const r of rs) { const fam = /times|georgia|garamond|cambria|serif/i.test(r.f.font) ? 'Times' : /courier|mono|consol/i.test(r.f.font) ? 'Courier' : 'Helvetica'; const E = stdFont(fam, r.f.bold, r.f.italic); const t = r.t.replace(/\t/g, ''); try { est += E.widthOfTextAtSize(t.replace(/[^\x20-\x7e]/g, 'o'), r.v ? r.size * 0.65 : r.size); } catch { est += t.length * r.size * 0.5; } n += t.length; }
+          if (n > 3 && est > width + 0.5) {
+            const ratio = width / est;
+            if (ratio < 0.95) { const sc = Math.max(55, Math.floor(ratio * 100)); for (const r of rs) r.sc = sc; } // (a condensed face shown in a normal one: the letters narrowed)
+            else { const sp = Math.max(-20, Math.round((width - est) / n * 20)); for (const r of rs) r.sp = sp; } // (a little tighter)
+          }
+          return rs;
+        };
+        const frame = (x, y, w, inner, ppr = '') => `<w:p><w:pPr><w:framePr w:w="${tw(Math.max(12, Math.min(w, PW - x)))}" w:hAnchor="page" w:vAnchor="page" w:x="${tw(Math.max(0, x))}" w:y="${tw(Math.max(0, y))}" w:wrap="none"/>${ppr}</w:pPr>${inner}</w:p>`;
+        for (const p of paras) {
+          if (p.kind === 'img') {
+            const bytes = await (p.fig ? renderPart(page, p.fig.box) : imageOf(page, p.id)).catch(() => null);
+            if (!bytes) { warnings.push('Some pictures could not be carried over.'); continue; }
+            media.push(bytes); const n = media.length, cx = emu(p.w), cy = emu(p.h);
+            anchors.push(`<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${n}" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${emu(p.x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${emu(p.top)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${n}" name="Picture ${n}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.${extOf(bytes)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`);
+            continue;
+          }
+          if (p.kind === 'table') {
+            const cols = p.cols, textRight = Math.max(...p.rows.flatMap(r => r.segs.map(s => s.x + s.w))) + 6, x0 = cols[0] - 5.4;
+            // no rules drawn round it: pieces side by side (two columns, a label in the margin) rather than a table – each
+            // piece goes where it was, in a frame of its own
+            const tb = [cols[0] - 8 + vx0, vy1 - p.bottom - 3, textRight + vx0, vy1 - p.top + 3];
+            const ruled = paths.filter(b => b[0] < tb[2] + 200 && b[2] > tb[0] && b[1] < tb[3] && b[3] > tb[1] && (b[2] - b[0] < 3 || b[3] - b[1] < 3)).length >= p.rows.length;
+            if (!ruled) {
+              for (const r of p.rows) for (const sg of r.segs) {
+                const rs = fit(runsOf(sg.L), sg.w); let stops = [];
+                if (LEAD.test(sg.L.str)) stops = leaderTabs(sg.L, rs).map(s => ({ ...s, pos: s.pos + left - sg.x }));
+                framed.push(frame(sg.x, sg.top, sg.w * 1.12 + 6, runsXml(rs), `${tabsXml(stops)}<w:spacing w:before="0" w:after="0" w:line="${tw(sg.size * 1.17)}" w:lineRule="exact"/>`));
+              }
+              continue;
+            }
+            tables++;
+            const widths = cols.map((x, k) => Math.max(18, (k + 1 < cols.length ? cols[k + 1] : textRight) - (k ? x : x0)));
+            let xml = `<w:tbl><w:tblPr><w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0" w:bottomFromText="0" w:vertAnchor="page" w:horzAnchor="page" w:tblpX="${tw(x0)}" w:tblpY="${tw(p.top)}"/><w:tblOverlap w:val="overlap"/><w:tblW w:w="${tw(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${tw(w)}"/>`).join('')}</w:tblGrid>`;
+            // each row exactly as tall as it was (Word's own row height ran taller, and the table crept down over what follows)
+            const gaps = p.rows.slice(1).map((r, k) => r.base - p.rows[k].base).filter(g => g > 0), rowH = (k) => gaps[k] ?? (gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : p.rows[k].size * 1.2);
+            for (const [ri, r] of p.rows.entries()) {
+              xml += `<w:tr><w:trPr><w:trHeight w:val="${tw(rowH(ri))}" w:hRule="exact"/></w:trPr>`; const cells = cols.map(() => []);
+              for (const sgt of r.segs) { let k = 0; for (let c = 0; c < cols.length; c++) if (sgt.x >= cols[c] - 6) k = c; cells[k].push(sgt); }
+              cells.forEach((cs, k) => {
+                // (the pieces of a cell together fitted to the cell: a wrapped second line would be cut off by the exact row height)
+                const rs = []; cs.forEach((sgt, j) => { if (j) rs.push({ ...runsOf(sgt.L)[0], t: ' ' }); rs.push(...runsOf(sgt.L)); });
+                xml += `<w:tc><w:tcPr><w:tcW w:w="${tw(widths[k])}" w:type="dxa"/><w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${tw(rowH(ri))}" w:lineRule="exact"/></w:pPr>${runsXml(fit(rs, Math.max(6, widths[k] - 11)))}</w:p></w:tc>`; });
+              xml += '</w:tr>';
+            }
+            framed.push(xml + '</w:tbl>');
+            continue;
+          }
+          if (p.kind === 'row') {
+            const x = p.segs[0].x, right = Math.max(...p.segs.map(s => s.x + s.w)), runs = p.segs.map(sg => fit(runsOf(sg.L), sg.w));
+            const stops = p.segs.slice(1).map(sg => ({ pos: sg.x - x, dots: false }));
+            p.segs.forEach((sg, k) => { if (LEAD.test(sg.L.str)) stops.push(...leaderTabs(sg.L, runs[k]).map(s => ({ ...s, pos: s.pos + left - x }))); });
+            framed.push(frame(x, p.top, (right - x) * 1.15 + 6, p.segs.map((sg, k) => (k ? '<w:r><w:tab/></w:r>' : '') + runsXml(runs[k])).join(''), `${tabsXml(stops)}<w:spacing w:before="0" w:after="0" w:line="${tw(p.size * 1.17)}" w:lineRule="exact"/>`));
+            continue;
+          }
+          // a paragraph: its lines as they were (a line break each), its line spacing kept exactly – split where the spacing
+          // changes (lines going round a picture), as a frame keeps one spacing
+          const parts = [[p.lines[0]]];
+          for (let k = 1; k < p.lines.length; k++) { const cur = parts[parts.length - 1], g = p.lines[k].base - p.lines[k - 1].base, g0 = cur.length > 1 ? cur[1].base - cur[0].base : g; if (Math.abs(g - g0) > Math.max(0.8, g0 * 0.06) || Math.abs(p.lines[k].x - p.lines[k - 1].x) > p.size * 4) parts.push([p.lines[k]]); else cur.push(p.lines[k]); }
+          if (parts.length > 1) { for (const ls of parts) paras.splice(paras.indexOf(p) + 1 + parts.indexOf(ls), 0, { ...p, lines: ls, gaps: ls.slice(1).map((l, k) => l.base - ls[k].base), top: ls[0].top, split: true }); continue; }
+          const x = Math.min(...p.lines.map(l => l.x)), right = Math.max(...p.lines.map(l => l.x + l.w));
+          const gap = p.gaps.length ? p.gaps.reduce((a, b) => a + b, 0) / p.gaps.length : p.size * 1.17;
+          const ind = !p.center && !p.right && p.lines.length > 1 && p.lines[0].x - x > p.size * 1.2 ? `<w:ind w:firstLine="${tw(p.lines[0].x - x)}"/>` : '';
+          const inner = p.lines.map((ln, k) => { const rs = fit(runsOf(ln.L), ln.w); const lead = '';
+            let tabs = ''; if (LEAD.test(ln.L.str)) { const st = leaderTabs(ln.L, rs).map(s => ({ ...s, pos: s.pos + left - x })); tabs = st; }
+            return (k ? '<w:r><w:br/></w:r>' : '') + lead + runsXml(rs) + (tabs ? `<!--tabs:${JSON.stringify(tabs)}-->` : ''); }).join('');
+          const tabStops = []; const clean = inner.replace(/<!--tabs:(.*?)-->/g, (_, j) => { tabStops.push(...JSON.parse(j)); return ''; });
+          framed.push(frame(x, p.top, (right - x) * 1.12 + 6, clean, `${tabsXml(tabStops)}<w:spacing w:before="0" w:after="0" w:line="${tw(gap)}" w:lineRule="exact"/>${ind}`)); // (no alignment: the frame is where the lines were)
+        }
+        // the page's rules and bars (a header line, a footer bar, a column rule) – not part of any drawing above – drawn too,
+        // each as a thin picture where it was
+        const tblBoxes = paras.filter(q => q.kind === 'table').map(extent);
+        const ruleBoxes = paths.filter(b => { const w = b[2] - b[0], h = b[3] - b[1]; return ((h < 6 && w > PW * 0.45) || (w < 6 && h > PH * 0.45)) && w * h < PW * PH * 0.45; })
+          .filter(b => !tblBoxes.some(t => b[0] - vx0 >= t[0] - 8 && b[2] - vx0 <= t[2] + 8 && vy1 - b[3] >= t[1] - 8 && vy1 - b[1] <= t[3] + 8));
+        const seenR = new Set();
+        for (const b of ruleBoxes.slice(0, 40)) {
+          const key = b.map(v => Math.round(v)).join(','); if (seenR.has(key)) continue; seenR.add(key);
+          const box = [b[0] - 0.5, b[1] - 0.5, b[2] + 0.5, b[3] + 0.5], bytes = await renderPart(page, box, 3).catch(() => null); if (!bytes) continue;
+          media.push(bytes); const n = media.length, x = box[0] - vx0, y = vy1 - box[3], cx = emu(box[2] - box[0]), cy = emu(box[3] - box[1]);
+          anchors.push(`<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${n}" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${n}" name="Rule ${n}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="rule${n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`);
+        }
+        body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>${anchors.join('')}</w:p>`, ...framed);
+        if (!lines.length && !images.length) warnings.push(`Page ${pn} is empty.`);
+        if (pn === 1) first.margin = { top: topMargin, left };
+        page.cleanup();
+        continue;
+      }
       for (const p of paras) {
         const before = Math.max(0, p.top - prevBottom);
         if (p.kind === 'img') {
-          const it = p, bytes = await imageOf(page, it.id).catch(() => null);
+          const it = p, bytes = await (it.fig ? renderPart(page, it.fig.box) : imageOf(page, it.id)).catch(() => null);
           if (!bytes) { warnings.push('Some pictures could not be carried over.'); continue; }
           media.push(bytes); const n = media.length, cx = Math.round(it.w * 12700), cy = Math.round(it.h * 12700);
           prevBottom = it.bottom;
@@ -637,7 +883,7 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         body.push(`<w:p><w:pPr>${tabs}<w:spacing w:before="${Math.round(before * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
         void L0;
       }
-      if (!lines.length && !images.length) warnings.push(`Page ${pn} has no text or pictures that could be carried over (drawings and shapes are not).`);
+      if (!lines.length && !images.length) warnings.push(`Page ${pn} is empty.`);
       if (pn === 1) first.margin = { top: topMargin, left };
       page.cleanup();
     }
@@ -647,13 +893,13 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
   const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
   const enc = new TextEncoder(), X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
   const files = [
-    { name: '[Content_Types].xml', bytes: enc.encode(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>') },
+    { name: '[Content_Types].xml', bytes: enc.encode(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>') },
     { name: '_rels/.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>') },
     { name: 'docProps/core.xml', bytes: enc.encode(X + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:creator>PDF Studio</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</dcterms:created></cp:coreProperties>`) },
-    { name: 'word/_rels/document.xml.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + media.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.jpg"/>`).join('') + '</Relationships>') },
+    { name: 'word/_rels/document.xml.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + media.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.${extOf(media[i])}"/>`).join('') + '</Relationships>') },
     { name: 'word/styles.xml', bytes: enc.encode(X + '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>') },
     { name: 'word/document.xml', bytes: enc.encode(X + `<w:document ${NS}><w:body>${body.join('')}${sect}</w:body></w:document>`) },
-    ...media.map((b, i) => ({ name: `word/media/image${i + 1}.jpg`, bytes: b })),
+    ...media.map((b, i) => ({ name: `word/media/image${i + 1}.${extOf(b)}`, bytes: b })),
   ];
   const blob = makeZip(files);
   return { blob: new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), warnings: [...new Set(warnings)], paragraphs: body.length, tables };
