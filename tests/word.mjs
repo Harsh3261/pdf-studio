@@ -99,7 +99,7 @@ d = docx.Document('${docx}')
 ps = [p.text for p in d.paragraphs]
 bold = [r.text for p in d.paragraphs for r in p.runs if r.bold]
 tbl = [[c.text for c in r.cells] for t in d.tables for r in t.rows]
-pics = len(d.inline_shapes)
+pics = len(d.inline_shapes) + d.element.body.xml.count('<wp:anchor')  # (2.48.0: a page laid out as it is anchors its pictures)
 brk = sum(1 for p in d.paragraphs for r in p.runs if 'w:br' in r._r.xml and 'type="page"' in r._r.xml)
 fonts = sorted({r.font.name for p in d.paragraphs for r in p.runs if r.font.name})
 print(json.dumps({'ps': ps, 'bold': bold, 'tbl': tbl, 'pics': pics, 'brk': brk, 'fonts': fonts}))`) || '{}');

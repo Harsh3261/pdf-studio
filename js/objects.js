@@ -1,16 +1,16 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=2.47.1';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel, SCRIPT, scriptShift } from './state.js?v=2.47.1';
-import * as SH from './shapes.js?v=2.47.1';
-import * as Measure from './measure.js?v=2.47.1';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=2.48.0';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel, SCRIPT, scriptShift } from './state.js?v=2.48.0';
+import * as SH from './shapes.js?v=2.48.0';
+import * as Measure from './measure.js?v=2.48.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
-  textedit: 'Edited text', image: 'Image', mark: 'Mark', whiteout: 'Whiteout', redact: 'Redaction mark', field: 'New form field',
+  textedit: 'Edited text', image: 'Image', mark: 'Mark', whiteout: 'Whiteout', link: 'Link', redact: 'Redaction mark', field: 'New form field',
   marker: 'Number marker', panel: 'Caption band',
 };
 export const COMMENT_TYPES = new Set(['markup', 'ink', 'shape', 'line', 'note', 'stamp']);
-export const RESIZABLE = new Set(['shape', 'stamp', 'text', 'image', 'mark', 'whiteout', 'redact', 'field', 'textedit', 'marker']);
+export const RESIZABLE = new Set(['shape', 'stamp', 'text', 'image', 'mark', 'whiteout', 'link', 'redact', 'field', 'textedit', 'marker']);
 
 export function objBBox(o) {
   switch (o.type) {
@@ -269,6 +269,10 @@ export function drawObj(o, g, entry, covered) {
     case 'whiteout':
       svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: o.color || '#ffffff', class: 'hit' }, root);
       break;
+    case 'link': { // (2.48.0) shown as a dashed box while editing; saved as a real link over the words, with no box
+      svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: accentColor(0.1), stroke: accentColor(), 'stroke-width': 1, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'hit' }, root);
+      break;
+    }
     case 'redact':
       svgEl('rect', { x: o.rect[0], y: o.rect[1], width: o.rect[2] - o.rect[0], height: o.rect[3] - o.rect[1], fill: `url(#${PAT_ID})`, stroke: '#d42828', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke', class: 'hit' }, root);
       break;
