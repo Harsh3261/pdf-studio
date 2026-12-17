@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.0.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.0.1';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -246,6 +246,7 @@ const undoStack = [], redoStack = [];
 const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo });
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
+export const offChange = (fn) => listeners.delete(fn);
 export function emit(kind = 'objs', detail) { S.dirty = true; for (const f of listeners) f(kind, detail); }
 export function checkpoint() {
   undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift();
@@ -357,6 +358,8 @@ export function textLines(entry) {
   textCache.set(k, p);
   return p;
 }
+// the reader gives the micro sign as a Greek mu: put back, except inside Greek words (1.7.1 – a search for µ missed it)
+export const micro = (s) => s.includes('\u03bc') ? s.replace(/(?<!\p{Script=Greek})\u03bc(?!\p{Script=Greek})/gu, '\u00b5') : s;
 // pdf.js text content → lines (also used by Compare for the other version's pages)
 export function linesFromContent(tc) {
   {
@@ -367,7 +370,7 @@ export function linesFromContent(tc) {
       const size = Math.hypot(t[2], t[3]) || Math.hypot(t[0], t[1]);
       const angle = Math.round(Math.atan2(t[1], t[0]) * 180 / Math.PI);
       const st = tc.styles[it.fontName] || {};
-      runs.push({ str: it.str, x: t[4], y: t[5], w: it.width, size, angle, fontName: it.fontName, styleFamily: st.fontFamily || '', asc: st.ascent || 0.8, desc: st.descent || -0.2, eol: it.hasEOL });
+      runs.push({ str: micro(it.str), x: t[4], y: t[5], w: it.width, size, angle, fontName: it.fontName, styleFamily: st.fontFamily || '', asc: st.ascent || 0.8, desc: st.descent || -0.2, eol: it.hasEOL });
     }
     // merge runs on the same baseline into lines
     const lines = [];

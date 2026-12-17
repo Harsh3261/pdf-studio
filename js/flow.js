@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView, srcById } from './state.js?v=3.0.0';
-import { padRect, uid, PL } from './lib.js?v=3.0.0';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView, srcById } from './state.js?v=3.0.1';
+import { padRect, uid, PL } from './lib.js?v=3.0.1';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -85,12 +85,15 @@ export function pageCtx(entry) {
         floor = Math.max(floor, L.rect[3] + 2);
       }
     }
+    const same = (x) => x.trim().replace(/\d+/g, '#').toLowerCase(), near = (await Promise.all(S.pages.filter(p => p.src === entry.src && p !== entry && Math.abs(p.idx - entry.idx) <= 2).map(p => textLines(p).catch(() => [])))).flat().filter(M => M.angle === 0);
     // Pass 2: isolated small footers (<= 7.5 pt & smaller than body) or standalone running footers / page numbers in the bottom 18%
     for (const L of sortedY) {
       if (L.rect[3] > lowBand || L.rect[3] + 2 <= floor) continue;
       const t = L.str.trim();
       const isSmallFooter = L.size <= 7.5 && L.size < bodySize * 0.85;
-      const isRunningFooter = L.rect[3] < lowBand && (L.size <= 8.5 || t.length <= 42 || /^\d+$|\b\d+\s*$/.test(t));
+      // (a short line of body text standing alone low on the page is not a footer, 1.7.1: text pushed past it was no
+      //  longer carried on to the next page. A footer has the page's number, is small, or stands there on other pages too)
+      const isRunningFooter = (L.size <= 8.5 && L.size < bodySize * 0.95) || /^\d+$/.test(t) || (t.length <= 42 && /^\d+\b|\b\d+$/.test(t)) || near.some(M => Math.abs(M.y - L.y) < 4 && same(M.str) === same(t));
       if (!isSmallFooter && !isRunningFooter) continue;
       const above = sortedY.find(M => M.rect[1] > L.rect[3] + 2);
       const gap = above ? above.rect[1] - L.rect[3] : Infinity;
@@ -107,7 +110,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.0.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.0.1');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -178,12 +181,23 @@ export function paragraphOf(all, L, rules = []) {
   // item: the rows below it with labels of their own are other items, not more of its lines
   //  (a label is short – a word or a mark: the line across a narrow gutter in the next column is not one, 2.46.0)
   const labelled = (a) => all.some(b => b !== a && Math.abs(b.y - a.y) < a.size * 0.3 && right(b) <= a.x + 1 && a.x - right(b) < a.size * 3 && b.str.trim() && b.str.trim().length <= 14 && b.w < a.size * 7);
+  // a line that was ended on purpose (1.7.1): the next one starts with a label or a list mark, or its first word would
+  // have fitted at the end of this one – lines typed one under the other stay lines, they are not run together
+  const full = (arr) => Math.max(...arr.map(right));
+  const ended = (a, b, edge) => {
+    const t = b.str.trim(), s = a.str.trim(); if (/[a-z]-$/.test(s)) return false;
+    if (/^([•▪◦‣·–—*]|\(?(\d{1,2}|[a-z])[.)])\s/.test(t) || /^\p{Lu}[\p{L} ./-]{0,24}:(\s|$)/u.test(t)) return true;
+    if (Math.abs((a.x + a.w / 2) - (b.x + b.w / 2)) < L.size * 0.5 && Math.abs(a.x - b.x) > L.size * 0.5) return false; // (centred)
+    const first = (t.match(/^\S+/) || [''])[0], w = b.w * first.length / Math.max(1, t.length) * 1.1 + L.size * 0.3;
+    if (right(a) + w < edge - L.size * 0.5) return true;
+    return a.y - b.y > L.size * 1.75 && /[.!?:]["”’)]?$/.test(s) && /^["“‘(]?\p{Lu}/u.test(t); // (sentences set far apart)
+  };
   // downwards: the next line belongs while the line before it was full (a short line ends the paragraph)
   let maxW = L.w;
   for (let k = i0 + 1; k < cand.length; k++) {
     const prev = P[P.length - 1], nx = cand[k], g = prev.y - nx.y;
     if (g < L.size * 0.3) continue; // (a piece on the same baseline)
-    if (!gapOk(g) || !near(prev, nx) || ruled(prev, nx) || labelled(nx)) break;
+    if (!gapOk(g) || !near(prev, nx) || ruled(prev, nx) || labelled(nx) || ended(prev, nx, full([...P, nx]))) break;
     if (prev.w < Math.max(maxW, nx.w) * 0.8 && P.length >= 1 && right(prev) < Math.max(...P.map(right), right(nx)) - L.size * 2) break; // prev was a paragraph's last line
     const refX = Math.min(...P.slice(P.length > 1 ? 1 : 0).map(a => a.x));
     const centered = Math.abs((prev.x + prev.w / 2) - (nx.x + nx.w / 2)) < L.size * 0.5;
@@ -195,7 +209,7 @@ export function paragraphOf(all, L, rules = []) {
   for (let k = i0 - 1; k >= 0; k--) {
     const first = P[0], pv = cand[k], g = pv.y - first.y;
     if (g < L.size * 0.3) continue;
-    if (!gapOk(g) || !near(pv, first) || ruled(pv, first) || labelled(first)) break;
+    if (!gapOk(g) || !near(pv, first) || ruled(pv, first) || labelled(first) || ended(pv, first, full([...P, pv]))) break;
     const maxR = Math.max(...P.map(right), right(pv));
     if (right(pv) < maxR - L.size * 2 && pv.w < maxW * 0.8) break; // a short line: the end of the paragraph above
     // the line we are at was indented (a paragraph's first line): the one above belongs to another paragraph
@@ -206,6 +220,8 @@ export function paragraphOf(all, L, rules = []) {
     lead ??= g; P.unshift(pv); maxW = Math.max(maxW, pv.w);
   }
   if (P.length < 2) return null;
+  // three lines or more that each start with a capital (and are not all capitals): an address, a list, a block of details (1.7.1)
+  if (P.length > 2 && P.every(x => /^["“‘(]?\p{Lu}/u.test(x.str.trim())) && P.some(x => /\p{Ll}{2}/u.test(x.str))) return null;
   // running text: the lines before the last carry several words across some width (not a column of figures or units)
   // (2.46.9: and no dot leaders – a contents page or price list, “A-12 ……… Gauge set ……… P9”, is rows, not a paragraph:
   // edited as one row, it no longer rewraps the whole table)

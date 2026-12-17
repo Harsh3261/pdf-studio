@@ -58,7 +58,7 @@ for (const mobile of [false, true]) {
   await show('desk');
   await tap('.tile[data-tile="scan"]');
   await until(s => s?.running && s.vw === 1920, 6000);
-  ok((await st()).review && /Check each page: on/.test(await p.textContent('[data-act="cam-review"]')), `${tag} "Check each page" is on by default`);
+  ok((await st()).review && /Review/.test(await p.textContent('[data-act="cam-review"]')), `${tag} "Check each page" is on by default`);
   await show('A');
   let [s] = await until(s => s.reviewing, 6000);
   const n0 = await p.evaluate(() => window.__pdfstudio.S.pages.length);
@@ -114,7 +114,7 @@ for (const mobile of [false, true]) {
   // off → continuous, remembered
   await p.evaluate(() => window.__pdfstudio.Scan.Live.openLive()); await until(s => s?.running, 6000);
   await tap('[data-act="cam-review"]');
-  ok(!(await st()).review && /off/.test(await p.textContent('[data-act="cam-review"]')), `${tag} "Check each page" turned off`);
+  ok(!(await st()).review && /Quick/.test(await p.textContent('[data-act="cam-review"]')), `${tag} "Check each page" turned off`);
   await p.evaluate(() => window.__pdfstudio.Scan.Live.closeLive()); await p.waitForTimeout(300);
   await p.evaluate(() => window.__pdfstudio.Scan.Live.openLive()); await until(s => s?.running, 6000);
   ok(!(await st()).review, `${tag} …and remembered next time`);

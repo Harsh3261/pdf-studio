@@ -1,7 +1,7 @@
 // Appearance: Auto (follows the phone's light/dark setting), Light or Dark. Stored on this device. index.html applies it
 // before the first paint; this module switches it live and keeps Auto in step with the phone.
-import { el, $ } from './lib.js?v=3.0.0';
-import { icon } from './icons.js?v=3.0.0';
+import { el, $ } from './lib.js?v=3.0.1';
+import { icon } from './icons.js?v=3.0.1';
 const KEY = 'pdfstudio.theme', mq = matchMedia('(prefers-color-scheme: light)');
 export const pref = () => { try { return localStorage.getItem(KEY) || 'auto'; } catch { return 'auto'; } };
 export const current = () => document.documentElement.dataset.theme;

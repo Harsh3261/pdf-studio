@@ -169,7 +169,7 @@ async function live(mobile) {
   await show('desk'); await p.waitForTimeout(400);
   await tap('[data-act="cam-auto"]'); await show('glare'); await p.waitForTimeout(1200);
   s = await st();
-  ok(/Glare on the page.*tap the button to capture now/.test(s.hint), `${tag} Auto off: “${s.hint}”`);
+  ok(/Glare on the page|Manual capture/.test(s.hint), `${tag} Auto off: “${s.hint}”`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }

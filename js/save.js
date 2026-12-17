@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.0.0';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.0.0';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=3.0.0';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.0.0';
-import * as ScanInk from './scanink.js?v=3.0.0';
-import * as Flow from './flow.js?v=3.0.0';
-import * as SH from './shapes.js?v=3.0.0';
-import * as UserFonts from './userfonts.js?v=3.0.0';
-import * as DocFonts from './docfonts.js?v=3.0.0';
-import * as Marks from './marks.js?v=3.0.0';
-import * as DocInfo from './docinfo.js?v=3.0.0';
-import * as Measure from './measure.js?v=3.0.0';
+import { SYMBOL_CHARS } from './symchars.js?v=3.0.1';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.0.1';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=3.0.1';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.0.1';
+import * as ScanInk from './scanink.js?v=3.0.1';
+import * as Flow from './flow.js?v=3.0.1';
+import * as SH from './shapes.js?v=3.0.1';
+import * as UserFonts from './userfonts.js?v=3.0.1';
+import * as DocFonts from './docfonts.js?v=3.0.1';
+import * as Marks from './marks.js?v=3.0.1';
+import * as DocInfo from './docinfo.js?v=3.0.1';
+import * as Measure from './measure.js?v=3.0.1';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -147,6 +147,9 @@ async function finishFonts(doc, cache) {
     } catch (e) { cache.warn?.('A font you added could not be finished cleanly: ' + e.message); }
   }
 }
+// (a light test: the shaper and its fonts are fetched only for text that needs them)
+const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.0.1').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -169,17 +172,23 @@ async function fontRuns(doc, cache, o, text) {
     }
     return -1;
   };
-  const runs = []; const missing = new Set();
+  let runs = []; const missing = new Set(), Sh = needsShaper(text) ? await shaper() : null; let script = null;
   for (const ch of text) {
-    let k = await pick(ch.codePointAt(0));
+    const cp = ch.codePointAt(0), prev = runs[runs.length - 1];
+    if (Sh) { // a script none of the families has – Hindi, Gujarati, Arabic, Thai, Chinese … (1.7.1; saved as empty boxes before)
+      if (script && prev?.sf === script.font && Sh.JOINER.test(ch) && script.has(cp)) { prev.text += ch; continue; } // (a mark or joiner stays with its letter)
+      if (Sh.isScript(cp)) { const g = script?.has(cp) && !Sh.isEast(cp) ? script : await Sh.scriptFont(doc, cache, cp, text, !!(idx & 1)); if (g) { script = g; if (prev?.sf === g.font) prev.text += ch; else runs.push({ k: -2, text: ch, sf: g.font }); continue; } }
+    }
+    let k = await pick(cp);
     if (k < 0) { missing.add(ch); k = symAt - 1; }
     const last = runs[runs.length - 1];
     if (last && last.k === k) last.text += ch; else runs.push({ k, text: ch });
   }
+  if (Sh && Sh.RTL.test(text)) runs = Sh.visualOrder(runs);
   if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
   // (a PDF carries only the letters it used: name the ones that were not there, as typed; spaces alone are no news)
-  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k !== symAt).map(r => r.text).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.fallback]?.label || 'a look-alike font'} instead.`); }
-  return runs.map(r => ({ text: r.text, font: fonts[r.k] }));
+  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k !== symAt).map(r => [...r.text].filter(c => !missing.has(c)).join('')).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.fallback]?.label || 'a look-alike font'} instead.`); }
+  return runs.map(r => ({ text: r.text, font: r.sf || fonts[r.k] }));
 }
 async function getFont(doc, cache, family, idx, text, warn) {
   const fam = FAMILIES[family] || FAMILIES.sans;
@@ -297,7 +306,8 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     if (pic) {
       for (const q of pic.pics) { const b = dataUrlToBytes(q.url); page.drawImage(/^data:image\/png/.test(q.url) ? await doc.embedPng(b) : await doc.embedJpg(b), { x: q.r[0], y: q.r[1], width: q.r[2] - q.r[0], height: q.r[3] - q.r[1], opacity: op }); }
       page.pushOperators(PL.pushGraphicsState(), PL.setTextRenderingMode(PL.TextRenderingMode.Invisible));
-      await drawContent(doc, page, { ...o, coverDone: true, inkDone: true, underline: false, srcFill: null }, fonts, imgCache);
+      const Sh = needsShaper(o.text || '') ? await shaper() : null; if (Sh) Sh.drawing.invisible = true;
+      try { await drawContent(doc, page, { ...o, coverDone: true, inkDone: true, underline: false, srcFill: null }, fonts, imgCache); } finally { if (Sh) Sh.drawing.invisible = false; }
       page.pushOperators(PL.popGraphicsState()); return;
     }
   }
@@ -313,7 +323,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
         // pieces: words and spaces of each segment, each with its face and colour
         const pcs = [];
-        const just = o.align === 'justify' && !L[i].end && L[i].segs.some(sg => /\s/.test(sg.t)); // (else each segment written whole)
+        const just = o.align === 'justify' && !L[i].end && !L[i].segs.some(sg => /[\u0590-\u08ff\ufb1d-\ufefc]/.test(sg.t)) && L[i].segs.some(sg => /\s/.test(sg.t)); // (else each segment written whole)
         for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c, u: !!sg.u, sz: sg.sup || sg.sub ? o.size * SCRIPT.k : o.size, up: scriptShift(sg, o.size) }); // (spaces written too: copy and search keep the words apart)
         const wOf = (pc) => pc.runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, pc.sz), 0);
         const total = pcs.reduce((w, pc) => w + wOf(pc), 0), nsp = pcs.filter(pc => pc.sp).length;
@@ -337,7 +347,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
       const v = ASC * o.size + i * lineH(o);
       const bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
       // justified (not a paragraph's last line): each word placed on its own, the gaps widened to fill the width
-      if (ends && !ends[i] && /\S\s+\S/.test(ln) && !o.outline) {
+      if (ends && !ends[i] && /\S\s+\S/.test(ln) && !o.outline && !/[\u0590-\u08ff\ufb1d-\ufefc]/.test(ln)) {
         const words = ln.trim().split(/\s+/), wr = [];
         for (const w of words) wr.push(await fontRuns(doc, fonts, o, w));
         const wid = (rs) => rs.reduce((s2, r) => s2 + r.font.widthOfTextAtSize(r.text, o.size), 0);
@@ -379,7 +389,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.0.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.0.1'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -709,7 +719,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.0.0');
+        const TS = await import('./textstrip.js?v=3.0.1');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -924,7 +934,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=3.0.0'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=3.0.1'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);

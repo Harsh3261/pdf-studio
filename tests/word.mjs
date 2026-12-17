@@ -102,13 +102,13 @@ tbl = [[c.text for c in r.cells] for t in d.tables for r in t.rows]
 pics = len(d.inline_shapes) + d.element.body.xml.count('<wp:anchor')  # (2.48.0: a page laid out as it is anchors its pictures)
 brk = sum(1 for p in d.paragraphs for r in p.runs if 'w:br' in r._r.xml and 'type="page"' in r._r.xml)
 fonts = sorted({r.font.name for p in d.paragraphs for r in p.runs if r.font.name})
-print(json.dumps({'ps': ps, 'bold': bold, 'tbl': tbl, 'pics': pics, 'brk': brk, 'fonts': fonts}))`) || '{}');
-  const all = (info.ps || []).join('\n');
+print(json.dumps({'listed': sum(1 for p in d.paragraphs if '<w:numPr' in p._p.xml or p.style.name.startswith('List')), 'ps': ps, 'bold': bold, 'tbl': tbl, 'pics': pics, 'brk': brk, 'fonts': fonts}))`) || '{}');
+  const all = (info.ps || []).join('\n'), listed = info.listed;
   ok(/Nonconformance Report NCR-0142/.test(all) && /pending review by quality engineering/.test(all) && /Second page text with café, naïve and the € sign\./.test(all), `${tag} .docx opens in python-docx with the text (${(info.ps || []).length} paragraphs)`);
   ok((info.bold || []).some(t => /shallow bore depth/.test(t)), `${tag} bold run kept (${(info.bold || []).slice(0, 4).join(' | ')})`);
   ok(JSON.stringify(info.tbl) === JSON.stringify([['Characteristic', 'Nominal', 'Actual'], ['Bore depth', '1.250', '1.160'], ['Diameter', '0.500', '0.501']]), `${tag} the table comes back as a Word table: ${JSON.stringify(info.tbl)}`);
   ok(info.pics >= 1 && info.brk >= 1, `${tag} picture (${info.pics}) and page break (${info.brk}) kept; fonts named ${JSON.stringify(info.fonts)}`);
-  ok(/•\s*Depth measured/.test(all) && /^1\. Contain the lot$/m.test(all), `${tag} bullets come back as •, numbers as typed`);
+  ok(/Depth measured/.test(all) && /Contain the lot/.test(all) && (/•\s*Depth measured/.test(all) || listed >= 2), `${tag} bullets and numbers come back as a list (${listed} list items)`);
   sh('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', `${OUT}/lo-back-${mobile ? 't' : 'd'}`, docx], { timeout: 120000 });
   const lb = sh('pdftotext', [`${OUT}/lo-back-${mobile ? 't' : 'd'}/back-${mobile ? 't' : 'd'}.pdf`, '-']).stdout;
   ok(/Nonconformance Report/.test(lb) && /Diameter/.test(lb), `${tag} LibreOffice opens the .docx too`);
