@@ -2,14 +2,14 @@
 // and every edit – is kept on this device (never sent anywhere), a moment after each change. If the page is closed
 // by the browser (an iPhone drops a tab in the background; a reload; an update), the start screen offers it back.
 // The copy is deleted as soon as the document is saved, closed or discarded.
-import { idbTx, idbReq, el } from './lib.js?v=2.48.1';
-import { S, addSource, undoDepth } from './state.js?v=2.48.1';
+import { idbTx, idbReq, el } from './lib.js?v=3.0.0';
+import { S, addSource, undoDepth } from './state.js?v=3.0.0';
 
 const STORE = 'recover', LAST = 'pdfstudio.recoverLast'; // (LAST: the edits as the page closed – written at once)
 let timer = 0, written = new Set(), docId = null, busyNow = false, again = false, baseEdits = 0;
 // how much work the copy holds: undo steps, pages not from a file (scans, photos), things placed on pages, form entries
 const work = () => baseEdits + undoDepth() + S.pages.reduce((n, e) => n + (e.objs?.length || 0) + (e.src ? 0 : 1) + (e.rot ? 1 : 0), 0) + Object.keys(S.formValues || {}).length;
-const state = () => ({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo, isir: S.isir });
+const state = () => ({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo });
 // a new document: its copy starts afresh
 export function begin() { docId = Math.random().toString(36).slice(2); written = new Set(); baseEdits = 0; clear(); }
 // a change: kept a moment later (several changes in a row: once)
@@ -56,7 +56,7 @@ export async function restore(rec, { startDoc, askPassword }) {
     const src = await addSource(new Uint8Array(r.bytes), r.name, askPassword); src.id = id; // (same id: its pages and edits stay attached)
   }
   for (const id of rec.assets) { const r = by.get('asset:' + id); if (!r) continue; const bytes = new Uint8Array(r.bytes); S.assets.set(id, { id, bytes, mime: r.mime, w: r.w, h: r.h, url: URL.createObjectURL(new Blob([bytes], { type: r.mime })), ...(r.bw ? { bw: true } : {}), ...(r.source ? { source: true } : {}) }); }
-  const s = rec.state; S.pages = s.pages; S.formValues = s.formValues || {}; S.delAnnots = s.delAnnots || {}; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null; S.isir = s.isir || null;
+  const s = rec.state; S.pages = s.pages; S.formValues = s.formValues || {}; S.delAnnots = s.delAnnots || {}; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null;
   // (the copy was cleared as the document started again: its files are written to it afresh – taking them as still
   //  there left a copy with edits and no document: 'a file of the document is missing', 2.45.3)
   docId = rec.doc; written = new Set(); baseEdits = rec.edits || 0; keep(true);

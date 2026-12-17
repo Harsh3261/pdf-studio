@@ -1,7 +1,7 @@
 // PDF/A-2b (2.38). node tests/pdfa.mjs [base]
 // Export → Save as PDF/A on: a file set in the standard fonts that are not embedded (Helvetica, Times-Bold, Courier,
 // Helvetica-Oblique) with a link, a script run on opening and an attached file; the same with comments and a form
-// field added here; a Word file (LibreOffice, fonts embedded); a Photo Report made here. Each copy is then checked
+// field added here; a Word file (LibreOffice, fonts embedded). Each copy is then checked
 // OUTSIDE the app against the main PDF/A-2b rules (pikepdf / fontTools / Pillow ImageCms / qpdf / poppler):
 // header and binary line, ID, no encryption, an sRGB output intent whose ICC profile loads (v2, display, RGB), XMP
 // (unfiltered) saying part 2 / conformance B and agreeing with the document information, every font embedded and
@@ -214,8 +214,7 @@ async function run(mobile) {
   const tool = async (tab, t) => { await p.click(`.tab[data-tab="${tab}"]`); if (mobile) { if (await p.isHidden('#tray')) await p.click(`.tab[data-tab="${tab}"]`); await tap(`#tray .tool[data-t="${t}"]`); } else await tap(`#toolstrip .tool[data-t="${t}"]`); };
   const open = async (f, n) => { await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', f); await p.waitForFunction((n) => window.__pdfstudio.S.pages.length >= n, n, { timeout: 30000 }); await p.waitForTimeout(700); };
   const pdfa = async (name) => {
-    if (await p.evaluate(() => document.body.classList.contains('report-mode'))) { await tap('#reportbar .rb[data-t="@pdf"]'); await tap('#sheet details.more summary'); await tap('#sheet [data-act="save-pdfa"]'); } // Photo Report: Make PDF → More options
-    else await tool('export', '@pdfa');
+    await tool('export', '@pdfa');
     await p.waitForSelector('#sheet[data-kind="pdfa"]:not([hidden])');
     let early = null; const onDl = (d) => { early = d; }; p.on('download', onDl);
     await tap('#sheet [data-act="pdfa-make"]');
@@ -251,14 +250,6 @@ async function run(mobile) {
   res = await pdfa(`audit-${mobile ? 't' : 'd'}.pdf`);
   report('LibreOffice file', res);
   ok(pixDiff(`${OUT}/audit.pdf`, res.f) < 1.5, `${tag} the Word file looks the same`);
-  // 4) a Photo Report made here
-  await p.goto(BASE); await p.waitForSelector('.tile[data-tile="report"]'); await tap('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'PDF/A report');
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), tap('#sheet [data-act="first-photo"]')]);
-  await fc.setFiles(`${OUT}/photo.jpg`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2, null, { timeout: 15000 }); await p.waitForTimeout(600);
-  await p.evaluate(() => { const { S } = window.__pdfstudio; S.pages[1].objs.find(o => o.description).text = 'Bore surface after honing'; });
-  res = await pdfa(`report-${mobile ? 't' : 'd'}.pdf`);
-  report('Photo Report', res);
-  ok(/PDF\/A report/.test(words(res.f)) && /Bore surface after honing/.test(words(res.f)), `${tag} the report's text is all there`);
   // 4b) LZW-compressed content is unpacked and packed again with Flate
   await open(`${OUT}/lzw.pdf`, 1);
   res = await pdfa(`lzw-${mobile ? 't' : 'd'}.pdf`);

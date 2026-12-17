@@ -1,5 +1,5 @@
 // 2.45.3: (1) unsaved-work recovery: an edit made just before the page closes is kept (what is typed is taken in and
-// the copy kept as the page goes); a copy holding no change says so; a scanned page with a balloon comes back. (2) A
+// the copy kept as the page goes); a copy holding no change says so; a scanned page with a number comes back. (2) A
 // photo page (Photos to PDF) saved and opened here again is still a photo page – Adjust works, its margins kept.
 // (3) Off the iPhone, picking a colour returns to the text. (4) The back gesture steps back inside the app first.
 // node tests/fixes2453.mjs [base]
@@ -34,17 +34,17 @@ const errs = [];
   await p.reload(); await p.waitForSelector('[data-act="recover-restore"]', { timeout: 10000 }); await p.click('[data-act="recover-restore"]'); await p.waitForTimeout(1500);
   ok(/no changes had been kept yet/.test(await p.textContent('#toast')), `a copy with no change says so ("${(await p.textContent('#toast')).slice(0, 70)}…")`);
   await ctx.close(); }
-// a scan with a balloon
+// a scan with a number
 { const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile');
   await p.setInputFiles('#fileScan', `${OUT}/pg.jpg`); await p.waitForSelector('#sheet [data-act="scan-next"]', { timeout: 20000 }); await p.waitForTimeout(300);
   await p.click('#sheet [data-act="scan-next"]'); await p.waitForSelector('#sheet [data-act="scan-add"]'); await p.click('#sheet [data-act="scan-add"]');
   await p.waitForSelector('#sheet [data-act="scan-done"]', { timeout: 30000 }); await p.click('#sheet [data-act="scan-done"]');
-  await p.evaluate(() => { const { S } = window.__pdfstudio; S.pages[0].objs.push({ id: 'b1', type: 'balloon', n: 1, rect: [200, 300, 224, 324], color: '#d00000', text: '1' }); S.dirty = true; window.__pdfstudio.updateChrome?.(); });
+  await p.evaluate(() => { const { S } = window.__pdfstudio; S.pages[0].objs.push({ id: 'b1', type: 'marker', n: 1, rect: [200, 300, 224, 324], color: '#d00000', text: '1' }); S.dirty = true; window.__pdfstudio.updateChrome?.(); });
   await p.waitForTimeout(2600); await p.reload();
   await p.waitForSelector('[data-act="recover-restore"]', { timeout: 10000 }); await p.click('[data-act="recover-restore"]'); await p.waitForTimeout(2000);
-  const back = await p.evaluate(() => { const e = window.__pdfstudio.S.pages[0]; return e ? { scan: !!e.scan, balloon: e.objs.some(o => o.type === 'balloon'), base: e.objs.some(o => o.base && window.__pdfstudio.S.assets.get(o.asset)) } : null; });
-  ok(back?.scan && back.balloon && back.base, `a scanned page with a balloon comes back whole (${JSON.stringify(back)}; ${(await p.textContent('#toast')).slice(0, 60)})`);
+  const back = await p.evaluate(() => { const e = window.__pdfstudio.S.pages[0]; return e ? { scan: !!e.scan, number: e.objs.some(o => o.type === 'marker'), base: e.objs.some(o => o.base && window.__pdfstudio.S.assets.get(o.asset)) } : null; });
+  ok(back?.scan && back.number && back.base, `a scanned page with a number comes back whole (${JSON.stringify(back)}; ${(await p.textContent('#toast')).slice(0, 60)})`);
   await ctx.close(); }
 // ---- (2) a photo page, saved and opened again ----
 { const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));

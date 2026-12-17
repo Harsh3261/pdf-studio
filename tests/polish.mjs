@@ -1,4 +1,4 @@
-// Polish checks: zoom menu (fit / sizes / type an exact %), Photo Report "Box", contrasting edge on markup drawn on photo
+// Polish checks: zoom menu (fit / sizes / type an exact %), contrasting edge on markup drawn on photo
 // pages (automatic there, off on ordinary pages, Edge on/off for any shape, edge colour follows the shape colour, edge in
 // the saved PDF), drawing previews that look like the finished mark, no "Step x of y" labels anywhere.
 // Desktop + phone touch. node tests/polish.mjs [base]
@@ -46,6 +46,7 @@ async function run(mobile) {
   }
   ok(!stepHits.length, `${tag} no "Step x of y" label on any start screen (${tiles.length} tiles opened)${stepHits.length ? ': ' + stepHits.join(', ') : ''}`);
 
+  await p.goto(BASE); await p.waitForSelector('.tile');
   // ---------- zoom menu ----------
   await p.setInputFiles('#fileOpen', `${OUT}/plain.pdf`); await modalPick(/Open as new/);
   await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(500);
@@ -106,22 +107,6 @@ dark = sum(1 for y in range(h) for x in range(w) if max(p[x, y]) < 60)
 print(json.dumps({'dark': dark, 'size': [w, h]}))`]).toString());
   ok(px.dark > 1500, `${tag} saved PDF: the edge is printed – ${px.dark} near-black pixels round the marks on the all-red photo at 150 dpi (the photo itself has none)`);
 
-  // ---------- Photo Report: Box ----------
-  await p.evaluate(() => { window.__pdfstudio.S.dirty = false; document.querySelector('#btnHome').click(); }); await modalPick(/Close|Discard|Leave/); await p.waitForTimeout(300);
-  await tap('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'Boxes');
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), tap('#sheet [data-act="first-photo"]')]); await fc.setFiles([`${OUT}/red.jpg`]);
-  await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(600);
-  const bar = await p.evaluate(() => [...document.querySelectorAll('#reportbar button')].map(b => b.textContent.trim()).filter(Boolean));
-  const hasBox = bar.some(t => /^Box$/.test(t));
-  ok(hasBox, `${tag} Photo Report bar: ${bar.join(' · ')}`);
-  const lay = await p.evaluate(() => [...document.querySelectorAll('#reportbar button')].map(x => { const r = x.getBoundingClientRect(); return [x.textContent.trim(), Math.round(r.left), Math.round(r.right), Math.round(r.width), r.right <= innerWidth + 0.5 && r.left >= -0.5 && r.width >= 36]; }));
-  ok(lay.every(x => x[4]), `${tag} every Photo Report button fits on screen and is at least 36 px wide${lay.every(x => x[4]) ? '' : ' ' + JSON.stringify(lay)}`);
-  await p.evaluate(() => window.__pdfstudio.setTool('rect')); await p.waitForTimeout(200);
-  midStroke = [];
-  { const [a, c] = await span(1, [0.3, 0.3], [0.6, 0.55]); await drag(a, c, async () => { midStroke = await previewStroke(1); }); }
-  const rb = await lastObj(1, 'shape');
-  ok(rb && rb.sub === 'rect' && rb.color === '#ffd400' && rb.edge === '#1a1a1a', `${tag} Box drawn in the report: yellow with the dark edge (${rb?.color} / ${rb?.edge})`);
-  ok(midStroke.includes('#ffd400') && midStroke.includes('#1a1a1a'), `${tag} report preview while dragging is yellow with its edge (was the editor's red before) – ${midStroke.join(', ')}`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }

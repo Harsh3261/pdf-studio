@@ -5,7 +5,7 @@
 //   survives a reload, at most 8, remove one, clear, turn off (and back on).
 // Page size: Letter → A4 for all pages (content and existing text scaled and centred exactly, form field moved with its
 //   value kept, own marks moved), This page only, Keep size (warns about cutting), landscape stays landscape, rotated
-//   page, photo page, Undo, protected file and Photo Report refused with a message.
+//   page, photo page, Undo, protected file refused with a message.
 import fs from 'node:fs'; import { execFileSync, spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const PL = await import('/home/claude/deps/node_modules/pdf-lib/cjs/index.js').then(m => m.default || m);
@@ -128,7 +128,7 @@ const PL = require('/home/claude/deps/node_modules/pdf-lib/cjs/index.js'); const
   await p.evaluate(() => window.__pdfstudio.Panels.action('pagesize')); await p.waitForSelector('#sheet [data-act="pagesize-apply"]'); await tap('#sheet [data-v="tabloid"]'); await tap('#sheet [data-act="pagesize-apply"]'); await p.waitForTimeout(700);
   const after = await p.evaluate(() => { const e = window.__pdfstudio.S.pages[0]; return { b: e.blank, r: e.objs[0].rect }; });
   ok(after.b.w === 792 && after.b.h === 1224 && after.r[2] - after.r[0] > before.r[2] - before.r[0], `${tag} photo page ${Math.round(before.b.w)}×${Math.round(before.b.h)} → Tabloid 792×1224, the photo scaled up with it`);
-  // protected file / Photo Report → a message, nothing changed
+  // protected file → a message, nothing changed
   await home(); await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.setInputFiles('#fileOpen', `${OUT}/locked.pdf`);
   const pw = await p.waitForSelector('#modal input', { timeout: 5000 }).catch(() => null);
   if (pw) { await pw.fill('u1'); await p.keyboard.press('Enter'); }
@@ -136,12 +136,7 @@ const PL = require('/home/claude/deps/node_modules/pdf-lib/cjs/index.js'); const
   await p.evaluate(() => document.querySelector('#sheetClose')?.click());
   await p.evaluate(() => window.__pdfstudio.Panels.action('pagesize')); await p.waitForSelector('#sheet [data-act="pagesize-apply"]'); await tap('#sheet [data-act="pagesize-apply"]'); await p.waitForTimeout(600);
   ok(/protected – unlock it first/.test(await p.textContent('#toast')), `${tag} protected file: "${await p.textContent('#toast')}"`);
-  await home(); await tap('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'R');
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), tap('#sheet [data-act="first-photo"]')]); await fc.setFiles([`${OUT}/scan.jpg`]);
-  await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(400);
-  await p.evaluate(() => window.__pdfstudio.Panels.action('pagesize')); await p.waitForTimeout(300);
-  ok(/Photo Report pages keep their own layout/.test(await p.textContent('#toast')), `${tag} Photo Report: "${await p.textContent('#toast')}"`);
-
+  await p.evaluate(() => document.querySelector('#sheetClose')?.click());
   // ---------- Recent ----------
   await home();
   const r0 = await p.evaluate(() => [...document.querySelectorAll('#recent .recent-name')].map(x => x.textContent));

@@ -33,8 +33,8 @@ self.addEventListener('install', (e) => {
   })());
 });
 async function warm() {
-  // remove caches of OLDER releases only (an outgoing release may have re-created its own); never touch a newer one
-  for (const k of await caches.keys()) if (k !== VERSION && k !== ASSETS && k.startsWith('pdfstudio') && older(k, VERSION)) await caches.delete(k);
+  // remove caches of OLDER releases only (an outgoing release may have re-created its own); never touch a newer one or other apps on the same origin
+  for (const k of await caches.keys()) if (k !== VERSION && k !== ASSETS && k.startsWith('pdfstudio-') && older(k, VERSION)) await caches.delete(k);
   const c = await caches.open(VERSION), a = await caches.open(ASSETS);
   for (const u of PRECACHE) {
     const p = rel(u);
@@ -46,7 +46,7 @@ async function warm() {
   const want = new Set(Object.keys(HASH).map(keyOf));
   for (const r of await a.keys()) if (!want.has(r.url)) await a.delete(r);
 }
-function older(a, b) { // 'pdfstudio-2.1.0' older than 'pdfstudio-2.2.1'?
+function older(a, b) { // 'pdfstudio-1.0.0' older than 'pdfstudio-1.1.0'?
   const n = (k) => (k.match(/(\d+)\.(\d+)\.(\d+)/) || [0, 0, 0, 0]).slice(1).map(Number);
   const x = n(a), y = n(b);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
@@ -55,22 +55,20 @@ function older(a, b) { // 'pdfstudio-2.1.0' older than 'pdfstudio-2.2.1'?
 self.addEventListener('message', (e) => {
   if (!e.data) return;
   if (e.data.type === 'warm') e.waitUntil(warm());
+  if (e.data.type === 'SKIP_WAITING') self.skipWaiting();
   if (e.data.type === 'sw-version?' && e.ports[0]) e.ports[0].postMessage({ version: VERSION });
 });
 self.addEventListener('activate', (e) => {
   const done = (async () => {
-    const old = (await caches.keys()).filter(k => k !== VERSION && k !== ASSETS);
+    const old = (await caches.keys()).filter(k => k !== VERSION && k !== ASSETS && k.startsWith('pdfstudio-'));
     await Promise.all(old.map(k => caches.delete(k)));
     await self.clients.claim();
-    return old.some(k => k.startsWith('pdfstudio'));
+    return old.length > 0;
   })();
   e.waitUntil(done);
-  // An update replaced an older release: windows opened from that release's cache are still running its code.
-  // Reload them into this release — only AFTER activation has finished (reloading inside waitUntil would
-  // deadlock: the reload's request waits for this worker to finish activating).
-  done.then((updated) => { if (updated) setTimeout(reloadWindows, 0); });
+  done.then((updated) => { if (updated) setTimeout(notifyWindows, 0); });
 });
-// Ask a window which release it runs. Builds from 2.1.2 answer; older builds cannot, so they get no reply.
+// Ask a window which release it runs.
 function askVersion(client) {
   return new Promise((resolve) => {
     const ch = new MessageChannel();
@@ -79,11 +77,12 @@ function askVersion(client) {
     try { client.postMessage({ type: 'pdfstudio-version?' }, [ch.port2]); } catch { clearTimeout(t); resolve(null); }
   });
 }
-async function reloadWindows() {
+async function notifyWindows() {
+  const ver = VERSION.replace('pdfstudio-', '');
   for (const c of await self.clients.matchAll({ type: 'window' })) {
     const v = await askVersion(c);
-    if (v === VERSION.replace('pdfstudio-', '')) continue; // already running this release: never interrupt it
-    try { c.navigate(c.url).catch(() => { }); } catch { }
+    if (v === ver) continue; // already running this release: never interrupt it
+    try { c.postMessage({ type: 'pdfstudio-update-ready', version: ver }); } catch { }
   }
 }
 self.addEventListener('fetch', (e) => {

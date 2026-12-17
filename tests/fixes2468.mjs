@@ -1,6 +1,5 @@
-// 2.46.7: every markup can be see-through from the bar – numbers and balloons (their fill), underline and strike,
-// notes, added text (highlights, drawings, shapes, stamps and pictures had it). The Balloon tool sets new balloons'
-// fill in its bar (it was only in the spec sheet, which "Later" never opens). Saved as shown. node tests/fixes2468.mjs
+// 2.46.7: every markup can be see-through from the bar – numbers (their fill), underline and strike,
+// notes, added text (highlights, drawings, shapes, stamps and pictures had it).
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || 'http://localhost:8080/';
@@ -9,7 +8,7 @@ const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? '
 spawnSync('python3', ['-c', `from reportlab.pdfgen import canvas\nc = canvas.Canvas('${OUT}/a.pdf')\nfor i in range(12): c.drawString(72, 720 - 20 * i, 'Drawing note line %d with a dimension 25.4 mm' % i)\nc.save()`]);
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' });
-await ctx.addInitScript(() => { try { localStorage.removeItem('pdfstudio.balloonLook'); localStorage.removeItem('pdfstudio.props'); } catch { } });
+await ctx.addInitScript(() => { try { localStorage.removeItem('pdfstudio.props'); } catch { } });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', `${OUT}/a.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(800);
 const v = await p.evaluate(() => [...document.querySelectorAll('script[type=module]')].map(s => s.src).find(s => /app\.js/.test(s))?.split('v=')[1] || '');
@@ -25,13 +24,6 @@ await tapAt(420, 500); let m = await last('marker');
 ok(m && m.alpha === 0.3 && m.ink === m.color, `a new number takes it, faint fill with its figure in its colour (alpha ${m?.alpha}, figure ${m?.ink})`);
 await select(m.id); await p.waitForTimeout(200); await setRange('Fill', 0.8); await p.waitForTimeout(200); m = await last('marker');
 ok(m.alpha === 0.8 && m.ink === '#ffffff', 'a selected number: its fill from the bar (strong again: white figure)');
-// Balloon tool: fill for new balloons, also with "Later" (no sheet)
-await p.evaluate(() => { localStorage.setItem('pdfstudio.balloonAsk', 'later'); }); await p.evaluate(() => window.__pdfstudio.setTool('balloon')); await p.waitForTimeout(250);
-ok(await setRange('Fill', 0.4), 'Balloon tool: a Fill setting in its bar');
-ok(await p.evaluate(() => JSON.parse(localStorage.getItem('pdfstudio.balloonLook') || '{}').alpha) === 0.4, '…kept for the next balloons');
-await p.evaluate(async (v) => { const st = await import(`./js/state.js?v=${v}`); st.balloonNext.ask = false; }, v);
-await tapAt(150, 600); const bl = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.balloon); return o && { alpha: o.alpha, sheet: !document.querySelector('#sheet').hidden }; });
-ok(bl && bl.alpha === 0.4 && !bl.sheet, `a balloon placed with "Later": no sheet, and the fill set in the bar (${bl?.alpha})`);
 // underline / strike, note, added text: a slider each
 const markup = await p.evaluate(async (v) => { const { S } = window.__pdfstudio; const e = S.pages[0], o = { id: 'mk1', type: 'markup', sub: 'underline', color: '#e5383b', quads: [[72, 700, 300, 700, 300, 712, 72, 712]], opacity: 1 }; e.objs.push(o); return o.id; }, v);
 await select(markup); ok(await hasRange('Opacity'), 'underline: Opacity in the bar (it was only on highlights)');
@@ -51,7 +43,7 @@ p = pikepdf.open('${OUT}/out.pdf'); pg = p.pages[0]
 annots = [ (str(a.get('/Subtype')), float(a.get('/CA', 1))) for a in pg.get('/Annots', []) ]
 gs = sorted(set(round(float(v.get('/ca', 1)), 2) for v in pg.Resources.get('/ExtGState', {}).values() if '/ca' in v))
 print(annots, gs)`], { encoding: 'utf8' }).stdout.trim();
-ok(/'\/Text', 0\.5/.test(chk) && /'\/Underline', 0\.5/.test(chk) && /0\.8/.test(chk) && /0\.4/.test(chk) && /0\.6/.test(chk), `saved: note and underline at 50 %, the number's fill 80 %, the balloon's 40 %, the text 60 % (${chk})`);
+ok(/'\/Text', 0\.5/.test(chk) && /'\/Underline', 0\.5/.test(chk) && /0\.8/.test(chk) && /0\.6/.test(chk), `saved: note and underline at 50 %, the number's fill 80 %, the text 60 % (${chk})`);
 ok(!errs.length, `no page errors ${errs.join('; ')}`);
 await b.close();
 const f = results.filter(r => !r).length; console.log(`fixes2468: ${results.length - f}/${results.length} passed`); process.exit(f ? 1 : 0);

@@ -4,7 +4,6 @@
 //    has them once, and only their words); Undo brings them back;
 // 2) the paragraph's tail carried on keeps its bold word;
 // 3) a table's header written as one line over its columns moves with them when a column is widened (screen and file);
-// 4) a balloon shows where its text was read (outlined while chosen);
 // 5) OCR: a number read with a look-alike letter is put right, words are not touched.
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
@@ -81,15 +80,6 @@ const f3 = await save('head.pdf');
 const hb = sh('pdftotext', ['-f', '3', '-l', '3', '-bbox', f3, '-']).stdout, xOf = (w) => +(new RegExp(`xMin="([\\d.]+)"[^>]*>${w}<`).exec(hb)?.[1] ?? NaN);
 ok(Math.abs(xOf('Loops') - 182) < 2 && Math.abs(xOf('25') - 202) < 2 && (hb.match(/>Loops</g) || []).length === 1, `saved: the header moved with its columns, once (Loops at ${xOf('Loops')}, 25 at ${xOf('25')})`);
 await p.click('#btnUndo'); await p.waitForTimeout(500); await settle();
-
-// 4) where a balloon's text was read
-await p.evaluate(() => window.__pdfstudio.setTool('balloon')); await p.waitForTimeout(300);
-await show(0, 240);
-const bp = await at(0, 200, 240); await p.mouse.click(...bp);
-await p.waitForSelector('#sheet[data-kind="balloon"]', { timeout: 6000 }).catch(() => null); await p.waitForTimeout(700);
-const rd = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.balloon); return { at: o?.readAt, from: o?.fromDrawing, hint: document.querySelector('[data-isir="from-drawing"]')?.textContent || '', drawn: !!document.querySelector('[data-read-at]') }; });
-ok(rd.at && rd.at[0] > 150 && rd.at[2] < 215 && rd.at[1] > 230 && rd.at[3] < 250 && rd.from === 'Reading', `a balloon on the "Reading" cell: read there, its place kept (${JSON.stringify(rd.at)})`);
-ok(rd.drawn && /outlined in blue/.test(rd.hint), `…outlined on the drawing while it is chosen, and the sheet says so ("${rd.hint.slice(0, 70)}")`);
 
 // 5) OCR: look-alike letters in numbers
 const fx = await p.evaluate(async () => { const O = await import('./js/ocr.js?v=' + window.__pdfstudio.version); return ['4.5O0', 'l2.5', 'Ø25.O0', 'O.025', '2O24', 'SOLO', 'Oil', 'A36', 'S355', 'BOLT', 'Rev', '12.5'].map(t => O.fixDigits(t)); });

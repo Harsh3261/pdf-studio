@@ -20,6 +20,7 @@ await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fi
 await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 120); await p.waitForTimeout(800);
 for (const [job, word] of [['exportWord', 'Word'], ['exportExcel', 'Excel']]) {
   await p.evaluate((j) => { window.__pdfstudio.Panels[j](); }, job);
+  await p.click('#sheet [data-act="export-go"]');
   await p.waitForFunction(() => /Making/.test(document.querySelector('#busyMsg').textContent), null, { timeout: 60000 });
   const shown = await p.isVisible('#busyStop'); const t0 = Date.now(); await p.click('#busyStop');
   await p.waitForFunction(() => document.querySelector('#busy').hidden, null, { timeout: 30000 });

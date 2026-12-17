@@ -3,16 +3,17 @@
 // their top or left, and checkboxes (drawn squares or ☐ characters) — and propose a field for each, named from its
 // label. Nothing is added by itself: the proposals are shown on the pages and listed, and only the ones you keep
 // become fields. Scans and photos have no drawn lines or text to read, so they are reported, not guessed at.
-import { el, uid, isPhotoPage } from './lib.js?v=2.48.1';
-import { S, checkpoint, emit, pageMeta, textLines, pageAnnots, linesFromContent } from './state.js?v=2.48.1';
-import { V, redrawAll, scrollToPage } from './viewer.js?v=2.48.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.48.1';
+import { el, uid, isPhotoPage } from './lib.js?v=3.0.0';
+import { S, checkpoint, emit, pageMeta, textLines, pageAnnots, linesFromContent } from './state.js?v=3.0.0';
+import { V, redrawAll, scrollToPage } from './viewer.js?v=3.0.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.0.0';
 
 // ---------- what the page draws: horizontal / vertical rules and rectangles (page space, y up) ----------
 export async function pageShapes(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.48.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.0.0');
   const ol = await page.getOperatorList();
   const PAINT = new Set([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+  const FILL_ONLY = new Set([OPS.fill, OPS.eoFill]);
   const H = [], Vs = [], rects = [];
   let m = [1, 0, 0, 1, 0, 0], inAnnot = 0; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -22,14 +23,17 @@ export async function pageShapes(page) {
     if (Math.abs(dy) < 0.8 && Math.abs(dx) >= 3) H.push({ y: (p[1] + q[1]) / 2, x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]) });
     else if (Math.abs(dx) < 0.8 && Math.abs(dy) >= 3) Vs.push({ x: (p[0] + q[0]) / 2, y0: Math.min(p[1], q[1]), y1: Math.max(p[1], q[1]) });
   };
-  const box = (b) => {
+  const box = (b, fillOnly) => {
     const w = b[2] - b[0], h = b[3] - b[1];
     if (h <= 2.6 && w >= 3) H.push({ y: (b[1] + b[3]) / 2, x0: b[0], x1: b[2] }); // a rule drawn as a thin filled bar
     else if (w <= 2.6 && h >= 3) Vs.push({ x: (b[0] + b[2]) / 2, y0: b[1], y1: b[3] });
     else if (w > 2.6 && h > 2.6) {
+      if (fillOnly) b.filled = true;
       rects.push(b);
-      H.push({ y: b[1], x0: b[0], x1: b[2] }, { y: b[3], x0: b[0], x1: b[2] });
-      Vs.push({ x: b[0], y0: b[1], y1: b[3] }, { x: b[2], y0: b[1], y1: b[3] });
+      if (!fillOnly) {
+        H.push({ y: b[1], x0: b[0], x1: b[2] }, { y: b[3], x0: b[0], x1: b[2] });
+        Vs.push({ x: b[0], y0: b[1], y1: b[3] }, { x: b[2], y0: b[1], y1: b[3] });
+      }
     }
   };
   for (let i = 0; i < ol.fnArray.length; i++) {
@@ -40,7 +44,9 @@ export async function pageShapes(page) {
     else if (fn === OPS.transform) m = mul(m, a);
     else if (fn === OPS.paintFormXObjectBegin) { stack.push(m); if (a?.[0]) m = mul(m, a[0]); } else if (fn === OPS.paintFormXObjectEnd) m = stack.pop() || m;
     else if (fn === OPS.constructPath) {
-      if (!PAINT.has(ol.fnArray[i + 1])) continue; // clipping paths and paths never painted
+      const paintOp = ol.fnArray[i + 1];
+      if (!PAINT.has(paintOp)) continue; // clipping paths and paths never painted
+      const fillOnly = FILL_ONLY.has(paintOp);
       const ops = a[0], c = a[1]; let k = 0, cur = null, start = null, sub = [], curved = false;
       const endSub = () => {
         // a closed four-sided axis-aligned outline is a box too
@@ -48,7 +54,7 @@ export async function pageShapes(page) {
           const xs = sub.map(p => p[0]), ys = sub.map(p => p[1]);
           const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
           const axis = sub.every(p => (Math.abs(p[0] - b[0]) < 0.8 || Math.abs(p[0] - b[2]) < 0.8) && (Math.abs(p[1] - b[1]) < 0.8 || Math.abs(p[1] - b[3]) < 0.8));
-          if (axis && b[2] - b[0] > 2.6 && b[3] - b[1] > 2.6) rects.push(b);
+          if (axis && b[2] - b[0] > 2.6 && b[3] - b[1] > 2.6) { if (fillOnly) b.filled = true; rects.push(b); }
         }
         sub = []; curved = false;
       };
@@ -57,13 +63,13 @@ export async function pageShapes(page) {
           const [x, y, w, h] = c.slice(k, k + 4); k += 4;
           const pts = [tp(x, y), tp(x + w, y), tp(x + w, y + h), tp(x, y + h)];
           const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-          if (Math.abs(m[1]) < 1e-6 && Math.abs(m[2]) < 1e-6 || Math.abs(m[0]) < 1e-6 && Math.abs(m[3]) < 1e-6) box([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+          if (Math.abs(m[1]) < 1e-6 && Math.abs(m[2]) < 1e-6 || Math.abs(m[0]) < 1e-6 && Math.abs(m[3]) < 1e-6) box([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], fillOnly);
           cur = start = pts[0];
         } else if (op === OPS.moveTo) { endSub(); cur = start = tp(c[k], c[k + 1]); k += 2; sub = [cur]; }
-        else if (op === OPS.lineTo) { const p = tp(c[k], c[k + 1]); k += 2; if (cur) seg(cur, p); cur = p; sub.push(p); }
+        else if (op === OPS.lineTo) { const p = tp(c[k], c[k + 1]); k += 2; if (cur && !fillOnly) seg(cur, p); cur = p; sub.push(p); }
         else if (op === OPS.curveTo) { cur = tp(c[k + 4], c[k + 5]); k += 6; curved = true; }
         else if (op === OPS.curveTo2 || op === OPS.curveTo3) { cur = tp(c[k + 2], c[k + 3]); k += 4; curved = true; }
-        else if (op === OPS.closePath) { if (cur && start) seg(cur, start); if (sub.length && start && (Math.abs(sub[sub.length - 1][0] - start[0]) > 0.5 || Math.abs(sub[sub.length - 1][1] - start[1]) > 0.5)) sub.push(start); cur = start; }
+        else if (op === OPS.closePath) { if (cur && start && !fillOnly) seg(cur, start); if (sub.length && start && (Math.abs(sub[sub.length - 1][0] - start[0]) > 0.5 || Math.abs(sub[sub.length - 1][1] - start[1]) > 0.5)) sub.push(start); cur = start; }
       }
       endSub();
     }
@@ -99,6 +105,7 @@ export function fieldName(label) {
   return s.slice(0, 40).trim();
 }
 const SIG = /\bsign(ature|ed|ed by)?\b|\bsignature\b/i, NOTES = /comment|note|remark|description|reason|address|details|explain|observation|disposition|action/i;
+const FORMWORD = /\b(name|date|signature|signed|sign|title|phone|tel|e-?mail|address|company|customer|supplier|part|lot|qty|quantity|inspector|inspected|approved|checked|reviewed|by|no\.?|number|rev|revision|serial|order|p\.?o\.?|remarks?|comments?|notes?|result|pass|fail|accept|reject|yes|no)\b/i;
 const BOXCH = /[☐□❑▢]/;
 
 // split each text line where there is a wide gap (pdf.js joins far-apart pieces of one baseline with spaces)
@@ -170,13 +177,15 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
   // a question to the left of a row of boxes ("Approved: ☐ Yes ☐ No") goes in front of each box's own label
   const question = (x, y, size) => L.filter(q => q.x1 <= x + 1 && x - q.x1 < 260 && Math.abs(q.y - y) < size * 0.4 && /[:?]$/.test(q.str)).sort((a, b) => b.x1 - a.x1)[0];
   for (const p of out) if (p.sub === 'check') { const q = question(p.rect[0], p.rect[1] + 1, p.rect[3] - p.rect[1] + 3); if (q && p.label && fieldName(q.str) !== fieldName(p.label)) p.label = fieldName(q.str) + ' ' + p.label; }
-  // 2) drawn squares
-  const squares = shapes.rects.filter(b => { const w = b[2] - b[0], h = b[3] - b[1]; return w >= 5 && w <= 22 && h >= 5 && h <= 22 && w / h > 0.7 && w / h < 1.4; });
+  // 2) drawn squares (outlined checkboxes only; ignore solid filled swatches/bullets and tiny icons)
+  const squares = shapes.rects.filter(b => { if (b.filled) return false; const w = b[2] - b[0], h = b[3] - b[1]; return w >= 7 && w <= 20 && h >= 7 && h <= 20 && w / h > 0.75 && w / h < 1.35; });
   for (const b of squares) {
     if (textIn(b, 0).length) continue;
     const cy = (b[1] + b[3]) / 2;
     const right = L.filter(l => l.rect[0] >= b[2] - 1 && l.rect[0] - b[2] < 40 && Math.abs((l.rect[1] + l.rect[3]) / 2 - cy) < 8).sort((x, y) => x.rect[0] - y.rect[0])[0];
     const lab = right ? right.str.split(BOXCH)[0] : (labelLeft(b, 40)?.str || '');
+    const inCol = squares.filter(s => s !== b && Math.abs(s[0] - b[0]) < 2.5).length >= 2;
+    if (!fieldName(lastPartLeft(lab, !!right)) && !inCol) continue; // unlabelled standalone square is decoration, not a checkbox
     add({ sub: 'check', rect: [b[0] + 0.5, b[1] + 0.5, b[2] - 0.5, b[3] - 0.5], label: lastPartLeft(lab, !!right), why: 'drawn box' });
   }
   function lastPartLeft(s, isRight) { return isRight ? s.split(/\s{3,}/)[0] : lastPart(s); }
@@ -190,6 +199,13 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
       while ((mt = re.exec(it.str))) {
         const x0 = it.x + it.w * mt.index / n, x1 = it.x + it.w * (mt.index + mt[0].length) / n;
         if (x1 - x0 < 18) continue;
+        // dot leaders followed by a page number / code / price (contents page, catalogue index) are NOT form blanks
+        if (/^[.…]+$/.test(mt[0])) {
+          const afterInRun = it.str.slice(mt.index + mt[0].length).trim();
+          const afterOnLine = L.filter(q => q !== l && Math.abs(q.y - l.y) < l.size * 0.4 && q.rect[0] >= x1 - 4 && q.rect[0] - x1 < 48).sort((a, b) => a.rect[0] - b.rect[0])[0]?.str?.trim() || '';
+          const tail = afterInRun || afterOnLine;
+          if (/^(?:p(?:g|age)?\.?\s*)?(?:[A-Z]{0,2}\d{1,4}(?:[-–]\d{1,4})?|[ivxlcdm]{1,6}|[$€£¥]\s*\d[\d.,]*)$/i.test(tail)) continue;
+        }
         const r = [x0, l.y - l.size * 0.22, x1, l.y + l.size * 0.95];
         const offset = Math.max(0, l.str.indexOf(it.str.trim())) + Math.max(0, mt.index - (it.str.length - it.str.trimStart().length));
         let lab = l.str.slice(prevEnd, Math.max(prevEnd, offset)).trim(); prevEnd = offset + mt[0].length;
@@ -224,7 +240,7 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
       }
     }
   }
-  for (const b of shapes.rects) if (!cells.some(c => overlapSmall(c, b) > 0.9 && Math.abs(area(c) - area(b)) < area(b) * 0.1)) cells.push(b);
+  for (const b of shapes.rects) if (!b.filled && !cells.some(c => overlapSmall(c, b) > 0.9 && Math.abs(area(c) - area(b)) < area(b) * 0.1)) cells.push(b);
   const usedLines = [];
   const rowOf = (c) => cells.filter(d => Math.abs(d[1] - c[1]) < 2 && Math.abs(d[3] - c[3]) < 2).sort((x, y) => x[0] - y[0]);
   const isSquare = (c) => squares.some(s => overlapSmall(s, c) > 0.8);
@@ -255,7 +271,7 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
     }
     if (inside.length !== 1 || h > 160) continue;
     const t = inside[0];
-    if (/^[_.\s…]+$/.test(t.str) || BOXCH.test(t.str)) continue;
+    if (/^[_.\s…]+$/.test(t.str) || BOXCH.test(t.str) || t.size >= 13.5) continue; // headings/banners inside boxes are not form fields
     const freeRight = c[2] - t.rect[2], freeBelow = t.rect[1] - c[1];
     const th = t.rect[3] - t.rect[1];
     if (freeBelow >= Math.max(13, th * 1.2) && t.rect[3] > c[3] - Math.max(14, h * 0.45) && t.rect[0] - c[0] < w * 0.5) {
@@ -291,12 +307,14 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
     const r = [top.x0, bot.y + 1, top.x1, top.y + Math.max(9, Math.min(room, 22))];
     let labL = labelLeft([top.x0, top.y, top.x1, top.y + 12], 60);
     let lab = labL ? lastPart(labL.str) : '';
+    // a wide section divider rule with no colon/form label on the left is layout chrome, not a form blank
+    if (stack.length === 1 && top.x1 - top.x0 >= pageW * 0.7 && !(/:\s*$/.test(lab) || FORMWORD.test(fieldName(lab)))) continue;
     // a caption under the line ("Inspector signature", "Date"): short, no figures, and not under a page-wide rule
-    if (!fieldName(lab) && top.x1 - top.x0 < pageW * 0.75) {
+    if (!fieldName(lab) && top.x1 - top.x0 < pageW * 0.65) {
       const cp = labelBelow([top.x0, bot.y, top.x1, bot.y + 1]), cap = cp?.str || '';
       // (a rule over a table's heading row has several phrases under it: not a caption)
       const row = cp ? L.filter(q => Math.abs(q.y - cp.y) < 2 && q.rect[0] < top.x1 && q.rect[2] > top.x0) : [];
-      if (cap.length <= 32 && !/\d/.test(cap) && row.length === 1 && cp.rect[0] - top.x0 < 20) lab = cap;
+      if (cap.length <= 32 && !/\d/.test(cap) && row.length === 1 && cp.rect[0] - top.x0 < 20 && (cp.size <= 11 || FORMWORD.test(cap))) lab = cap;
     }
     if (!fieldName(lab) && stack.length > 1) lab = labelAbove(r)?.str || '';
     if (!fieldName(lab)) continue;
@@ -311,10 +329,9 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
   // what is already a field, and anything sitting on text
   // a page of running text (a paper, a report) is not a form: only proposals that look like a form's survive there
   const longP = L.filter(q => q.str.split(/\s+/).length >= 8).length, prose = longP >= 12 && longP >= L.length * 0.3;
-  const FORMWORD = /\b(name|date|signature|signed|sign|title|phone|tel|e-?mail|address|company|customer|supplier|part|lot|qty|quantity|inspector|inspected|approved|checked|reviewed|by|no\.?|number|rev|revision|serial|order|p\.?o\.?|remarks?|comments?|notes?|result|pass|fail|accept|reject|yes|no)\b/i;
   const labelOk = (p) => {
     const t = fieldName(p.label), letters = (t.match(/\p{L}/gu) || []).length;
-    if (p.sub === 'check' && !t) return true; // a box with no words beside it is still a box
+    if (p.sub === 'check' && p.why === 'box character' && !t) return true; // an explicit Unicode checkbox character
     if (letters < 2 || (t.replace(/[^\p{L}\s]/gu, '').length) / Math.max(1, t.length) < 0.6) return false;
     if (t.split(/\s+/).length > (p.inTable ? 8 : 6)) return false;
     if (prose && !(/:\s*$/.test(String(p.label).trim()) || FORMWORD.test(t) || p.sub === 'check')) return false;
@@ -338,7 +355,7 @@ export async function findFields(onProgress) {
   for (const e of S.pages) for (const o of e.objs) if (o.type === 'field') taken.add(o.name);
   // the document as it would be saved: a form built here (text boxes, lines, boxes on a blank page) counts too
   onProgress?.('Reading the pages…');
-  const { buildPdf } = await import('./save.js?v=2.48.1'), { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.48.1');
+  const { buildPdf } = await import('./save.js?v=3.0.0'), { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.0.0');
   const built = await buildPdf({});
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: built.bytes }).promise;
   try {

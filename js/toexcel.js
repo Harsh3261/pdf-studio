@@ -2,36 +2,62 @@
 // pieces of a line set apart (table cells, label … value) go into columns found from where the page's multi-part
 // rows line up – so tables land cell for cell. Numbers become real numbers (1,250.50 → 1250.5; (3.20) → −3.2;
 // 12.5 % → 12.5; $1,200 → 1200), bold lines stay bold. Pictures, drawings and colours are not carried over.
-import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=2.48.1';
-import { linesFromContent } from './state.js?v=2.48.1';
-import { identifyFont } from './fontid.js?v=2.48.1';
-import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=2.48.1';
+import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=3.0.0';
+import { linesFromContent } from './state.js?v=3.0.0';
+import { identifyFont } from './fontid.js?v=3.0.0';
+import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=3.0.0';
 
 // a cell's text → a number when it is one
 // alone: the only piece on its line (not a table cell) – a number in brackets there is a reference dimension on a drawing,
 // “(1.575)” inches under 40.00 mm, not a negative amount (2.46.9); in a table it stays an accountant's negative
 export function cellValue(t, alone = false) {
-  const s = String(t).trim(); if (!s) return '';
-  if (alone && /^\(\s*[\d.,]+\s*\)$/.test(s) && !/\d[, ]\d{3}\b/.test(s)) return s;
-  const m = /^(\(?)\s*([-+−]?)\s*[$€£¥]?\s*([\d]{1,3}(?:[,  ]\d{3})+|\d+)?([.,]\d+)?\s*(%?)\s*(\)?)$/.exec(s);
-  if (!m || (!m[3] && !m[4])) return s;
-  if (/^0\d/.test(m[3] || '') && !m[4]) return s; // 007, part numbers: keep as text
-  if (m[1] && !m[6]) return s;
-  let int = (m[3] || '0').replace(/[,  ]/g, ''), dec = m[4] || '';
+  const s = String(t).replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '').trim(); if (!s) return '';
+  if (alone && /^\(\s*[\d.,]+\s*\)$/.test(s) && !/\d[, \u00A0\u202F]\d{3}\b/.test(s)) return s;
+  // scientific notation (e.g. 1.5e-3, -2.4E+05)
+  if (/^[-+−–]?(?:\d+\.?\d*|\.\d+)[eE][-+−]?\d+$/.test(s)) {
+    const v = Number(s.replace(/[−–]/g, '-'));
+    if (isFinite(v)) return v;
+  }
+  // engineering fractions (e.g. 7/16, 1-7/16, 1 3/8) with binary denominators (2, 4, 8, 16, 32, 64) so dates stay text
+  const fm = /^([-+−–])?\s*(?:([1-9]\d{0,2})[\s\-])?([1-9]\d{0,2})\s*\/\s*(2|4|8|16|32|64)$/.exec(s);
+  if (fm) {
+    const whole = fm[2] ? +fm[2] : 0, num = +fm[3], den = +fm[4];
+    if (!fm[2] || num < den) {
+      const v = whole + num / den;
+      return fm[1] && fm[1] !== '+' ? -v : v;
+    }
+  }
+  const m = /^(\(?)\s*([-+−–]?)\s*(?:(?:US|CA|AU)?[$€£¥₹])?\s*([-+−–]?)\s*([\d]{1,3}(?:[, \u00A0\u202F]\d{3})+|\d+)?([.,]\d+)?\s*(%?)\s*(\)?)$/.exec(s);
+  if (!m || (!m[4] && !m[5])) return s;
+  if (m[2] && m[3]) return s; // double sign
+  if (!!m[1] !== !!m[7]) return s; // unmatched parenthesis (e.g. "1)")
+  if (/^0\d/.test(m[4] || '') && !m[5]) return s; // 007, part numbers: keep as text
+  let int = (m[4] || '0').replace(/[, \u00A0\u202F]/g, ''), dec = m[5] || '';
   // "1,250" with a comma and three digits is a thousands separator; "12,5" (one or two digits) is a decimal comma
   if (dec.startsWith(',')) dec = '.' + dec.slice(1);
   const v = +(int + dec); if (!isFinite(v)) return s;
-  return (m[1] && m[6]) || m[2] === '-' || m[2] === '−' ? -v : v;
+  const sign = m[2] || m[3];
+  return (m[1] && m[7]) || sign === '-' || sign === '−' || sign === '–' ? -v : v;
 }
 const fixSym = (t) => t.replace(/[\uF000-\uF0FF]/g, (c) => ({ 0xF0B7: '•', 0xF0A7: '▪', 0xF0D8: '➢', 0xF0FC: '✓' })[c.charCodeAt(0)] || '•');
 function splitLine(L) {
   const parts = []; let cur = null, end = -Infinity;
   for (const it of L.items) {
     if (!it.str.trim()) continue;
-    if (cur && it.x - end > L.size * 1.2) cur = null;
+    const gap = cur ? it.x - end : 0;
+    const numSplit = cur && gap > L.size * 0.65 && (typeof cellValue(cur.str) === 'number' || typeof cellValue(it.str) === 'number');
+    if (cur && (gap > L.size * 1.2 || numSplit)) cur = null;
     if (!cur) { cur = { str: '', x0: it.x, x1: it.x, fontName: it.fontName || L.fontName, size: it.size || L.size }; parts.push(cur); }
     if (cur.str && it.x - end > L.size * 0.15 && !/\s$/.test(cur.str)) cur.str += ' ';
     cur.str += it.str; end = it.x + it.w; cur.x1 = end;
+  }
+  // dual-unit engineering dimensions: "10.87 (.428)" → two positive numeric cells (10.87 and .428, not accounting negative)
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const pt = parts[i], raw = pt.str.trim();
+    const dm = /^([-+−–]?(?:\d+(?:\.\d+)?|\.\d+))\s*\(\s*(\d+(?:\.\d+)?|\.\d+)\s*\)$/.exec(raw);
+    if (!dm) continue;
+    const mid = pt.x0 + (pt.x1 - pt.x0) * (dm[1].length / raw.length);
+    parts.splice(i, 1, { ...pt, str: dm[1], x1: mid }, { ...pt, str: dm[2], x0: mid });
   }
   // dot leaders (a contents page, a price list – 2.46.9): the pieces either side are cells of their own, not one long
   // cell with the dots in it
@@ -64,16 +90,17 @@ function splitLine(L) {
   }
   return parts;
 }
-export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
+export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null } = {}) { // pageNo: the pages' own numbers when only some are exported
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const sheets = []; let cells = 0, numbers = 0, empty = 0;
   try {
     for (let pn = 1; pn <= pdf.numPages; pn++) {
       onProgress?.(`Page ${pn} of ${pdf.numPages}…`);
+      if (pn % 4 === 0) await new Promise(r => setTimeout(r, 0));
       const page = await pdf.getPage(pn);
       await page.getOperatorList(); // its fonts (bold / regular)
       const lines = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim());
-      if (!lines.length) { empty++; sheets.push({ name: `Page ${pn}`, rows: [['(no text on this page – a picture or scan; use Searchable (OCR) first)']], widths: [60] }); page.cleanup(); continue; }
+      if (!lines.length) { empty++; sheets.push({ name: `Page ${pageNo?.[pn - 1] ?? pn}`, rows: [['(no text on this page – a picture or scan; use Searchable (OCR) first)']], widths: [60] }); page.cleanup(); continue; }
       const fcache = new Map();
       const bold = (name) => { if (!fcache.has(name)) { let fi = null; try { fi = page.commonObjs.get(name); } catch { } fcache.set(name, !!identifyFont(fi?.name || '', fi || {}, '').bold); } return fcache.get(name); };
       // rows: lines on one baseline, top to bottom
@@ -114,18 +141,26 @@ export async function pdfToXlsx(pdfBytes, { onProgress } = {}) {
         let lastK = -1;
         for (const sg of r.segs) {
           // a value after its "Label:" goes in the next column (labels of different lengths still line up)
-          const k = sg.kv === 'value' ? lastK + 1 : sg.kv === 'label' ? Math.max(colOf(sg, true), lastK + 1) : sg.kv === 'pre' ? Math.max(colOf(sg, true), lastK + 1) : Math.max(colOf(sg, r.segs.length === 1), lastK + 1 > 0 && r.segs.some(x => x.kv) ? lastK + 1 : 0);
-          lastK = k; while (widths.length <= k) widths.push(6); const v = cellValue(fixSym(sg.str), r.segs.length === 1), b = bold(sg.fontName);
+          let k = sg.kv === 'value' ? lastK + 1 : sg.kv === 'label' ? Math.max(colOf(sg, true), lastK + 1) : sg.kv === 'pre' ? Math.max(colOf(sg, true), lastK + 1) : Math.max(colOf(sg, r.segs.length === 1), lastK + 1 > 0 && r.segs.some(x => x.kv) ? lastK + 1 : 0);
+          const v = cellValue(fixSym(sg.str), r.segs.length === 1), b = bold(sg.fontName);
           const prev = row[k];
-          if (prev != null && prev !== '') { const pv = typeof prev === 'object' ? prev.v : prev; row[k] = { v: String(pv) + ' ' + fixSym(sg.str), s: b ? S_BOLD : 0 }; }
+          // never concatenate two separate numeric cells into a text string if a column collision occurs
+          if (prev != null && prev !== '' && (typeof v === 'number' || typeof (typeof prev === 'object' ? prev.v : prev) === 'number')) k = Math.max(k + 1, lastK + 1);
+          lastK = k; while (widths.length <= k) widths.push(6);
+          const cur = row[k];
+          if (cur != null && cur !== '') { const pv = typeof cur === 'object' ? cur.v : cur; row[k] = { v: String(pv) + ' ' + fixSym(sg.str), s: b ? S_BOLD : 0 }; }
           else if (typeof v === 'number' && /%\s*\)?$/.test(sg.str.trim())) row[k] = { v: v / 100, s: /[.,]\d/.test(sg.str) ? 11 : 10 }; // 12.5 % → 0.125 shown 12.50 %
           else row[k] = b ? { v, s: S_BOLD } : typeof v === 'number' && decStyle(sg.str) ? { v, s: decStyle(sg.str) } : v;
-          if (typeof v === 'number') numbers++; cells++;
           widths[k] = Math.max(widths[k], Math.min(60, String(sg.str).length + 2));
         }
-        out.push(Array.from(row, x => x ?? ''));
+        const finalRow = Array.from(row, x => x ?? '');
+        for (const c of finalRow) {
+          const cv = c && typeof c === 'object' ? c.v : c;
+          if (cv !== '' && cv != null) { cells++; if (typeof cv === 'number') numbers++; }
+        }
+        out.push(finalRow);
       }
-      sheets.push({ name: `Page ${pn}`, rows: out, widths });
+      sheets.push({ name: `Page ${pageNo?.[pn - 1] ?? pn}`, rows: out, widths });
       page.cleanup();
     }
   } finally { await pdf.destroy(); }

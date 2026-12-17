@@ -1,8 +1,9 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=2.48.1';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, bLabel, SCRIPT, scriptShift } from './state.js?v=2.48.1';
-import * as SH from './shapes.js?v=2.48.1';
-import * as Measure from './measure.js?v=2.48.1';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.0.0';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, SCRIPT, scriptShift } from './state.js?v=3.0.0';
+import * as ScanInk from './scanink.js?v=3.0.0';
+import * as SH from './shapes.js?v=3.0.0';
+import * as Measure from './measure.js?v=3.0.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -71,7 +72,7 @@ export const setHitPad = (v) => { HP = v; };
 // the page's own box: an edit's white cover never shows past the page's edge (2.43.4: text set right at the page's
 // side had its cover's padding poke out as a white tab beside the page)
 let PAGE = null; export const setPageBox = (v) => { PAGE = v || null; };
-let SEL = null; export const setSelectedId = (id) => { SEL = id || null; }; // (the item chosen: a balloon shows where its text was read)
+let SEL = null; export const setSelectedId = (id) => { SEL = id || null; };
 const inPage = (r) => PAGE ? [Math.max(r[0], PAGE[0]), Math.max(r[1], PAGE[1]), Math.min(r[2], PAGE[2]), Math.min(r[3], PAGE[3])] : r;
 // (2.46.5: a cover built from the picture under it is shown as that picture, while it is still in its own place)
 export const patchOf = (o) => o.coverImg && o.cover && o.coverImg.r.every((v, i) => Math.abs(v - o.cover[i]) < 0.05) ? o.coverImg : null;
@@ -118,7 +119,7 @@ function textGroup(o, g) {
       const jw = o.align === 'justify' && !L.end && nsp ? (f.W - 1 - ind - L.w) / nsp : 0;
       const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : ind, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre', ...(jw > 0 ? { 'word-spacing': jw } : {}) }, tg);
       let sh = 0; // (superscript / subscript: smaller, moved up or down; dy is relative, so each part undoes the one before)
-      for (const sg of L.segs) { const cf = cssFont(segFace(o, sg)), want = scriptShift(sg, o.size); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style, ...(sg.c ? { fill: sg.c } : {}), ...(sg.sup || sg.sub ? { 'font-size': o.size * SCRIPT.k } : {}), ...(want !== sh ? { dy: sh - want } : {}) }, t); sh = want; ts.textContent = sg.t; }
+      for (const sg of L.segs) { const cf = cssFont(segFace(o, sg)), want = scriptShift(sg, o.size); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style, ...(sg.u ? { 'text-decoration': 'underline' } : {}), ...(sg.c ? { fill: sg.c } : {}), ...(sg.sup || sg.sub ? { 'font-size': o.size * SCRIPT.k } : {}), ...(want !== sh ? { dy: sh - want } : {}) }, t); sh = want; ts.textContent = sg.t; }
     });
     if (!o.text && o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: accentColor(.06), stroke: accentColor(), 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg); }
     return tg;
@@ -132,6 +133,7 @@ function textGroup(o, g) {
     const t = svgEl('text', {
       x: o.align === 'center' ? Math.max(0, (f.W - measure(ln, o)) / 2) : ind, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'font-family': `"${cf.family}"`,
       ...(jw > 0 ? { 'word-spacing': jw } : {}),
+      ...(o.underline ? { 'text-decoration': 'underline' } : {}),
       'font-weight': cf.weight, 'font-style': cf.style, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre',
       ...(o.outline ? { stroke: o.outline, 'stroke-width': o.size * 0.06, 'stroke-linejoin': 'round' } : {}),
     }, tg);
@@ -190,7 +192,7 @@ export function drawObj(o, g, entry, covered) {
       const d = SH.toSvgD([['M', x1, y1], ['L', x2, y2], ...(o.arrow ? SH.arrowHead(x1, y1, x2, y2, o.width) : [])]);
       if (o.edge) svgEl('path', { d, stroke: o.edge, 'stroke-width': o.width + 2, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
       svgEl('path', { d, stroke: o.color, 'stroke-width': o.width, 'stroke-opacity': op, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-      hitPath(d, o.width + (o.edge ? 2 : 0), root, false);
+      if (!o.base) hitPath(d, o.width + (o.edge ? 2 : 0), root, false);
       break;
     }
     case 'note': {
@@ -225,7 +227,7 @@ export function drawObj(o, g, entry, covered) {
       if (!o.coverDrawn) coverRect(o, {}, root);
     // fallthrough
     case 'text':
-      if (o.id !== S.editingId || o.spans || S.editDocked) textGroup(o, root); // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
+      if (o.id !== S.editingId || o.spans || S.editDocked) { const pic = entry && o.scan ? ScanInk.picture(o, entry) : null; if (pic) for (const q of pic.pics) { const im = svgEl('image', { x: q.r[0], y: q.r[1], width: q.r[2] - q.r[0], height: q.r[3] - q.r[1], preserveAspectRatio: 'none', opacity: op, class: 'scan-look', transform: `translate(0 ${q.r[1] + q.r[3]}) scale(1 -1)`, style: 'pointer-events:none' }, root); im.setAttribute('href', q.url); } else textGroup(o, root); } // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
       // a line pushed down (Flow) that no longer fits: marked on screen (never saved)
       if (o.over || o.clash) { // (marked in words too, not by colour alone)
         svgEl('rect', { x: o.rect[0] - 1, y: o.rect[1] - 1, width: o.rect[2] - o.rect[0] + 2, height: o.rect[3] - o.rect[1] + 2, fill: 'rgba(220,40,40,.08)', stroke: '#d42828', 'stroke-width': 1.2, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'flow-over', style: 'pointer-events:none' }, root);
@@ -254,12 +256,11 @@ export function drawObj(o, g, entry, covered) {
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, root);
       const d = Math.min(f.W, f.H), r = d / 2;
       svgEl('circle', { cx: f.W / 2, cy: f.H / 2, r: r - 0.75, fill: o.color || 'none', ...(o.color && o.alpha != null && o.alpha < 1 ? { 'fill-opacity': o.alpha } : {}), stroke: o.edge || '#ffffff', 'stroke-width': 1.5 }, tg);
-      const lab = o.balloon ? bLabel(o) : String(o.n), fs = markerFont(lab, d);
+      const lab = String(o.n), fs = markerFont(lab, d);
       // tilt (2.40.3): the number turned freely inside its circle, degrees (a dimension drawn at an angle)
       const t = svgEl('text', { x: f.W / 2, y: f.H / 2 + fs * 0.36, 'text-anchor': 'middle', fill: o.ink || '#ffffff', 'font-size': fs, 'font-family': '"Arimo"', 'font-weight': 700, ...(o.tilt ? { transform: `rotate(${o.tilt} ${f.W / 2} ${f.H / 2})` } : {}) }, tg);
       t.textContent = lab;
       // chosen: where its dimension was read on the drawing (2.43.6) – a wrong read is seen at once
-      if (o.balloon && o.readAt && (SEL === o.id || S.balloonShown === o.id)) { const q = o.readAt; svgEl('rect', { x: q[0] - 1.5, y: q[1] - 1.5, width: q[2] - q[0] + 3, height: q[3] - q[1] + 3, fill: 'rgba(37,99,235,.10)', stroke: '#2563eb', 'stroke-width': 1.2, 'stroke-dasharray': '3 2', 'vector-effect': 'non-scaling-stroke', class: 'read-at', 'data-read-at': '', style: 'pointer-events:none' }, root); }
       hitRect(o.rect, root);
       break;
     }
@@ -305,6 +306,17 @@ export function reflowPage(entry, print = false) {
     const bottom = empty(t) ? (t.below ? t.rect[3] + (t.gap ?? 4) : t.rect[3]) : t.rect[1];
     const dy = (bottom - (o.gap ?? 4)) - o.rect[3];
     if (Math.abs(dy) > 0.01) { translateObj(o, 0, dy); moved = true; }
+  }
+  if (entry.report === 'title' && entry.blank?.h) {
+    const vis = entry.objs.filter(o => !empty(o));
+    if (vis.length) {
+      const top = Math.max(...vis.map(o => o.rect[3])), bot = Math.min(...vis.map(o => o.rect[1]));
+      const dy = (entry.blank.h / 2) - (top + bot) / 2;
+      if (Math.abs(dy) > 0.5) {
+        for (const o of entry.objs) translateObj(o, 0, dy);
+        moved = true;
+      }
+    }
   }
   return moved;
 }

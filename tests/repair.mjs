@@ -95,7 +95,7 @@ async function run(mobile) {
   };
   const save = async (name) => {
     await p.click('#btnSave'); await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 60000 });
-    if (!/Ready/.test(await p.textContent('.save-status'))) return null;
+    if (!/Ready|Saved to Recents/.test(await p.textContent('.save-status'))) return null;
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
     const f = `${OUT}/${name}`; await dl.saveAs(f); await p.click('#sheetClose').catch(() => { }); return f;
   };

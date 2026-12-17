@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=2.48.1';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.0.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -97,7 +97,7 @@ try { document.fonts?.addEventListener('loadingdone', () => { MW.clear(); MWgen+
 let FL = null, FLat = -1;
 const faceLoaded = (f) => {
   const fs = document.fonts; if (!fs) return true;
-  if (!FL || FLat !== fs.size) { FL = new Set(); for (const x of fs) if (x.status === 'loaded') { const fam = x.family.replace(/["']/g, ''), wt = String(x.weight).replace('normal', '400').replace('bold', '700'), st = x.style === 'oblique' ? 'italic' : x.style; for (const w of / /.test(wt) ? ['400', '700'] : [wt]) FL.add(`${fam}|${w}|${st}`); } FLat = fs.size; }
+  if (!FL || FLat !== fs.size) { FL = new Set(); for (const x of fs) if (x.status === 'loaded' && !/^U\+2190/i.test(x.unicodeRange || '')) { const fam = x.family.replace(/["']/g, ''), wt = String(x.weight).replace('normal', '400').replace('bold', '700'), st = x.style === 'oblique' ? 'italic' : x.style; for (const w of / /.test(wt) ? ['400', '700'] : [wt]) FL.add(`${fam}|${w}|${st}`); } FLat = fs.size; }
   const w = String(f.weight) === 'bold' ? '700' : String(f.weight) === 'normal' ? '400' : String(f.weight);
   if (FL.has(`${f.family}|${w}|${f.style}`)) return true;
   // a family not from a font file (a system font): nothing to wait for
@@ -145,7 +145,7 @@ function layoutLines0(o) {
 // Rich text: o.spans = [{t, b, i, c, sup, sub}] — bold, italic, colour, superscript / subscript (2.46.9) on any part of the text (descriptions; and, 2.41.2, any
 // text box or edited line/paragraph); one family and size for the box. A part whose face the family lacks (a PDF's own
 // font usually has no bold) is set in the family's look-alike, which has it.
-export const richOf = (o) => o.spans && o.spans.length ? o.spans : [{ t: o.text || '', b: !!o.bold, i: !!o.italic }];
+export const richOf = (o) => o.spans && o.spans.length ? o.spans : [{ t: o.text || '', b: !!o.bold, i: !!o.italic, ...(o.underline ? { u: true } : {}) }];
 export function segFace(o, sg) {
   const f = FAMILIES[famOf(o)], want = (sg.b ? 1 : 0) + (sg.i ? 2 : 0);
   let family = famOf(o);
@@ -155,14 +155,14 @@ export function segFace(o, sg) {
 // superscript / subscript: smaller, raised (or lowered) – the proportions word processors use
 export const SCRIPT = { k: 0.62, up: 0.34, down: 0.14 };
 export const scriptShift = (sg, size) => sg.sup ? size * SCRIPT.up : sg.sub ? -size * SCRIPT.down : 0;
-const sameStyle = (a, b) => !!a.b === !!b.b && !!a.i === !!b.i && (a.c || null) === (b.c || null) && !!a.sup === !!b.sup && !!a.sub === !!b.sub;
+const sameStyle = (a, b) => !!a.b === !!b.b && !!a.i === !!b.i && !!a.u === !!b.u && (a.c || null) === (b.c || null) && !!a.sup === !!b.sup && !!a.sub === !!b.sub;
 export function normSpans(sp) {
   const out = [];
-  for (const z of sp) { if (!z.t) continue; const l = out[out.length - 1]; if (l && sameStyle(l, z)) l.t += z.t; else out.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}), ...(z.sup ? { sup: true } : z.sub ? { sub: true } : {}) }); }
+  for (const z of sp) { if (!z.t) continue; const l = out[out.length - 1]; if (l && sameStyle(l, z)) l.t += z.t; else out.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.u ? { u: true } : {}), ...(z.c ? { c: z.c } : {}), ...(z.sup ? { sup: true } : z.sub ? { sub: true } : {}) }); }
   return out;
 }
 // per-character styles ↔ spans
-const charsOf = (sp) => { const a = []; for (const z of sp) for (const ch of z.t) a.push({ t: ch, b: z.b, i: z.i, c: z.c, sup: z.sup, sub: z.sub }); return a; };
+const charsOf = (sp) => { const a = []; for (const z of sp) for (const ch of z.t) a.push({ t: ch, b: z.b, i: z.i, u: z.u, c: z.c, sup: z.sup, sub: z.sub }); return a; };
 // the text was typed over (old → new): what was kept keeps its style; what was typed takes the style of the letter before it
 export function spansAfterEdit(sp, oldT, newT) {
   const A = charsOf(sp), o = [...oldT], n = [...newT];
@@ -172,18 +172,18 @@ export function spansAfterEdit(sp, oldT, newT) {
   const st = A[p - 1] || A[p + (o.length - p - q)] || A[0] || {};
   // (a space typed after a superscript – “4th ” – goes back to the line, and so does what follows it)
   let scr = !!(st.sup || st.sub);
-  const mid = n.slice(p, n.length - q).map(ch => { if (/\s/.test(ch)) scr = false; return { t: ch, b: st.b, i: st.i, c: st.c, ...(scr ? { sup: st.sup, sub: st.sub } : {}) }; });
+  const mid = n.slice(p, n.length - q).map(ch => { if (/\s/.test(ch)) scr = false; return { t: ch, b: st.b, i: st.i, u: st.u, c: st.c, ...(scr ? { sup: st.sup, sub: st.sub } : {}) }; });
   return normSpans([...A.slice(0, p), ...mid, ...A.slice(o.length - q)]);
 }
-// set a style (k: 'b' | 'i' | 'c' | 'sup' | 'sub') on the characters [a, z) (code-unit offsets of the text, as a text box's selection)
+// set a style (k: 'b' | 'i' | 'u' | 'c' | 'sup' | 'sub') on the characters [a, z) (code-unit offsets of the text, as a text box's selection)
 export function styleRange(o, a, z, k, v) {
-  const text = o.text || ''; const A = charsOf(o.spans?.length ? o.spans : [{ t: text, b: !!o.bold, i: !!o.italic, c: null }]);
+  const text = o.text || ''; const A = charsOf(o.spans?.length ? o.spans : [{ t: text, b: !!o.bold, i: !!o.italic, u: !!o.underline, c: null }]);
   const other = k === 'sup' ? 'sub' : k === 'sub' ? 'sup' : null; // (one or the other)
   let u = 0; A.forEach(ch => { const s0 = u; u += ch.t.length; if (s0 >= a && s0 < z) { ch[k] = v || undefined; if (v && other) ch[other] = undefined; } });
   if (!o.spans?.length) A.forEach(ch => { ch.c = ch.c || undefined; });
   o.spans = normSpans(A);
   // the box's own style stays as its default; a single all-plain span in the box colour is no rich text at all
-  if (o.spans.length <= 1 && !o.spans.some(x => (x.c && x.c !== o.color) || x.sup || x.sub)) { const x = o.spans[0] || {}; o.bold = !!x.b; o.italic = !!x.i; delete o.spans; }
+  if (o.spans.length <= 1 && !o.spans.some(x => (x.c && x.c !== o.color) || x.sup || x.sub)) { const x = o.spans[0] || {}; o.bold = !!x.b; o.italic = !!x.i; o.underline = !!x.u; delete o.spans; }
 }
 // is the style on for all of [a, z)?
 export function styleAll(o, a, z, k) {
@@ -195,14 +195,14 @@ export function styleAll(o, a, z, k) {
 // o.wrapW, the first line indented by o.indent; each line knows if a paragraph ends there (not stretched when justified).
 export function layoutRich(o) {
   const toks = [];
-  for (const sp of richOf(o)) for (const part of sp.t.split(/(\n|\s+)/)) if (part) toks.push({ t: part, b: !!sp.b, i: !!sp.i, c: sp.c, sup: !!sp.sup, sub: !!sp.sub, nl: part === '\n' });
+  for (const sp of richOf(o)) for (const part of sp.t.split(/(\n|\s+)/)) if (part) toks.push({ t: part, b: !!sp.b, i: !!sp.i, u: !!sp.u, c: sp.c, sup: !!sp.sup, sub: !!sp.sub, nl: part === '\n' });
   const w = (t, sg) => measure(t, segFace(o, sg));
   const lines = []; let cur = [], cw = 0;
   const W = () => o.wrapW - (!lines.length && o.indent ? o.indent : 0);
   const push = (end) => {
     while (cur.length && !cur[cur.length - 1].t.trim()) { cw -= w(cur[cur.length - 1].t, cur[cur.length - 1]); cur.pop(); }
     const segs = [];
-    for (const s of cur) { const l = segs[segs.length - 1]; if (l && sameStyle(l, s)) l.t += s.t; else segs.push({ t: s.t, b: s.b, i: s.i, c: s.c, sup: s.sup, sub: s.sub }); }
+    for (const s of cur) { const l = segs[segs.length - 1]; if (l && sameStyle(l, s)) l.t += s.t; else segs.push({ t: s.t, b: s.b, i: s.i, u: s.u, c: s.c, sup: s.sup, sub: s.sub }); }
     lines.push({ segs, w: Math.max(0, cw), end }); cur = []; cw = 0;
   };
   for (const tk of toks) {
@@ -239,12 +239,11 @@ export const S = {
   dirty: false,
   marks: {},         // header & footer, watermark (marks.js)
   bookmarks: undefined, bmEdited: false, docInfo: null, // docinfo.js
-  isir: null,        // ISIR report header (isir.js)
 };
 
 // ---------- history ----------
 const undoStack = [], redoStack = [];
-const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo, isir: S.isir });
+const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo });
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 export function emit(kind = 'objs', detail) { S.dirty = true; for (const f of listeners) f(kind, detail); }
@@ -252,7 +251,7 @@ export function checkpoint() {
   undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift();
   redoStack.length = 0;
 }
-function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null; S.isir = s.isir || null; emit('all'); }
+function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null; emit('all'); }
 // Every Undo / Redo must visibly do something: steps recorded by an action that then changed nothing (a tap that drew
 // nothing, a value set to what it was) are skipped.
 const sameAs = (a, b) => { const k = (x) => JSON.stringify(x, (_, v) => v instanceof Map ? ['M', [...v]] : v instanceof Set ? ['S', [...v]] : ArrayBuffer.isView(v) ? ['U', v.length] : v); return k(a) === k(b); };
@@ -372,20 +371,23 @@ export function linesFromContent(tc) {
     }
     // merge runs on the same baseline into lines
     const lines = [];
+    const MARK_RE = /^[®™℠©*†‡§]+$/;
     for (const r of runs) {
       if (!r.str.trim() && !lines.length) continue;
       const L = lines[lines.length - 1];
       // a "space" as wide as a column gap (tables written as one run per row): the row's cells are separate lines
       if (!r.str.trim() && r.w > r.size * 1.6) { if (L) L.eol = true; continue; }
-      // a small run raised or lowered next to the line (the “th” of 4th, a footnote mark, the 2 of H2O, 2.46.9): part of
-      // the line, marked as superscript / subscript, instead of a line of its own
-      const dyS = L ? (r.y - L.y) / L.size : 0, small = L && r.size < L.size * 0.86 && r.size > L.size * 0.4;
-      const scr = L && L.angle === 0 && r.angle === 0 && small && !L.eol && r.str.trim() && (dyS > 0.12 && dyS < 0.6 ? 'sup' : dyS < -0.06 && dyS > -0.35 ? 'sub' : null);
+      // a small run raised or lowered next to the line (the “th” of 4th, ® / ™ marks, a footnote mark, the 2 of H2O):
+      // part of the line, marked as superscript / subscript, instead of a line of its own
+      const tr = r.str.trim(), isMark = MARK_RE.test(tr);
+      const dyS = L ? (r.y - L.y) / L.size : 0;
+      const small = L && (isMark ? (r.size < L.size * 0.95 && r.size >= L.size * 0.2) : (r.size < L.size * 0.86 && r.size > L.size * 0.4));
+      const scr = L && L.angle === 0 && r.angle === 0 && small && (!L.eol || isMark) && tr && (dyS > (isMark ? -0.08 : 0.12) && dyS < (isMark ? 0.88 : 0.6) ? 'sup' : dyS < -0.06 && dyS > -0.35 ? 'sub' : null);
       if (scr) {
         const gap = r.x - (L.x + L.w);
-        if (gap > -L.size * 0.3 && gap < L.size * 0.6) {
+        if (gap > -L.size * 0.35 && gap < L.size * (isMark ? 0.85 : 0.6)) {
           L.items.push({ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size, [scr]: true });
-          L.str += r.str; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol; L.scripts = (L.scripts || 0) + 1;
+          L.str += r.str; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = isMark ? false : r.eol; L.scripts = (L.scripts || 0) + 1;
           continue;
         }
       }
@@ -399,13 +401,14 @@ export function linesFromContent(tc) {
           continue;
         }
       }
-      if (!r.str.trim()) { if (L) L.eol = L.eol || r.eol; continue; }
+      if (!tr) { if (L) L.eol = L.eol || r.eol; continue; }
       // the mark written before its word (a running head “Brand®” whose ® comes first): the lone small raised run
       // just before becomes this line's superscript instead of a line of its own
-      if (L && L.items.length === 1 && L.angle === 0 && r.angle === 0 && L.size < r.size * 0.86 && L.size > r.size * 0.4 && !L.scripts && L.str.trim().length <= 3 && r.str.trim().length >= 2) { // (a mark – ®, TM, 1 – before a word; not a tolerance next to an asterisk)
-        const dy = (L.y - r.y) / r.size, k = dy > 0.12 && dy < 0.6 ? 'sup' : dy < -0.06 && dy > -0.35 ? 'sub' : null;
+      const lTr = L ? L.str.trim() : '', lMark = L && MARK_RE.test(lTr);
+      if (L && L.items.length === 1 && L.angle === 0 && r.angle === 0 && L.size < r.size * (lMark ? 0.95 : 0.86) && L.size >= r.size * (lMark ? 0.2 : 0.4) && !L.scripts && lTr.length <= 3 && tr.length >= 2) { // (a mark – ®, TM, 1 – before a word; not a tolerance next to an asterisk)
+        const dy = (L.y - r.y) / r.size, k = dy > (lMark ? -0.08 : 0.12) && dy < (lMark ? 0.88 : 0.6) ? 'sup' : dy < -0.06 && dy > -0.35 ? 'sub' : null;
         const after = L.x - (r.x + r.w), before = r.x - (L.x + L.w);
-        if (k && (after > -r.size * 0.3 && after < r.size * 0.6 || before > -r.size * 0.3 && before < r.size * 0.3)) {
+        if (k && (after > -r.size * 0.35 && after < r.size * (lMark ? 0.85 : 0.6) || before > -r.size * 0.35 && before < r.size * 0.35)) {
           const m = { ...L.items[0], size: L.size, [k]: true }, own = { str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size };
           const x0 = Math.min(r.x, L.x), its = m.x < r.x ? [m, own] : [own, m];
           lines[lines.length - 1] = { str: its.map(i => i.str).join(''), x: x0, y: r.y, w: Math.max(r.x + r.w, L.x + L.w) - x0, size: r.size, angle: 0, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: its, scripts: 1 };
@@ -413,6 +416,31 @@ export function linesFromContent(tc) {
         }
       }
       lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size }] });
+    }
+    // post-pass: attach orphan ® / ™ / ℠ marks emitted out of stream order to the host line they sit on/beside
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const m = lines[i], mt = m.str.trim();
+      if (m.angle !== 0 || m.items.length !== 1 || !/^[®™℠]+$/.test(mt)) continue;
+      let best = null, bd = Infinity;
+      for (const h of lines) {
+        if (h === m || h.angle !== 0 || h.str.trim().length < 2 || m.size >= h.size * 0.98 || m.size < h.size * 0.18) continue;
+        const dy = (m.y - h.y) / h.size;
+        if (dy < -0.1 || dy > 0.92) continue;
+        const gapEnd = m.x - (h.x + h.w), insideX = m.x >= h.x - h.size * 0.2 && m.x <= h.x + h.w + h.size * 0.85;
+        if (!insideX) continue;
+        const d = Math.abs(gapEnd) + Math.abs(dy - 0.35) * h.size;
+        if (d < bd) { bd = d; best = h; }
+      }
+      if (!best) continue;
+      const item = { ...m.items[0], sup: true };
+      const idx = best.items.findIndex(it => it.x > m.x);
+      if (idx < 0) best.items.push(item); else best.items.splice(idx, 0, item);
+      best.str = best.items.map(it => it.str).join('');
+      const x0 = Math.min(best.x, m.x);
+      best.w = Math.max(best.x + best.w, m.x + m.w) - x0;
+      best.x = x0;
+      best.scripts = (best.scripts || 0) + 1;
+      lines.splice(i, 1);
     }
     for (const L of lines) {
       L.str = L.str.replace(/\s+$/, '');
@@ -496,22 +524,3 @@ export async function fontInfo(entry, fontName) {
   return null;
 }
 export function resetCaches() { metaCache.clear(); textCache.clear(); annCache.clear(); }
-// ISIR balloons' look (fill / outline / number colour), remembered on this device for the next balloons
-export const BALLOON_DEF = { color: '#d62828', edge: '#ffffff', ink: '#ffffff' };
-export function balloonLook() { try { const v = JSON.parse(localStorage.getItem('pdfstudio.balloonLook') || 'null'); if (v && 'color' in v && v.edge && v.ink) return { color: v.color, edge: v.edge, ink: v.ink, ...(v.alpha != null && v.alpha < 1 ? { alpha: v.alpha } : {}) }; } catch { } return { ...BALLOON_DEF }; }
-export function setBalloonLook(l) { try { localStorage.setItem('pdfstudio.balloonLook', JSON.stringify({ color: l.color ?? null, edge: l.edge, ink: l.ink, ...(l.alpha != null && l.alpha < 1 ? { alpha: l.alpha } : {}) })); } catch { } }
-
-// a balloon's label: typed by you (A1, 12b …), or its number with a sub-letter (3, 3a, 3b …)
-export const bLabel = (o) => (o.label ? String(o.label) : String(o.n) + (o.sub || ''));
-// what the Balloon tool puts down next: a new number, a sub-balloon (3a, 3b …) of the last one, or your own label
-export const balloonNext = { mode: 'next', parent: null, custom: '', turn: 0, ask: (() => { try { return localStorage.getItem('pdfstudio.balloonAsk') !== 'later'; } catch { return true; } })() }; // turn: new balloons turned this many degrees clockwise from upright on screen (a drawing printed sideways)
-// "1a" → "1b", "A9" → "A10", "Z" → "AA", anything else → itself + "-2"
-export function nextLabel(s) {
-  s = String(s || ''); let m;
-  if ((m = /^(.*?)(\d+)$/.exec(s))) return m[1] + (+m[2] + 1);
-  if ((m = /^(.*?)([a-y])$/.exec(s))) return m[1] + String.fromCharCode(m[2].charCodeAt(0) + 1);
-  if ((m = /^(.*?)([A-Y])$/.exec(s))) return m[1] + String.fromCharCode(m[2].charCodeAt(0) + 1);
-  if ((m = /^(.*?)z$/.exec(s))) return m[1] + 'aa'; if ((m = /^(.*?)Z$/.exec(s))) return m[1] + 'AA';
-  return s ? s + '-2' : '1';
-}
-export const subLetter = (i) => { let s = ''; i++; while (i > 0) { i--; s = String.fromCharCode(97 + (i % 26)) + s; i = Math.floor(i / 26); } return s; };

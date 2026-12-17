@@ -2,7 +2,7 @@
 // 1. Colour picker: a Spectrum drag sends a flood of colours; the colour input must stay in the page the whole time
 //    (iPhone Safari crashes when the input its open picker belongs to is removed), the colour must follow, one undo
 //    step must undo the whole drag, and a rebuild asked for meanwhile must wait until the picker is closed.
-//    Main editor rectangle and Photo Report circle.
+//    Main editor rectangle.
 // 2. Sliders (Width): dragged with the real mouse / finger, the slider is never rebuilt mid-drag and reaches the end.
 // 3. Canvas memory: after zooming in and out, every page canvas that left the page was shrunk to 0×0 (iPhone only
 //    gives canvas memory back then), and on-screen page canvases stay within the per-page budget.
@@ -153,7 +153,7 @@ async function run(mobile) {
   await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 90000 });
   const st = await p.textContent('.save-status');
   let red = null;
-  if (/Ready/.test(st)) {
+  if (/Ready|Saved to Recents/.test(st)) {
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
     const out = `${OUT}/a1-redacted-${mobile ? 'phone' : 'desk'}.pdf`; await dl.saveAs(out); await p.click('#sheetClose').catch(() => { });
     const list = spawnSync('pdfimages', ['-list', out], { encoding: 'utf8' }).stdout.split('\n').filter(l => /^\s+1\s+\d+\s+image/.test(l)).map(l => l.trim().split(/\s+/));
@@ -175,36 +175,6 @@ print(json.dumps({'title': dark(0.06, 0.12), 'redact': dark(0.47, 0.52, 0.06, 0.
   // (2.47.0: a text page is redacted as text – no page picture at all; were it a picture, it must fit the canvas limit)
   ok(nRed === 1 && red && (iw * ih === 0 ? !/SECRET/.test(red.txt) && red.txt.replace(/\s/g, '').length > 3 : iw * ih <= limit), `${tag} A1 redaction saved (${st.trim().slice(0, 40)}): ${iw * ih === 0 ? 'kept as text, no page picture' : `page image ${iw}×${ih} = ${(iw * ih / 1e6).toFixed(1)} MP, within the ${(limit / 1e6).toFixed(1)} MP limit`}`);
   ok(red && !/SECRET/.test(red.txt) && red.ink.title > 0.03 && red.ink.redact > 0.9, `${tag} redacted A1 page is not blank: title block drawn (${((red?.ink.title || 0) * 100).toFixed(0)}% ink), redaction solid (${((red?.ink.redact || 0) * 100).toFixed(0)}%), "SECRET" gone from the text`);
-
-  // ---------- 1b. Photo Report circle ----------
-  await p.evaluate(() => { window.__pdfstudio.S.dirty = false; });
-  await p.reload(); await p.waitForSelector('.tile');
-  await p.click('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'Colours');
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#sheet [data-act="first-photo"]')]); await fc.setFiles([PH]);
-  await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(700);
-  await p.evaluate(() => window.__pdfstudio.setTool('ellipse')); await p.waitForTimeout(200); // Photo Report has its own bar: no tab
-  { const [a, c] = await span(1, [0.35, 0.3], [0.6, 0.45]); await drag(a, c); }
-  const rc = await selObj();
-  ok(rc && rc.type === 'shape', `${tag} Photo Report circle drawn and selected (${rc?.color})`);
-  if (rc) await spectrum('Photo Report circle');
-
-  // ---------- 6. photos of a closed document are let go; the new document's photo stays ----------
-  const oldIds = await p.evaluate(() => window.__pdfstudio.S.pages.flatMap(e => e.objs.filter(o => o.asset).map(o => o.asset)));
-  await p.evaluate(() => { window.__pdfstudio.S.dirty = false; });
-  await p.evaluate(() => { document.querySelector('#sheetClose')?.click(); document.querySelector('#btnHome').click(); }); // back to the start screen (nothing unsaved)
-  await p.waitForSelector('.tile', { state: 'visible', timeout: 5000 }); await p.waitForTimeout(300);
-  await p.click('.tile[data-tile="report"]');
-  await p.fill('#sheet input[aria-label="Report title"]', 'Second');
-  const [fc2] = await Promise.all([p.waitForEvent('filechooser'), p.click('#sheet [data-act="first-photo"]')]); await fc2.setFiles([`${OUT}/photo2.png`]);
-  await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2 && window.__pdfstudio.S.fileName.startsWith('Second'), null, { timeout: 15000 }).catch(() => { });
-  await p.waitForTimeout(700);
-  const after = await p.evaluate(async (oldIds) => {
-    const { S, V } = window.__pdfstudio; const ids = S.pages.flatMap(e => e.objs.filter(o => o.asset).map(o => o.asset));
-    const im = [...document.querySelectorAll('.ovl image')].find(x => /blob:/.test(x.getAttribute('href') || ''));
-    const loads = im ? await new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth); i.onerror = () => r(0); i.src = im.getAttribute('href'); }) : 0;
-    return { kept: oldIds.filter(id => S.assets.has(id)).length, total: oldIds.length, newOk: ids.length > 0 && ids.every(id => S.assets.has(id)), loads, name: S.fileName };
-  }, oldIds);
-  ok(after.total > 0 && after.kept === 0 && after.newOk && after.loads > 0, `${tag} new report "${after.name}": the closed report's ${after.total} photo(s) released (${after.kept} still held), the new photo is there and shows (${after.loads}px wide)`);
 
   // ---------- 5. safety net ----------
   await p.evaluate(() => { setTimeout(() => { Promise.reject(new Error('probe-oops')); }, 0); });

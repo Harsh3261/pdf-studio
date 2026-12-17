@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=2.48.1';
-import { S, emit, checkpoint } from './state.js?v=2.48.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=2.48.1';
-import { scrollToPage } from './viewer.js?v=2.48.1';
-import * as Live from './livescan.js?v=2.48.1';
+import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.0.0';
+import { S, emit, checkpoint } from './state.js?v=3.0.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.0.0';
+import { scrollToPage } from './viewer.js?v=3.0.0';
+import * as Live from './livescan.js?v=3.0.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -661,7 +661,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=2.48.1'), St = await import('./state.js?v=2.48.1');
+  const Ocr = await import('./ocr.js?v=3.0.0'), St = await import('./state.js?v=3.0.0');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -670,7 +670,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=2.48.1'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.0.0'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -721,14 +721,44 @@ export async function adjustPage(e) {
     toast(failed ? `${done} page${done === 1 ? '' : 's'} changed; ${failed} could not be (not enough memory).` : `${done === 1 ? 'Page' : `${done} pages`} changed – Undo puts ${done === 1 ? 'it' : 'them'} back.`, !!failed);
   }
 }
+export const SCAN_QUALITIES = [['crisp', 'Crisp', 0.92], ['balanced', 'Balanced', 0.82], ['small', 'Small', 0.62]];
+export function scanQuality(v) {
+  if (v && SCAN_QUALITIES.some(q => q[0] === v)) { try { localStorage.setItem('pdfstudio.scanQuality', v); } catch { } }
+  let cur = 'balanced';
+  try { const s = localStorage.getItem('pdfstudio.scanQuality'); if (SCAN_QUALITIES.some(q => q[0] === s)) cur = s; } catch { }
+  const found = SCAN_QUALITIES.find(q => q[0] === cur) || SCAN_QUALITIES[1];
+  return { id: found[0], label: found[1], q: found[2] };
+}
+export async function reapplyFilterToPages(entries, mode, qOverride) {
+  const q = typeof qOverride === 'number' ? qOverride : scanQuality().q;
+  let done = 0;
+  for (const p of entries) {
+    const bo = p?.objs?.find(o => o.base && o.type === 'image'); if (!bo) continue;
+    const img = await imageOf(p.look?.src || bo.asset).catch(() => null); if (!img) continue;
+    const adj = { ...ADJ0, ...(p.look?.adj || {}) };
+    const contrast = p.look?.contrast ?? prefs.contrast ?? 0.5;
+    const sharpen = p.look?.sharpen ?? prefs.sharpen ?? 0.5;
+    const make = (scale) => { try { return enhance(img, mode, contrast, sharpen, { adj, scale }); } catch (er) { if (scale > 1 && er instanceof RangeError) return null; throw er; } };
+    const res = (mode === 'bw' ? make(2) : null) || make(1);
+    const enc = await encodeImg(res, mode === 'bw' ? 'image/png' : 'image/jpeg', q); if (!enc) continue;
+    const id = uid('a'); S.assets.set(id, { id, ...enc, ...(mode === 'bw' ? { bw: true } : {}) });
+    bo.asset = id;
+    p.look = { ...(p.look || {}), src: p.look?.src || null, mode, contrast, sharpen, adj };
+    if (!p.look.src) delete p.look.src;
+    done++;
+  }
+  if (done) { emit('pages'); S.dirty = true; updateChrome(); }
+  return done;
+}
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
   const pre = arguments[4] && arguments[4].enhanced;
   // the page picture → PNG / JPEG. Black & white is made at up to twice the photo's resolution; if this device has
   // not the memory for that (the picture cannot be made, or the browser cannot encode it), it is made again at the
   // photo's own resolution instead of failing (2.40.1)
+  const q = scanQuality().q;
   const encode = async (res) => {
     const c = document.createElement('canvas'); c.width = res.width; c.height = res.height;
-    try { c.getContext('2d').putImageData(res, 0, 0); return { blob: await new Promise(r => c.toBlob(r, mode === 'bw' ? 'image/png' : 'image/jpeg', OUT_Q)), cw: c.width, ch: c.height }; }
+    try { c.getContext('2d').putImageData(res, 0, 0); return { blob: await new Promise(r => c.toBlob(r, mode === 'bw' ? 'image/png' : 'image/jpeg', q)), cw: c.width, ch: c.height }; }
     catch { return { blob: null }; } finally { freeCanvas(c); }
   };
   const make = (scale) => { try { return enhance(flatImg, mode, contrast, sharpen, { scale }); } catch (e) { if (scale > 1 && e instanceof RangeError) return null; throw e; } };
@@ -889,7 +919,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=2.48.1').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.0.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

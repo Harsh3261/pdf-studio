@@ -3,10 +3,11 @@
 // pages are paired even when pages were added or removed, and each pair is overlaid: only in the older version red,
 // only in the newer one blue, unchanged grey. A comparison report (PDF) can be saved, and the changes can be added to
 // this document as comments. Nothing leaves the phone.
-import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=2.48.1';
-import { S, linesFromContent, charOffsets, checkpoint, emit } from './state.js?v=2.48.1';
-import { toast, modal, deliverFile } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
+import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=3.0.0';
+import { S, linesFromContent, charOffsets, checkpoint, emit } from './state.js?v=3.0.0';
+import { toast, modal, deliverFile } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
+import * as Remote from './remote.js?v=3.0.0';
 
 export const RED = [214, 40, 40], BLUE = [31, 95, 214];
 const MAX_PAGES = 400;
@@ -307,7 +308,10 @@ export async function openCompare(build) {
   const body = el('div', { class: 'cmp-pick' },
     el('p', { class: 'hint', text: 'Compare this PDF with another version of it: every added, deleted and changed word is listed, and the pages are laid over each other – only in the older version in red, only in the newer one in blue, unchanged in grey. It all happens on this device.' }),
     el('div', { class: 'lbl', text: 'The file you choose is' }), seg,
-    el('button', { type: 'button', class: 'btn primary wide', 'data-act': 'cmp-choose', html: icon('compare') + '<span>Choose the other PDF</span>', onclick: () => input.click() }), input);
+    el('button', { type: 'button', class: 'btn primary wide', 'data-act': 'cmp-choose', html: icon('compare') + '<span>Choose the other PDF</span>', onclick: () => input.click() }),
+    el('button', { type: 'button', class: 'btn wide', 'data-act': 'cmp-link', html: icon('link') + '<span>Or open from Link / Drive</span>', onclick: () => {
+      Remote.openRemoteSheet({ title: 'Compare PDF from Link / Drive', accept: 'pdf', multiple: false, onFiles: (fs) => { if (fs[0]) { file = fs[0]; $('#modalActions .primary')?.click(); } } });
+    } }), input);
   input.addEventListener('change', () => { file = input.files[0] || null; input.value = ''; if (file) $('#modalActions .primary')?.click(); });
   const r = await modal('Compare versions', body, [{ label: 'Cancel', value: null }, { label: 'Compare', primary: true, value: 'go' }]);
   if (r !== 'go') return;
@@ -533,7 +537,7 @@ async function saveReport() {
   try {
     const bytes = await reportBytes(R, (i, n) => { if (say) say.textContent = `Making the report… page ${i + 1} of ${n}`; });
     if (say) say.textContent = was;
-    (await import('./panels.js?v=2.48.1')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
+    (await import('./panels.js?v=3.0.0')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
   } catch (e) { if (say) say.textContent = was; toast('The report could not be made: ' + (e.message || e), true); }
   finally { if (btn) btn.disabled = false; }
 }

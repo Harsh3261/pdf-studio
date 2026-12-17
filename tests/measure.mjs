@@ -1,5 +1,5 @@
 // Photo Measure (2.37). node tests/measure.mjs [base]
-// In a Photo Report: Measure → drag along a reference of known size (50 mm between two ticks) → "Set the scale"
+// On a photo: Measure → drag along a reference of known size (50 mm between two ticks) → "Set the scale"
 // sheet (real length, mm / inches, the one-line honesty note) → every later line shows its real length (a 30 mm
 // feature reads ≈ 30.0 mm; tap-tap works too); several per photo; dragging an end updates the value; changing the
 // reference length rescales them all; deleting one leaves the rest; Undo; the scale is per photo (photo 2 asks for its
@@ -59,81 +59,13 @@ async function run(mobile) {
   const labels = (pi) => p.evaluate((pi) => { const pv = window.__pdfstudio.V.views.get(window.__pdfstudio.S.pages[pi].key); return [...pv.el.querySelectorAll('.msr-label')].map(g => g.getAttribute('data-measure')); }, pi);
   const setRef = async (v, unit) => { await p.waitForSelector('#sheet[data-kind="measure-ref"]:not([hidden])', { timeout: 5000 }); if (unit) await click(`#sheet [data-measure="unit"] button:has-text("${unit}")`); await p.fill('#sheet [data-measure="len"]', v); await click('#sheet [data-act="measure-set"]'); await p.waitForTimeout(300); };
 
-  await p.goto(BASE); await p.waitForSelector('.tile[data-tile="report"]');
-  await click('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'Measure test');
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), click('#sheet [data-act="first-photo"]')]);
-  await fc.setFiles([`${OUT}/photo1.jpg`, `${OUT}/photo2.jpg`]); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 3, null, { timeout: 15000 }); await p.waitForTimeout(800);
-  ok(await p.isVisible('#reportbar .rb[data-t="measure"]'), `${tag} Photo Report bar has Measure`);
-  await click('#reportbar .rb[data-t="measure"]');
-  ok(/known size/.test(await p.textContent('#propbar')) && /same plane/.test(await p.textContent('#propbar')), `${tag} the tool says what to do first, and the one-line accuracy note`);
-  // the reference, with the loupe shown mid-drag
-  let loupe = false;
-  await drag(1, [200, 130], [700, 130], async () => { loupe = await p.evaluate(() => { const l = document.querySelector('.loupe'); return !!l && !l.hidden; }); });
-  ok(loupe, `${tag} a magnifier (loupe) shows under the finger while drawing`);
-  ok(await p.isVisible('#sheet[data-kind="measure-ref"]') && (await p.textContent('#sheet [data-measure="honest"]')).trim() === 'Only as accurate as the reference, and only true for features in the same plane as it.', `${tag} “Set the scale” asks for the real length, with the honesty line`);
-  await setRef('50');
-  ok(JSON.stringify(await labels(1)) === '["REF 50.0 mm"]', `${tag} the reference shows “${(await labels(1))[0]}”`);
-  // measures: drag, and tap-tap
-  await drag(1, [300, 510], [600, 510]);
-  await tapPx(1, [301, 700]); await tapPx(1, [301, 850]);
-  let L = await labels(1);
-  ok(L.includes('≈ 30.0 mm') && L.includes('≈ 15.0 mm'), `${tag} a 30 mm and a 15 mm feature read ${L.slice(1).join(', ')} (drag, and tap two points)`);
-  // drag an end of the 30 mm one back to 25 mm
-  await p.evaluate(() => window.__pdfstudio.setTool('select'));
-  const m30 = await p.evaluate(() => window.__pdfstudio.S.pages[1].objs.find(o => o.measure && !o.measure.ref && Math.abs(o.pts[1] - o.pts[3]) < 1).id);
-  await p.evaluate((id) => { const { S } = window.__pdfstudio; const o = S.pages[1].objs.find(x => x.id === id); o.pts[2] = o.pts[0] + (o.pts[2] - o.pts[0]) * 250 / 300; window.__pdfstudio.viewer.redrawAll(); }, m30);
-  ok((await labels(1)).includes('≈ 25.0 mm'), `${tag} moving an end updates the value (≈ 25.0 mm)`);
-  // change the reference length: everything rescales
-  await p.evaluate(() => { const { S, V } = window.__pdfstudio; const r = S.pages[1].objs.find(o => o.measure?.ref); window.__pdfstudio.Panels; V.selected = r.id; V.selPage = S.pages[1].key; });
-  await p.evaluate(() => import('./js/measure.js?v=' + window.__pdfstudio.version).then(M => { const { S } = window.__pdfstudio; const e = S.pages[1]; M.openReference(e.objs.find(o => o.measure?.ref), e); }));
-  await setRef('100');
-  L = await labels(1);
-  ok(L.includes('REF 100.0 mm') && L.includes('≈ 50.0 mm') && L.includes('≈ 30.0 mm'), `${tag} a new reference length rescales every measure on the photo (${L.join(', ')})`);
-  await p.evaluate(() => import('./js/measure.js?v=' + window.__pdfstudio.version).then(M => { const { S } = window.__pdfstudio; const e = S.pages[1]; M.openReference(e.objs.find(o => o.measure?.ref), e); }));
-  await setRef('2', 'inches');
-  L = await labels(1);
-  ok(L.includes('REF 2.00 in') && L.includes('≈ 1.00 in'), `${tag} in inches (${L.join(', ')})`);
-  await p.evaluate(() => import('./js/measure.js?v=' + window.__pdfstudio.version).then(M => { const { S } = window.__pdfstudio; const e = S.pages[1]; M.openReference(e.objs.find(o => o.measure?.ref), e); }));
-  await setRef('50', 'mm');
-  // delete one
-  await p.evaluate((id) => { const { S, V } = window.__pdfstudio; V.selected = id; V.selPage = S.pages[1].key; }, m30);
-  await p.evaluate(() => window.__pdfstudio.viewer.redrawAll());
-  await p.evaluate(() => import('./js/tools.js?v=' + window.__pdfstudio.version).then(T => T.deleteSelected()));
-  await p.waitForTimeout(200);
-  L = await labels(1);
-  ok(L.length === 2 && !L.includes('≈ 25.0 mm') && L.includes('≈ 15.0 mm'), `${tag} deleting one measure leaves the others (${L.join(', ')})`);
-  await p.click('#btnUndo'); await p.waitForTimeout(300);
-  ok((await labels(1)).includes('≈ 25.0 mm'), `${tag} Undo brings it back`);
-  // photo 2: its own scale
-  await p.evaluate(() => window.__pdfstudio.setTool('measure'));
-  await drag(2, [300, 510], [600, 510]);
-  ok(await p.isVisible('#sheet[data-kind="measure-ref"]'), `${tag} photo 2 has no scale yet: its first line asks for a reference (scale kept per photo)`);
-  await setRef('60');
-  await drag(2, [200, 130], [700, 130]);
-  L = await labels(2);
-  ok(L.includes('REF 60.0 mm') && L.includes('≈ 100.0 mm'), `${tag} photo 2 measures from its own reference (${L.join(', ')}); photo 1 unchanged (${(await labels(1)).join(', ')})`);
-  // cancelling a new reference keeps nothing
-  await p.evaluate(() => { const { S } = window.__pdfstudio; const e = S.pages[2]; e.objs = e.objs.filter(o => !o.measure); window.__pdfstudio.viewer.redrawAll(); });
-  await drag(2, [300, 510], [600, 510]);
-  await click('#sheet [data-act="measure-cancel"]');
-  ok((await labels(2)).length === 0 && /No scale set/.test(await p.textContent('#toast')), `${tag} cancelling the scale leaves no line behind (“${(await p.textContent('#toast')).trim()}”)`);
-  // the PDF
-  await click('#reportbar .rb[data-t="@pdf"]');
-  await p.waitForSelector('.save-status.ok', { timeout: 60000 });
-  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
-  const f = `${OUT}/report-${mobile ? 't' : 'd'}.pdf`; await dl.saveAs(f);
-  const t = sh('pdftotext', ['-f', '2', '-l', '2', f, '-']).stdout;
-  ok(/REF 50\.0 mm/.test(t) && /≈ 25\.0 mm/.test(t) && /≈ 15\.0 mm/.test(t), `${tag} the PDF carries the measures and their values (page 2: ${(t.match(/(REF|≈) [\d.]+ mm/g) || []).join(', ')})`);
-  ok(!sh('pdftotext', ['-f', '3', '-l', '3', f, '-']).stdout.match(/≈|REF/), `${tag} photo 3's cancelled scale is not in the PDF`);
-  sh('pdftoppm', ['-r', '60', '-f', '2', '-l', '2', '-png', '-singlefile', f, `${OUT}/p2-${mobile ? 't' : 'd'}`]);
-  ok(fs.existsSync(`${OUT}/p2-${mobile ? 't' : 'd'}.png`) && /LiberationSans-Bold\S*\s+CID TrueType\s+Identity-H\s+yes/.test(sh('pdffonts', [f]).stdout), `${tag} the “≈” labels use an embedded font (Liberation Sans Bold); page rendered for a look`);
-  // a photo opened as a page (outside Photo Report): Comment → Measure
+  // a photo opened as a page: Comment → Measure
   await p.goto(BASE); await p.waitForSelector('.tile');
   await p.setInputFiles('#fileOpen', `${OUT}/photo1.jpg`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1, null, { timeout: 15000 }); await p.waitForTimeout(700);
   await p.evaluate(() => window.__pdfstudio.setTool('measure'));
   await drag(0, [200, 130], [700, 130]); await setRef('50');
   await drag(0, [300, 510], [600, 510]);
-  L = await labels(0);
+  let L = await labels(0);
   ok(L.includes('REF 50.0 mm') && L.includes('≈ 30.0 mm'), `${tag} a photo opened as a page measures too (${L.join(', ')})`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();

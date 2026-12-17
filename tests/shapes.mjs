@@ -1,4 +1,4 @@
-// Shapes are outlines: circles and rectangles never start filled — in the main editor and in Photo Report — even if an
+// Shapes are outlines: circles and rectangles never start filled — in the editor — even if an
 // older version had stored a fill; the photo shows through the middle (screen pixels) and the saved annotations carry no
 // interior colour. A fill picked for the tool lasts the session only (never saved). Desktop + phone touch.
 import { execFileSync } from 'node:child_process';
@@ -62,17 +62,10 @@ for a in PdfReader(sys.argv[1]).pages[0].get('/Annots', []):
     a = a.get_object()
     if a.get('/Subtype') in ('/Circle', '/Square'): print(a['/Subtype'], 'IC' if '/IC' in a else 'noIC')`, out]).toString().trim().split('\n');
   ok(ann.filter(l => /noIC/.test(l)).length === 2 && ann.filter(l => /\bIC$/.test(l)).length === 1, `${tag} saved annotations: ${ann.join(', ')}`);
-  // ---- Photo Report ----
+  // ---- after a restart ----
   await p.evaluate(() => { window.__pdfstudio.S.dirty = false; });
   await p.reload(); await p.waitForSelector('.tile');
   ok(await p.evaluate(() => JSON.parse(localStorage.getItem('pdfstudio.props') || '{}').shape?.fill ?? null) === null, `${tag} after a restart the tool starts without fill`);
-  await p.click('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'Shapes');
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#sheet [data-act="first-photo"]')]); await fc.setFiles([PH]);
-  await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(600);
-  await drawAndCheck(1, 'ellipse', 'Photo Report circle (yellow, dark edge)');
-  const rep = await p.evaluate(() => { const s = window.__pdfstudio.S.pages[1].objs.find(x => x.type === 'shape'); return [s.color, s.edge]; });
-  ok(rep[0] === '#ffd400' && rep[1] === '#1a1a1a', `${tag} report circle keeps the yellow outline + thin dark edge (${rep.join(' / ')})`);
-  await drawAndCheck(1, 'rect', 'Photo Report rectangle');
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }

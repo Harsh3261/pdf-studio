@@ -1,8 +1,7 @@
 // Camera: check each capture (2.21). After a page is captured the camera pauses on the straightened, cleaned page –
 // Retake (nothing added, the page is captured again), Keep & scan next (added; the same page is not taken twice), a
 // clean-up change in the check re-cleans the shown page, Done (added, camera closes, OCR offered). "Check each page"
-// off goes back to continuous capture and is remembered. Photo Report: "Take photos with the camera" (and its Camera
-// button) opens the same camera for plain photos, always checked: Retake / Keep & take another / Done.
+// off goes back to continuous capture and is remembered.
 // node tests/livereview.mjs [base]  (same synthetic camera as livescan.mjs)
 import fs from 'node:fs'; import { execFileSync, spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
@@ -123,28 +122,6 @@ for (const mobile of [false, true]) {
   [s] = await until(s => s.count === 1, 6000);
   ok(s.count === 1 && !s.reviewing, `${tag} with it off, pages are added straight away`);
   await p.evaluate(() => { window.__pdfstudio.Scan.Live.closeLive(); localStorage.removeItem('pdfstudio.camReview'); }); await p.waitForTimeout(300); await offerOCR(p);
-  // Photo Report camera
-  await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.goto(BASE); await p.waitForSelector('.tile');
-  await p.evaluate(async (names) => { for (const n of names) await window.__cam.load(n, `/__live/${n}.jpg`); }, NAMES);
-  await show('desk');
-  await tap('.tile[data-tile="report"]'); await p.waitForSelector('#sheet [data-act="first-camera"]');
-  await p.fill('#sheet input[aria-label="Report title"]', 'Pump inspection');
-  await tap('#sheet [data-act="first-camera"]');
-  [s] = await until(s => s?.running, 6000);
-  ok(s.photo && s.review && await p.textContent('.cam-title') === 'Photo' && !(await p.$('#cam [data-act="cam-auto"]')) && !(await p.isVisible('#cam .cam-bottom .cam-modes')), `${tag} Photo Report → camera for photos (no page finding, no clean-up choices): "${s.hint}"`);
-  await tap('[data-act="cam-shot"]'); [s] = await until(s => s.reviewing, 4000);
-  await p.screenshot({ path: `${DIR}/review-photo-${mobile ? 'phone' : 'desk'}.png` });
-  ok(s.reviewing && await p.isVisible('.cam-review-pic img') && /Keep & take another/.test(await p.textContent('[data-act="cam-review-keep"]')), `${tag} the photo is shown to check first`);
-  await tap('[data-act="cam-review-keep"]'); [s] = await until(s => s.count === 1 && !s.reviewing, 4000);
-  const r1 = await p.evaluate(() => ({ report: window.__pdfstudio.S.report, n: window.__pdfstudio.S.pages.length, name: window.__pdfstudio.S.fileName }));
-  ok(r1.report && r1.n === 2 && r1.name === 'Pump inspection.pdf', `${tag} Keep: the report starts with its title page and the photo (${r1.n} pages, ${r1.name})`);
-  await tap('[data-act="cam-shot"]'); await until(s => s.reviewing, 4000); await tap('[data-act="cam-review-retake"]');
-  await tap('[data-act="cam-shot"]'); await until(s => s.reviewing, 4000); await tap('[data-act="cam-review-done"]'); await p.waitForTimeout(400);
-  const r2 = await p.evaluate(() => ({ n: window.__pdfstudio.S.pages.length, photos: window.__pdfstudio.S.pages.filter(e => e.report === 'photo').length, cam: !!document.querySelector('#cam') }));
-  ok(r2.photos === 2 && !r2.cam, `${tag} Retake added nothing; Done added photo 2 and closed (${r2.photos} photos)`);
-  await tap('#reportbar .rb[data-t="@camera"]'); [s] = await until(s => s?.running, 6000);
-  ok(s?.photo, `${tag} the report bar's Camera button opens it again`);
-  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }

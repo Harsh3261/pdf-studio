@@ -2,8 +2,8 @@
 // copy is made from it each time – recoloured, and its strokes grown (bolder) or shrunk (thinner) by whole pixels.
 // The ink is read by darkness as well as by transparency, so a signature photographed on white paper comes out as ink
 // on nothing, not a coloured block.
-import { S } from './state.js?v=2.48.1';
-import { loadImage, uid } from './lib.js?v=2.48.1';
+import { S } from './state.js?v=3.0.0';
+import { loadImage, uid } from './lib.js?v=3.0.0';
 
 const base = new Map(); // asset id → { w, h, ink: Uint8ClampedArray (0–255 per pixel) }
 async function inkOf(id) {
@@ -59,4 +59,7 @@ export async function restyle(o, { color, weight }) {
   const bytes = new Uint8Array(await blob.arrayBuffer()), id = uid('a');
   S.assets.set(id, { id, bytes, mime: 'image/png', w, h, url: URL.createObjectURL(new Blob([bytes], { type: 'image/png' })) });
   return { id, base: src, drawn };
+}
+export async function drawnColor(o) {
+  return (await inkOf(o.inkBase || o.asset)).drawn;
 }

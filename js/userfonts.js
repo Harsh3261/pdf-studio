@@ -2,10 +2,11 @@
 // Recent files), appear in every font menu under "Your fonts", draw on screen, are matched first when you tap
 // existing text set in that font, and are embedded when you save. The font's own licence flags are respected: a font
 // that forbids embedding is refused, and one that forbids subsetting is embedded whole.
-import { el, $, fontkit, idbTx, idbReq } from './lib.js?v=2.48.1';
-import { FAMILIES } from './state.js?v=2.48.1';
-import { modal, toast, busy } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
+import { SYMBOL_CHARS } from './symchars.js?v=3.0.0';
+import { el, $, fontkit, idbTx, idbReq } from './lib.js?v=3.0.0';
+import { FAMILIES } from './state.js?v=3.0.0';
+import { modal, toast, busy } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
 
 const MAX_FILE = 20e6, MAX_TOTAL = 80e6, MAX_FONTS = 48;
 const recs = new Map();   // id → record (bytes are a plain sfnt ArrayBuffer)
@@ -91,6 +92,7 @@ async function inspect(file) {
 
 // ---------- families in the menus ----------
 const keyOf = (family) => 'u-' + (norm(family) || 'font');
+const symFaces = new Set();
 async function register(r) {
   const key = keyOf(r.family);
   const css = FAMILIES[key]?.css || 'PSU-' + key;
@@ -101,6 +103,7 @@ async function register(r) {
   if (old && old !== r.id) await drop(old); // the same style added again replaces the older file
   F = FAMILIES[key] ??= { label: r.family, name: r.family, css, fallback: r.style, group: 'user', woff: [null, null, null, null], has: [0, 0, 0, 0], user: true, match: [] };
   document.fonts.add(ff); faces.set(r.id, ff);
+  if (!symFaces.has(css + r.slot)) { const sf = new FontFace(css, `url(${new URL('../fonts/VistaSymbols.woff2', import.meta.url).href})`, { weight: ff.weight, style: ff.style, unicodeRange: [...SYMBOL_CHARS].map(c => 'U+' + c.codePointAt(0).toString(16)).join(',') }); document.fonts.add(sf); symFaces.add(css + r.slot); } // (the drawing symbols, 1.7.0)
   recs.set(r.id, r);
   F.woff[r.slot] = 'user:' + r.id; F.has = F.woff.map(Boolean);
   F.match = [...new Set([...F.match, ...r.match])];

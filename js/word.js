@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip } from './lib.js?v=2.48.1';
-import { identifyFont } from './fontid.js?v=2.48.1';
-import { textRunsFor } from './save.js?v=2.48.1';
+import { PL, fontkit, makeZip } from './lib.js?v=3.0.0';
+import { identifyFont } from './fontid.js?v=3.0.0';
+import { textRunsFor } from './save.js?v=3.0.0';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -466,7 +466,7 @@ async function imageOf(page, id) {
 }
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=2.48.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.0.0');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = [1, 0, 0, 1, 0, 0]; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -621,37 +621,62 @@ async function lineColours(page, lines) {
   c.width = c.height = 0;
   return out;
 }
-export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=2.48.1');
-  const { linesFromContent } = await import('./state.js?v=2.48.1');
+export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { // plain: words, lists and tables only, in one plain font
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.0.0');
+  const { linesFromContent } = await import('./state.js?v=3.0.0');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
-  const media = [], warnings = [], body = [];
+  const media = [], warnings = [], body = [], extLinks = new Map();
+  const linkRelId = (url) => { if (!extLinks.has(url)) extLinks.set(url, `rIdLink${extLinks.size + 1}`); return extLinks.get(url); };
+  const listRuns = { nextNumId: 2, numDefs: [] };
   let first = { w: 612, h: 792 }, tables = 0, positioned = 0;
   try {
     for (let pn = 1; pn <= pdf.numPages; pn++) {
       onProgress?.(`Page ${pn} of ${pdf.numPages}…`);
+      if (pn % 3 === 0) await new Promise(r => setTimeout(r, 0));
       const page = await pdf.getPage(pn);
       const [vx0, vy0, vx1, vy1] = page.view, PW = vx1 - vx0, PH = vy1 - vy0; if (pn === 1) first = { w: PW, h: PH };
       const { images: images0, paths } = await pageGraphics(page);
+      const pageLinks = (await page.getAnnotations().catch(() => [])).filter(a => a.subtype === 'Link' && a.url && a.rect?.length === 4).map(a => ({ url: a.url, rect: [Math.min(a.rect[0], a.rect[2]), Math.min(a.rect[1], a.rect[3]), Math.max(a.rect[0], a.rect[2]), Math.max(a.rect[1], a.rect[3])] }));
       const lines0 = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim());
       // drawings → pictures of those parts of the page (their words in them); the pictures inside them go with them
-      const figs = figuresOf(paths, lines0, PW, PH, vx0, vy0);
+      const figs = plain ? [] : figuresOf(paths, lines0, PW, PH, vx0, vy0);
       const inFig = (cx, cy) => figs.some(f => cx > f.box[0] && cx < f.box[2] && cy > f.box[1] && cy < f.box[3]);
       const lines = lines0.filter(L => !figs.some(f => f.inside.includes(L)));
-      const images = images0.filter(im => !inFig((im.box[0] + im.box[2]) / 2, (im.box[1] + im.box[3]) / 2));
+      const images = plain ? [] : images0.filter(im => !inFig((im.box[0] + im.box[2]) / 2, (im.box[1] + im.box[3]) / 2));
       for (const f of figs) images.push({ fig: f, box: f.box });
-      const colours = await lineColours(page, lines).catch(() => new Map());
+      const colours = plain ? new Map() : await lineColours(page, lines).catch(() => new Map());
       if (lines.some(L => L.angle !== 0)) warnings.push('Turned (sideways) text was left out.');
       const fcache = new Map();
-      const fontOf = (name) => { if (!fcache.has(name)) { let fi = null; try { fi = page.commonObjs.get(name); } catch { } const id = identifyFont(fi?.name || '', fi || {}, ''); fcache.set(name, { bold: !!id.bold, italic: !!id.italic, font: wordFont(fi?.name, id.family || '') }); } return fcache.get(name); };
-      // a line → styled runs (each piece in its own font: bold words, a bullet in Symbol …)
+      const PLAIN = { bold: false, italic: false, font: 'Arial' }, fontOf = (name) => { if (plain) return PLAIN; if (!fcache.has(name)) { let fi = null; try { fi = page.commonObjs.get(name); } catch { } const id = identifyFont(fi?.name || '', fi || {}, ''); fcache.set(name, { bold: !!id.bold, italic: !!id.italic, font: wordFont(fi?.name, id.family || '') }); } return fcache.get(name); };
+      // thin horizontal paths that can act as text underlines (y just below a text baseline)
+      const uRules = paths.filter(b => { const w = b[2] - b[0], h = b[3] - b[1]; return w >= 4 && h <= 2.4 && w < PW * 0.85; });
+      const isUnderlined = (it, L) => {
+        if (plain) return false;
+        const sz = it.size || L.size || 10, x0 = it.x, x1 = it.x + (it.w || 0);
+        if (x1 - x0 < 2) return false;
+        return uRules.some(b => {
+          const midY = (b[1] + b[3]) / 2;
+          if (midY > L.y + sz * 0.08 || midY < L.y - sz * 0.38) return false;
+          const ov = Math.min(x1, b[2]) - Math.max(x0, b[0]);
+          return ov >= Math.min(x1 - x0, b[2] - b[0]) * 0.65 && (b[2] - b[0]) <= Math.max(L.w + 18, (x1 - x0) * 1.3);
+        });
+      };
+      const linkAt = (it, L) => {
+        if (!pageLinks.length || !it.str.trim()) return null;
+        const cx = it.x + (it.w || 0) / 2, cy = L.y + (it.size || L.size || 10) * 0.3;
+        return pageLinks.find(lk => cx >= lk.rect[0] - 1 && cx <= lk.rect[2] + 1 && cy >= lk.rect[1] - 2 && cy <= lk.rect[3] + 2)?.url || null;
+      };
+      // a line → styled runs (each piece in its own font: bold words, italic, underline, hyperlinks, a bullet in Symbol …)
       const runsOf = (L) => {
         const out = []; let last = null;
         for (const it of L.items) {
           // a superscript / subscript (2.46.9): Word's own raised / lowered run at the line's size (Word makes it small)
           const v = it.sup ? 'superscript' : it.sub ? 'subscript' : '';
           const f = it.fontName ? fontOf(it.fontName) : last ? last.f : fontOf(L.fontName), size = v ? L.size : it.size || L.size, t = fixSym(it.str);
-          if (last && last.f === f && Math.abs(last.size - size) < 0.3 && last.v === v) last.t += t; else { last = { t, f, size, v, c: L.colour || null }; out.push(last); }
+          const u = !!it.str.trim() && isUnderlined(it, L);
+          const href = linkAt(it, L);
+          if (last && last.f === f && Math.abs(last.size - size) < 0.3 && last.v === v && !!last.u === u && (last.href || null) === href) last.t += t;
+          else { last = { t, f, size, v, u, href, c: L.colour || null }; out.push(last); }
         }
         return out;
       };
@@ -673,6 +698,15 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
       for (const im of images) items.push({ kind: 'img', id: im.id, fig: im.fig, top: vy1 - im.box[3], bottom: vy1 - im.box[1], x: im.box[0] - vx0, w: im.box[2] - im.box[0], h: im.box[3] - im.box[1] });
       items.sort((a, b) => a.top - b.top || a.x - b.x);
       const left = Math.max(18, Math.min(72, ...items.map(i => i.x)));
+      // body font size on this page (median of multi-word text lines) for heading detection
+      const bodySizes = lines.filter(L => L.str.trim().split(/\s+/).length >= 3).map(L => L.size).sort((a, b) => a - b);
+      const bodySize = bodySizes.length ? bodySizes[Math.floor(bodySizes.length * 0.5)] : 11;
+      // list marker helpers (bullet or numbered prefix, either inline or as a separate hanging-indent segment)
+      const BULLET_ONLY = /^[•◦▪■□❖➢\-–—·]$/;
+      const NUM_ONLY = /^(\d+[.)]|[a-zA-Z][.)]|[ivxlcdm]+[.)])$/;
+      const BULLET_PRE = /^\s*([•◦▪■□❖➢\-–—·])\s+/;
+      const NUM_PRE = /^\s*(\d+[.)]|[a-zA-Z][.)]|[ivxlcdm]+[.)])\s+/;
+      const isListMarkerSeg = (s) => { const t = fixSym(s.L.str).trim(); return BULLET_ONLY.test(t) || NUM_ONLY.test(t); };
       // lines on one baseline → a row (table cells, or label … value)
       const rows = [];
       for (const it of items) {
@@ -681,6 +715,14 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         rows.push(it.kind === 'img' ? it : { kind: 'row', base: it.base, top: it.top, bottom: it.bottom, size: it.size, segs: [it] });
       }
       rows.forEach(r => r.segs?.sort((a, b) => a.x - b.x));
+      // merge hanging-indent list rows (e.g. segs = ["•", "Item text"] or ["1.", "First step"]) into a single segment so they become real list paragraphs, not 2-column tables
+      for (const r of rows) {
+        if (r.kind === 'row' && r.segs.length === 2 && isListMarkerSeg(r.segs[0]) && r.segs[1].x - (r.segs[0].x + r.segs[0].w) < r.size * 4.5) {
+          const m = r.segs[0], bodySeg = r.segs[1];
+          const mergedL = { ...bodySeg.L, x: m.L.x, w: (bodySeg.L.x + bodySeg.L.w) - m.L.x, str: fixSym(m.L.str).trim() + ' ' + bodySeg.L.str, items: [...m.L.items, { str: ' ', x: m.L.x + m.L.w, w: 3 }, ...bodySeg.L.items] };
+          r.segs = [{ ...bodySeg, L: mergedL, x: m.x, w: (bodySeg.x + bodySeg.w) - m.x }];
+        }
+      }
       // consecutive multi-part rows whose parts line up → a table
       const blocks = [];
       for (let i = 0; i < rows.length; i++) {
@@ -702,7 +744,9 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
       for (const bl of blocks) {
         if (bl.kind !== 'row' || bl.segs.length > 1) { P = null; paras.push(bl); continue; }
         const it = bl.segs[0], gap = P ? it.base - P.lastBase : Infinity;
-        const same = P && !LEAD.test(it.L.str) && !LEAD.test(P.lines[P.lines.length - 1].L.str) && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * left) * 0.55 && !/^\s*([•▪\-–]|\d+[.)]|[a-z][.)])\s/.test(it.L.str);
+        const itStr = fixSym(it.L.str);
+        const isNewList = BULLET_PRE.test(itStr) || NUM_PRE.test(itStr);
+        const same = P && !isNewList && !LEAD.test(it.L.str) && !LEAD.test(P.lines[P.lines.length - 1].L.str) && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * left) * 0.55;
         if (same) { P.lines.push(it); P.lastBase = it.base; P.lastW = it.w; P.gaps.push(gap); continue; }
         // (centred: a short line with its middle at the page's – a full justified line has its middle there too, 2.48.0)
         const mid = it.x + it.w / 2, center = Math.abs(mid - PW / 2) < PW * 0.03 && it.x > left + 20 && it.w < (PW - 2 * left) * 0.75;
@@ -710,8 +754,61 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         P = { kind: 'para', lines: [it], size: it.size, bold: it.bold, x: it.x, lastBase: it.base, lastW: it.w, gaps: [], center, right, top: it.top };
         paras.push(P);
       }
-      const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}${r.c ? `<w:color w:val="${r.c}"/>` : ''}${r.sp ? `<w:spacing w:val="${r.sp}"/>` : ''}${r.sc ? `<w:w w:val="${r.sc}"/>` : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>${r.v ? `<w:vertAlign w:val="${r.v}"/>` : ''}</w:rPr>`; // (vertAlign after the size: Word reads these in schema order)
-      const runsXml = (runs) => runs.map(r => r.t.split('\t').map((t, k) => (k ? `<w:r>${rpr(r)}<w:tab/></w:r>` : '') + (t ? `<w:r>${rpr(r)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>` : '')).join('')).join('');
+      // detect list structure (bullet / numbered + nesting level) & heading styles on paragraphs
+      const detectList = (p) => {
+        if (p.kind !== 'para' || p.center || p.right) return null;
+        const s = fixSym(p.lines[0].L.str);
+        let m = BULLET_PRE.exec(s);
+        if (m) return { kind: 'bullet', prefixLen: m[0].length, marker: m[1] };
+        m = NUM_PRE.exec(s);
+        if (m) return { kind: 'number', prefixLen: m[0].length, marker: m[1], startsAtOne: /^(1[.)]|a[.)]|i[.)])$/i.test(m[1]) };
+        return null;
+      };
+      const stripRunsPrefix = (runs, n) => {
+        let rem = n;
+        for (const r of runs) {
+          if (rem <= 0) break;
+          if (r.t.length <= rem) { rem -= r.t.length; r.t = ''; }
+          else { r.t = r.t.slice(rem); rem = 0; }
+        }
+        return runs.filter(r => r.t.length > 0);
+      };
+      const detectHeading = (p) => {
+        if (p.kind !== 'para' || p.list || p.lines.length > 2) return null;
+        const txt = p.lines.map(l => l.L.str).join(' ').trim();
+        if (!txt || txt.length > 140 || LEAD.test(txt)) return null;
+        if (p.size >= bodySize * 1.55 || (p.size >= bodySize * 1.38 && p.bold)) return 'Heading1';
+        if (p.size >= bodySize * 1.25 || (p.size >= bodySize * 1.15 && p.bold)) return 'Heading2';
+        if (p.bold && p.lines.length === 1 && txt.length <= 90 && (p.size >= bodySize * 1.06 || !/[.,;:!?]$/.test(txt))) return 'Heading3';
+        return null;
+      };
+      // assign list metadata & nesting levels across consecutive list paragraphs
+      {
+        let curKind = null, baseX = 0, curNumId = 1;
+        for (const p of paras) {
+          const li = detectList(p);
+          if (!li) { curKind = null; continue; }
+          if (curKind !== li.kind) {
+            curKind = li.kind;
+            baseX = p.x;
+            if (li.kind === 'bullet') curNumId = 1;
+            else { curNumId = listRuns.nextNumId++; listRuns.numDefs.push(curNumId); }
+          } else {
+            if (p.x < baseX - 2) baseX = p.x;
+            if (li.kind === 'number' && li.startsAtOne && Math.abs(p.x - baseX) < 10) {
+              curNumId = listRuns.nextNumId++; listRuns.numDefs.push(curNumId);
+            }
+          }
+          const ilvl = Math.max(0, Math.min(3, Math.round((p.x - baseX) / 18)));
+          p.list = { ...li, numId: curNumId, ilvl };
+        }
+        for (const p of paras) if (p.kind === 'para') p.heading = detectHeading(p);
+      }
+      const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}${r.c ? `<w:color w:val="${r.c}"/>` : r.href ? '<w:color w:val="0563C1"/>' : ''}${r.sp ? `<w:spacing w:val="${r.sp}"/>` : ''}${r.sc ? `<w:w w:val="${r.sc}"/>` : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>${r.u || r.href ? '<w:u w:val="single"/>' : ''}${r.v ? `<w:vertAlign w:val="${r.v}"/>` : ''}</w:rPr>`; // (OOXML schema order: rFonts, b, i, color, spacing, w, sz, szCs, u, vertAlign)
+      const runsXml = (runs) => runs.map(r => {
+        const inner = r.t.split('\t').map((t, k) => (k ? `<w:r>${rpr(r)}<w:tab/></w:r>` : '') + (t ? `<w:r>${rpr(r)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>` : '')).join('');
+        return r.href && inner ? `<w:hyperlink r:id="${linkRelId(r.href)}">${inner}</w:hyperlink>` : inner;
+      }).join('');
       // a row with dot leaders (a contents page, a price list – 2.46.9): each run of dots becomes a tab with a dot leader
       // to where the next text starts (the last one right-aligned when it ends the row), so the columns stay lined up
       // whatever font Word shows it in – literal dots in a wider font ran over and wrapped the whole table
@@ -807,12 +904,17 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
           if (parts.length > 1) { for (const ls of parts) paras.splice(paras.indexOf(p) + 1 + parts.indexOf(ls), 0, { ...p, lines: ls, gaps: ls.slice(1).map((l, k) => l.base - ls[k].base), top: ls[0].top, split: true }); continue; }
           const x = Math.min(...p.lines.map(l => l.x)), right = Math.max(...p.lines.map(l => l.x + l.w));
           const gap = p.gaps.length ? p.gaps.reduce((a, b) => a + b, 0) / p.gaps.length : p.size * 1.17;
-          const ind = !p.center && !p.right && p.lines.length > 1 && p.lines[0].x - x > p.size * 1.2 ? `<w:ind w:firstLine="${tw(p.lines[0].x - x)}"/>` : '';
-          const inner = p.lines.map((ln, k) => { const rs = fit(runsOf(ln.L), ln.w); const lead = '';
+          const ind = !p.center && !p.right && !p.list && p.lines.length > 1 && p.lines[0].x - x > p.size * 1.2 ? `<w:ind w:firstLine="${tw(p.lines[0].x - x)}"/>` : '';
+          const hStyle = p.heading ? `<w:pStyle w:val="${p.heading}"/>` : '';
+          const numPr = p.list ? `<w:numPr><w:ilvl w:val="${p.list.ilvl}"/><w:numId w:val="${p.list.numId}"/></w:numPr>` : '';
+          const inner = p.lines.map((ln, k) => {
+            let rs = fit(runsOf(ln.L), ln.w);
+            if (k === 0 && p.list) rs = stripRunsPrefix(rs, p.list.prefixLen);
             let tabs = ''; if (LEAD.test(ln.L.str)) { const st = leaderTabs(ln.L, rs).map(s => ({ ...s, pos: s.pos + left - x })); tabs = st; }
-            return (k ? '<w:r><w:br/></w:r>' : '') + lead + runsXml(rs) + (tabs ? `<!--tabs:${JSON.stringify(tabs)}-->` : ''); }).join('');
+            return (k ? '<w:r><w:br/></w:r>' : '') + runsXml(rs) + (tabs ? `<!--tabs:${JSON.stringify(tabs)}-->` : '');
+          }).join('');
           const tabStops = []; const clean = inner.replace(/<!--tabs:(.*?)-->/g, (_, j) => { tabStops.push(...JSON.parse(j)); return ''; });
-          framed.push(frame(x, p.top, (right - x) * 1.12 + 6, clean, `${tabsXml(tabStops)}<w:spacing w:before="0" w:after="0" w:line="${tw(gap)}" w:lineRule="exact"/>${ind}`)); // (no alignment: the frame is where the lines were)
+          framed.push(frame(x, p.top, (right - x) * 1.12 + 6, clean, `${hStyle}${numPr}${tabsXml(tabStops)}<w:spacing w:before="0" w:after="0" w:line="${tw(gap)}" w:lineRule="exact"/>${ind}`)); // (no alignment: the frame is where the lines were)
         }
         // the page's rules and bars (a header line, a footer bar, a column rule) – not part of any drawing above – drawn too,
         // each as a thin picture where it was
@@ -854,11 +956,13 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
           const B = ruled ? '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('') + '</w:tblBorders>' : '';
           if (before > 2) body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${Math.max(20, Math.round(before * 20))}" w:lineRule="exact"/></w:pPr></w:p>`);
           let xml = `<w:tbl><w:tblPr><w:tblW w:w="${Math.round(widths.reduce((a, b) => a + b, 0) * 20)}" w:type="dxa"/><w:tblInd w:w="${Math.round(Math.max(0, x0 - left) * 20)}" w:type="dxa"/>${B}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${Math.round(w * 20)}"/>`).join('')}</w:tblGrid>`;
-          for (const r of p.rows) {
-            xml += '<w:tr>';
+          const hasHeader = p.rows.length >= 2 && p.rows[0].segs.every(s => s.bold) && p.rows.slice(1).some(r => r.segs.some(s => !s.bold));
+          for (const [ri, r] of p.rows.entries()) {
+            const isHdr = hasHeader && ri === 0;
+            xml += `<w:tr>${isHdr ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}`;
             const cells = cols.map(() => []);
             for (const sgt of r.segs) { let k = 0; for (let c = 0; c < cols.length; c++) if (sgt.x >= cols[c] - 6) k = c; cells[k].push(sgt); }
-            cells.forEach((cs, k) => { xml += `<w:tc><w:tcPr><w:tcW w:w="${Math.round(widths[k] * 20)}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>${cs.map(sgt => runsXml(runsOf(sgt.L))).join('<w:r><w:t xml:space="preserve"> </w:t></w:r>')}</w:p></w:tc>`; });
+            cells.forEach((cs, k) => { xml += `<w:tc><w:tcPr><w:tcW w:w="${Math.round(widths[k] * 20)}" w:type="dxa"/>${isHdr ? '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>' : ''}</w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>${cs.map(sgt => runsXml(runsOf(sgt.L))).join('<w:r><w:t xml:space="preserve"> </w:t></w:r>')}</w:p></w:tc>`; });
             xml += '</w:tr>';
           }
           body.push(xml + '</w:tbl>'); prevBottom = p.bottom; continue;
@@ -876,11 +980,14 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
         const line = Math.round(Math.max(200, Math.min(600, avgGap / (p.size * 1.17) * 240)));
         prevBottom = p.lines[p.lines.length - 1].bottom;
         // the lines' runs, joined with a space (or a hyphen taken back when a word was split)
-        const runs = [];
+        let runs = [];
         p.lines.forEach((ln, k) => { const rs = runsOf(ln.L); if (k && runs.length) { const lr = runs[runs.length - 1]; if (/[a-z]-$/.test(lr.t) && /^[a-z]/.test(rs[0]?.t || '')) lr.t = lr.t.slice(0, -1); else lr.t += ' '; } runs.push(...rs); });
-        const ind = p.center || p.right ? '' : `<w:ind w:left="${Math.max(0, Math.round((p.x - left) * 20))}"/>`;
+        if (p.list) runs = stripRunsPrefix(runs, p.list.prefixLen);
+        const hStyle = p.heading ? `<w:pStyle w:val="${p.heading}"/>` : '';
+        const numPr = p.list ? `<w:numPr><w:ilvl w:val="${p.list.ilvl}"/><w:numId w:val="${p.list.numId}"/></w:numPr>` : '';
+        const ind = p.center || p.right || p.list ? '' : `<w:ind w:left="${Math.max(0, Math.round((p.x - left) * 20))}"/>`;
         const tabs = p.lines.length === 1 && LEAD.test(L0.L.str) ? tabsXml(leaderTabs(L0.L, runs)) : '';
-        body.push(`<w:p><w:pPr>${tabs}<w:spacing w:before="${Math.round(before * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
+        body.push(`<w:p><w:pPr>${hStyle}${numPr}${tabs}<w:spacing w:before="${Math.round(before * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
         void L0;
       }
       if (!lines.length && !images.length) warnings.push(`Page ${pn} is empty.`);
@@ -888,19 +995,35 @@ export async function pdfToDocx(pdfBytes, { onProgress } = {}) {
       page.cleanup();
     }
   } finally { await pdf.destroy(); }
+  const extraNumIds = listRuns.numDefs;
   const m = first.margin || { top: 72, left: 72 };
   const sect = `<w:sectPr><w:pgSz w:w="${Math.round(first.w * 20)}" w:h="${Math.round(first.h * 20)}"${first.w > first.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${Math.round(Math.max(0, m.top - 14) * 20)}" w:right="${Math.round(m.left * 20)}" w:bottom="${Math.round(36 * 20)}" w:left="${Math.round(m.left * 20)}" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>`;
   const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
   const enc = new TextEncoder(), X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const bulletLvls = ['•', '◦', '▪', '•'].map((ch, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${ch}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(i + 1) * 720}" w:hanging="360"/></w:pPr></w:lvl>`).join('');
+  const numLvls = [['decimal', '%1.'], ['lowerLetter', '%2.'], ['lowerRoman', '%3.'], ['decimal', '%4.']].map(([fmt, txt], i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${txt}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(i + 1) * 720}" w:hanging="360"/></w:pPr></w:lvl>`).join('');
+  const numInstances = `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>` + extraNumIds.map(nid => `<w:num w:numId="${nid}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join('');
+  const numberingXml = `<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0">${bulletLvls}</w:abstractNum><w:abstractNum w:abstractNumId="1">${numLvls}</w:abstractNum>${numInstances}</w:numbering>`;
+  const headingStyles = [
+    ['Heading1', 'heading 1', 0, 32],
+    ['Heading2', 'heading 2', 1, 26],
+    ['Heading3', 'heading 3', 2, 22],
+  ].map(([id, name, lvl, sz]) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${lvl}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`).join('');
+  const stylesXml = `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingStyles}</w:styles>`;
   const files = [
-    { name: '[Content_Types].xml', bytes: enc.encode(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>') },
-    { name: '_rels/.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>') },
+    { name: '[Content_Types].xml', bytes: enc.encode(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>') },
+    { name: '_rels/.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>') },
     { name: 'docProps/core.xml', bytes: enc.encode(X + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:creator>PDF Studio</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</dcterms:created></cp:coreProperties>`) },
-    { name: 'word/_rels/document.xml.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + media.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.${extOf(media[i])}"/>`).join('') + '</Relationships>') },
-    { name: 'word/styles.xml', bytes: enc.encode(X + '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>') },
+    { name: 'word/_rels/document.xml.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' + [...extLinks.entries()].map(([url, rid]) => `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(url)}" TargetMode="External"/>`).join('') + media.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.${extOf(media[i])}"/>`).join('') + '</Relationships>') },
+    { name: 'word/styles.xml', bytes: enc.encode(X + stylesXml) },
+    { name: 'word/numbering.xml', bytes: enc.encode(X + numberingXml) },
     { name: 'word/document.xml', bytes: enc.encode(X + `<w:document ${NS}><w:body>${body.join('')}${sect}</w:body></w:document>`) },
     ...media.map((b, i) => ({ name: `word/media/image${i + 1}.${extOf(b)}`, bytes: b })),
   ];
   const blob = makeZip(files);
-  return { blob: new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), warnings: [...new Set(warnings)], paragraphs: body.length, tables };
+  const wIn = +(first.w / 72).toFixed(2), hIn = +(first.h / 72).toFixed(2);
+  const nearSz = (a, b, w, h) => (Math.abs(a - w) < 0.15 && Math.abs(b - h) < 0.15) || (Math.abs(a - h) < 0.15 && Math.abs(b - w) < 0.15);
+  const sizeName = nearSz(wIn, hIn, 8.5, 11) ? 'Letter' : nearSz(wIn, hIn, 8.27, 11.69) ? 'A4' : nearSz(wIn, hIn, 8.5, 14) ? 'Legal' : nearSz(wIn, hIn, 11, 17) ? 'Tabloid' : null;
+  const pageSize = sizeName ? `${sizeName} (${wIn} × ${hIn} in)` : `${wIn} × ${hIn} in`;
+  return { blob: new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), warnings: [...new Set(warnings)], paragraphs: body.length, tables, pages: pdf.numPages, pageSize };
 }

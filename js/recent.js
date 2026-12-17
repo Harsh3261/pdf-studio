@@ -1,9 +1,9 @@
 // Recent files: the last PDFs opened or saved, kept on this device only (in the browser's own storage), so they reopen
 // with one tap. The copy is the file as it was opened or saved – unsaved changes are not kept. Remove one, clear all, or
 // turn the list off (that also deletes it).
-import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
-import { toast } from './ui.js?v=2.48.1';
+import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
+import { toast } from './ui.js?v=3.0.0';
 
 const MAX = 8, MAX_FILE = 60e6, MAX_TOTAL = 200e6, OFF = 'pdfstudio.recent.off';
 export const recentOn = () => { try { return localStorage.getItem(OFF) !== '1'; } catch { return true; } };
@@ -20,16 +20,22 @@ export function remember(...a) { chain = chain.then(() => rememberNow(...a)); re
 async function rememberNow(bytes, name, pages, pdf) {
   if (!recentOn() || !bytes || bytes.length > MAX_FILE || !/\.pdf$/i.test(name)) return;
   try {
-    let thumb = '';
-    if (pdf) thumb = await thumbOf(pdf).catch(() => '');
-    else { const d = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise.catch(() => null); if (d) { pages = pages || d.numPages; thumb = await thumbOf(d).catch(() => ''); d.destroy(); } }
     const id = name.toLowerCase();
     // plain bytes, not a Blob: Safari cannot store Blobs in private browsing (nor do some WebKit builds)
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    await tx('readwrite', st => req(st.put({ id, name, size: bytes.length, pages, when: Date.now(), data, thumb })));
+    const prev = await get(id).catch(() => null);
+    const entry = { id, name, size: bytes.length, pages: pages || prev?.pages || 0, when: Date.now(), data, thumb: prev?.thumb || '' };
+    await tx('readwrite', st => req(st.put(entry)));
     failed = false;
     const all = await list(); let total = 0;
     for (const [i, r] of all.entries()) { total += r.size; if (i >= MAX || total > MAX_TOTAL) await remove(r.id); }
+    let thumb = '';
+    if (pdf) thumb = await thumbOf(pdf).catch(() => '');
+    else { const d = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise.catch(() => null); if (d) { entry.pages = entry.pages || d.numPages; thumb = await thumbOf(d).catch(() => ''); d.destroy(); } }
+    if (thumb && thumb !== entry.thumb) {
+      entry.thumb = thumb;
+      await tx('readwrite', st => req(st.put(entry))).catch(() => { });
+    }
   } catch (e) { console.warn('recent files:', e); failed = true; }
 }
 async function thumbOf(pdf) {

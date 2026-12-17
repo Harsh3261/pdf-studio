@@ -2,50 +2,74 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PDF Studio">
-<meta name="theme-color" content="#0b0e0e">
-<meta name="description" content="PDF Studio – view, edit, annotate, fill, sign and reorganise PDFs entirely on your device.">
+<meta name="theme-color" content="#16213f">
+<meta name="description" content="PDF Studio – edit, sign, scan, organize and convert PDFs in your browser. Files stay on your device.">
 <title>PDF Studio</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<script>/* theme before the first paint (no flash): Auto follows the phone's light/dark setting */
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script>/* theme before the first paint (no flash): Auto follows the device's light/dark setting */
 (function () { try { var p = localStorage.getItem('pdfstudio.theme') || 'auto', l = p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches), d = document;
-  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#eceae4' : '#0b0e0e';
+  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#ffffff' : '#16213f';
   d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
 </script>
-<link rel="stylesheet" href="css/app.css?v=2.48.1">
+<link rel="stylesheet" href="css/app.css?v=3.0.0">
 </head>
 <body>
 <div id="app">
   <header id="top">
     <button type="button" class="brand" id="btnHome" aria-label="PDF Studio – start screen" title="Start screen">
-      <svg viewBox="0 0 32 32" class="logo" aria-hidden="true"><path class="logo-pg" d="M8.5 4h9.5l6 6v16.5a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 7 26.5v-21A1.5 1.5 0 0 1 8.5 4z" fill="#f3f2ee"/><path d="M18 4v4.5a1.5 1.5 0 0 0 1.5 1.5H24z" fill="#3cc9a8"/><path d="M10.5 14h9M10.5 17.5h9" stroke="#b9bbb6" stroke-width="1.6" stroke-linecap="round"/><path d="M10 23.5c1.6-2.2 2.8-2.3 3.3-.9s1.2 1.4 2.2-.3 1.9-1.7 2.5 0 1.5 1.1 3.3-.8" fill="none" stroke="#3cc9a8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 32 32" class="logo" aria-hidden="true"><path d="M7.5 3.5h11.2l6.3 6.3v17.2a1.5 1.5 0 0 1-1.5 1.5h-16A1.5 1.5 0 0 1 6 27V5a1.5 1.5 0 0 1 1.5-1.5z" fill="#fff" stroke="#14213d" stroke-width="1.8" stroke-linejoin="round"/><path d="M18.5 3.7v5a1.5 1.5 0 0 0 1.5 1.5h4.8" fill="none" stroke="#14213d" stroke-width="1.8" stroke-linejoin="round"/><path d="M2.4 13.9l25.8-1.1c.9 0 1.5.6 1.4 1.5l-.3 2.9c-.1.8-.7 1.3-1.4 1.3L3.4 19.6c-.8 0-1.4-.5-1.4-1.3l-.6-3c-.1-.8.2-1.4 1-1.4z" fill="#ffe34d"/><path d="M9.6 24.4c1.6-2.6 2.9-2.7 2.9-1.2s1.4 1.3 2.4.2 1.7-1 1.8 0 1.400 1.100 4.400.1" fill="none" stroke="#1d3fd0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="bname">PDF Studio</span>
     </button>
     <button class="ib" id="btnOpen" type="button" title="Open PDF (Ctrl+O)" aria-label="Open PDF"></button>
-    <button type="button" id="docTitle" class="doc-title" title="Rename"></button>
+    <button class="ib" id="btnSidebar" type="button" title="Toggle Pages & Bookmarks sidebar" aria-label="Toggle sidebar" aria-pressed="false" hidden></button>
+    <button type="button" id="docTitle" class="doc-title" title="Rename" aria-label="Rename file" hidden></button>
+    <button type="button" id="modePill" class="mode-pill" title="Click or press Esc to exit tool" hidden><span class="mp-dot"></span><span class="mp-txt"></span><span class="mp-x" aria-hidden="true">×</span></button>
     <div class="spacer"></div>
-    <button class="ib" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled></button>
-    <button class="ib" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled></button>
-    <button class="btn primary" id="btnSave" type="button" title="Save (Ctrl+S)" disabled><span class="ico-slot"></span><span class="lbl">Save</span></button>
+    <button class="cmd-btn" id="btnCmd" type="button" title="Quick command & tool search (Ctrl+K)" aria-label="Search tools and commands"><span class="cmd-ico"></span><span class="cmd-lbl">Tools…</span><kbd id="cmdHint">Ctrl+K</kbd></button>
+    <button class="ib" id="btnTheme" type="button" title="Switch theme" aria-label="Switch theme"></button>
+    <button class="ib" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled hidden></button>
+    <button class="ib" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled hidden></button>
+    <button class="btn primary" id="btnSave" type="button" title="Save (Ctrl+S)" disabled hidden><span class="ico-slot"></span><span class="lbl">Save</span></button>
     <button class="ib close-doc" id="btnClose" type="button" title="Close file" aria-label="Close file" hidden></button>
   </header>
 
-  <nav id="reportnav" aria-label="Report pages"></nav>
   <main id="main">
+    <aside id="sidebar" hidden aria-label="Document navigation">
+      <div class="sb-head">
+        <div class="sb-tabs" role="tablist">
+          <button type="button" class="sb-tab on" data-sb="pages" role="tab" aria-selected="true">Pages</button>
+          <button type="button" class="sb-tab" data-sb="bookmarks" role="tab" aria-selected="false">Bookmarks</button>
+        </div>
+        <button type="button" class="ib sm" id="sbClose" aria-label="Close sidebar"></button>
+      </div>
+      <div class="sb-body" id="sbBody"></div>
+    </aside>
     <div id="scroller" tabindex="-1">
       <div id="pages"></div>
       <section id="empty">
         <div class="home">
-          <h1>PDF Studio</h1>
-          <p class="sub">Edit, sign and convert PDFs on this device. Your files never leave it.</p>
-          <section id="recent" class="recent" hidden aria-label="Recent files"></section>
+          <div class="home-side">
+            <div class="drop-wrap"><div class="drop-sheet">
+              <h1><span>PDF Studio</span></h1>
+              <p class="sub">Edit, sign, scan and convert PDFs in your browser. Your files stay on this device.</p>
+              <div class="home-hero">
+                <button type="button" class="btn primary" id="heroOpen"></button>
+                <button type="button" class="btn" id="heroLink"></button>
+                <button type="button" class="btn" id="heroBlank"></button>
+              </div>
+              <p class="hint" id="dropHint">You can also drop PDFs, Word or Excel files, or photos anywhere on this window.</p>
+            </div></div>
+            <section id="recent" class="recent" hidden aria-label="Recent files"></section>
+          </div>
           <div class="tiles" id="tiles"></div>
-          <p class="hint" id="dropHint">You can also drop PDF files or photos anywhere on this window.</p>
         </div>
         <div id="themeSw" class="theme-sw"></div>
         <footer class="maker">Built by Harsh Patel<span class="ver" id="appVer"></span></footer>
@@ -60,30 +84,37 @@
       <span class="zsep"></span>
       <button type="button" class="zv" id="pageInd" title="Go to page">1 / 1</button>
     </div>
-    <aside id="sheet" hidden aria-modal="false" role="dialog">
+    <aside id="sheet" hidden aria-modal="false" role="dialog" aria-labelledby="sheetTitle">
       <div class="sheet-head"><span class="grab" aria-hidden="true"></span><h2 id="sheetTitle"></h2><button class="ib" id="sheetClose" type="button" aria-label="Close panel"></button></div>
       <div class="sheet-body" id="sheetBody"></div>
     </aside>
   </main>
 
-  <div id="propbar" hidden></div>
-  <nav id="toolstrip" hidden aria-label="Tools"></nav>
+  <div class="bar-wrap" id="propWrap">
+    <button type="button" class="bar-nav prev" data-scroll-for="propbar" data-dir="-1" aria-label="Scroll options left" title="Scroll left"></button>
+    <div id="propbar" hidden></div>
+    <button type="button" class="bar-nav next" data-scroll-for="propbar" data-dir="1" aria-label="Scroll options right" title="Scroll right"></button>
+  </div>
+  <div class="bar-wrap" id="stripWrap">
+    <button type="button" class="bar-nav prev" data-scroll-for="toolstrip" data-dir="-1" aria-label="Scroll tools left" title="Scroll left"></button>
+    <nav id="toolstrip" hidden aria-label="Tools"></nav>
+    <button type="button" class="bar-nav next" data-scroll-for="toolstrip" data-dir="1" aria-label="Scroll tools right" title="Scroll right"></button>
+  </div>
   <nav id="tabs" role="tablist" aria-label="Tool groups" hidden></nav>
-  <nav id="reportbar" aria-label="Photo Report"></nav>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="busy" hidden><div class="busy-card"><div class="spin"></div><div id="busyMsg">Working…</div><button type="button" class="btn small" id="busyStop" data-act="busy-stop" hidden>Stop</button></div></div>
-<div id="modal" hidden><div class="modal-card" role="alertdialog" aria-modal="true"><h3 id="modalTitle"></h3><div id="modalBody"></div><div class="modal-actions" id="modalActions"></div></div></div>
+<div id="modal" hidden><div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle"><h3 id="modalTitle"></h3><div id="modalBody"></div><div class="modal-actions" id="modalActions"></div></div></div>
+<div id="cmdPal" hidden><div class="cmd-card" role="dialog" aria-modal="true" aria-label="Command palette"><div class="cmd-top"><span id="cmdPalIco"></span><input id="cmdInput" class="cmd-in" type="text" placeholder="Jump to any tool, action, or setting…" autocomplete="off" spellcheck="false"><button type="button" class="ib sm" id="cmdClose" aria-label="Close command palette"></button></div><div class="cmd-list" id="cmdList" role="listbox"></div><div class="cmd-foot"><span>↑ ↓ to move, Enter to run, Esc to close</span><span>Press ? for shortcuts</span></div></div></div>
 <input type="file" id="fileOpen" accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <input type="file" id="fileExcel" accept=".xlsx,.xlsm,.csv,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
 <input type="file" id="fileWord" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc" hidden>
 <input type="file" id="fileInsert" accept="application/pdf,.pdf" multiple hidden>
 <input type="file" id="fileImage" accept="image/*" hidden>
 <input type="file" id="fileImages" accept="image/*" multiple hidden>
-<input type="file" id="fileReport" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=2.48.1"></script>
+<script type="module" src="js/app.js?v=3.0.0"></script>
 </body>
 </html>

@@ -3,26 +3,25 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import Tesseract from '../vendor/tesseract/tesseract.esm.min.js?v=2.48.1';
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=2.48.1';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=2.48.1';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
-import { V, scrollToPage } from './viewer.js?v=2.48.1';
-import { updateChrome } from './app.js?v=2.48.1';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.0.0';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.0.0';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
+import { V, scrollToPage } from './viewer.js?v=3.0.0';
+import * as Prep from './ocrprep.js?v=3.0.0';
+import { updateChrome } from './app.js?v=3.0.0';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
-let RASTER_DPI = 200; // (the page drawn for balloons: about 200 dpi)
 let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCanvas: page image being prepared; inflight: the read the engine is doing
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=2.48.1', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.0.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.0.0', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
-  });
+  }));
 }
 // Hand the engine's memory back. A read in progress is allowed to finish first (in the background – the caller does not
 // wait for it): shutting the engine down in the middle of a read breaks the engine's own bookkeeping.
@@ -71,17 +70,38 @@ async function pageImage(e) {
     await m.page.render({ canvasContext: g, viewport: vp }).promise;
     return { canvas: c, toPage: (u, v) => vp.convertToPdfPoint(u, v), dpi: k * 72 };
   }
-  // a photo / scan page: draw its picture as the page is shown (turned pages turned), then map back by hand
-  const o = basePic(e), a = S.assets.get(o.asset), Wp = e.blank.w, Hp = e.blank.h;
-  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('picture could not be read')); i.src = a.url; });
-  const k = cap(rot % 180 ? Hp : Wp, rot % 180 ? Wp : Hp, (a.w || img.naturalWidth) / (o.rect[2] - o.rect[0])), W = Wp * k, H = Hp * k;
-  c.width = Math.ceil(rot % 180 ? H : W); c.height = Math.ceil(rot % 180 ? W : H);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  if (rot === 90) { g.translate(H, 0); g.rotate(Math.PI / 2); } else if (rot === 180) { g.translate(W, H); g.rotate(Math.PI); } else if (rot === 270) { g.translate(0, W); g.rotate(-Math.PI / 2); }
-  g.drawImage(img, o.rect[0] * k, (Hp - o.rect[3]) * k, (o.rect[2] - o.rect[0]) * k, (o.rect[3] - o.rect[1]) * k);
-  img.src = '';
-  const toPage = rot === 90 ? (u, v) => [v / k, u / k] : rot === 180 ? (u, v) => [Wp - u / k, v / k] : rot === 270 ? (u, v) => [Wp - v / k, Hp - u / k] : (u, v) => [u / k, Hp - v / k];
-  return { canvas: c, toPage, dpi: Math.max(72, Math.min(600, k * 72)) };
+  // a photo / scan page, or a blank page (possibly containing pasted/inserted images)
+  const o = basePic(e), Wp = e.blank?.w || 612, Hp = e.blank?.h || 792;
+  const loadImg = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('picture could not be read')); i.src = url; });
+  const applyRot = (W, H) => {
+    c.width = Math.ceil(rot % 180 ? H : W); c.height = Math.ceil(rot % 180 ? W : H);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    if (rot === 90) { g.translate(H, 0); g.rotate(Math.PI / 2); } else if (rot === 180) { g.translate(W, H); g.rotate(Math.PI); } else if (rot === 270) { g.translate(0, W); g.rotate(-Math.PI / 2); }
+  };
+  const makeToPage = (k) => rot === 90 ? (u, v) => [v / k, u / k] : rot === 180 ? (u, v) => [Wp - u / k, v / k] : rot === 270 ? (u, v) => [Wp - v / k, Hp - u / k] : (u, v) => [u / k, Hp - v / k];
+  if (o) {
+    const a = S.assets.get(o.asset);
+    if (!a?.url) throw new Error('the page image is no longer available');
+    const img = await loadImg(a.url);
+    const rw = Math.max(1, o.rect[2] - o.rect[0]);
+    const k = cap(rot % 180 ? Hp : Wp, rot % 180 ? Wp : Hp, (a.w || img.naturalWidth) / rw), W = Wp * k, H = Hp * k;
+    applyRot(W, H);
+    g.drawImage(img, o.rect[0] * k, (Hp - o.rect[3]) * k, (o.rect[2] - o.rect[0]) * k, (o.rect[3] - o.rect[1]) * k);
+    img.src = '';
+    return { canvas: c, toPage: makeToPage(k), dpi: Math.max(72, Math.min(600, k * 72)) };
+  }
+  // blank page: render at 300 dpi and draw any non-base images placed on it (so pasted screenshots/photos can be OCR'd too)
+  const k = cap(rot % 180 ? Hp : Wp, rot % 180 ? Wp : Hp, DPI / 72), W = Wp * k, H = Hp * k;
+  applyRot(W, H);
+  for (const imObj of (e.objs || []).filter(x => x.type === 'image' && x.asset && x.rect)) {
+    const a = S.assets.get(imObj.asset); if (!a?.url) continue;
+    try {
+      const img = await loadImg(a.url);
+      g.drawImage(img, imObj.rect[0] * k, (Hp - imObj.rect[3]) * k, (imObj.rect[2] - imObj.rect[0]) * k, (imObj.rect[3] - imObj.rect[1]) * k);
+      img.src = '';
+    } catch { }
+  }
+  return { canvas: c, toPage: makeToPage(k), dpi: Math.max(72, Math.min(600, k * 72)) };
 }
 
 // a number read with a letter in it (4.5O0, l2.5, 2S0): the letter the digit looks like, put back (2.43.6) – only in a
@@ -95,10 +115,15 @@ export function fixDigits(t) {
   if (/^[A-Za-z]/.test(core) && !/^[lIOo|][\d.,]/.test(core)) return t; // (a part or grade code: A36, S355 stay)
   return m[1] + core.replace(/[A-Za-z|]/g, ch => LOOK[ch] || ch) + m[3];
 }
+// a word as the engine gave it → as it was printed: digits, and the marks its English model does not know (3.0.0)
+export function fixWord(t) {
+  t = t.replace(/^\+£(?=\.?\d)/, '±').replace(/^[£+x]\s?(?=\.\d{2,}$)/, '±').replace(/^£(?=\d*\.\d+)/, '±').replace(/^[@©®](?=\.?\d)/, 'Ø').replace(/^Ibs?(?=[.,;]?$)/, (m) => 'l' + m.slice(1));
+  return fixDigits(t);
+}
 // the engine is told the picture's real resolution (else it guesses it, and reads small type worse)
 // how the engine looks at the picture (2.44.4): a whole page in its own page-layout mode (columns, tables and forms
 // found as they are – the web engine's default treats the page as one block of text, which garbles forms); its
-// second look at marks set against coloured bands in the sparse-text mode; a small patch (a balloon) as one block
+// second look at marks set against coloured bands in the sparse-text mode
 let psmNow = null;
 async function psmTo(w, m) { if (psmNow === m) return; try { await w.setParameters({ tessedit_pageseg_mode: m }); psmNow = m; } catch { } }
 async function dpiTo(w, dpi) { try { await w.setParameters({ user_defined_dpi: String(Math.round(dpi)) }); } catch { } }
@@ -137,13 +162,18 @@ function evenLight(canvas) {
 // ---- read one page → words in page units ----
 // each word: t (text), a / b (start / end of its baseline), h (height), c (confidence 0–100), l (line number)
 export async function readPage(e, progress) {
+  if (!e.src && !basePic(e) && !(e.objs || []).some(x => x.type === 'image' && x.asset && x.rect)) {
+    progress?.(1);
+    return { words: [], conf: 0 };
+  }
   const { canvas, toPage, dpi } = await pageImage(e);
   liveCanvas = canvas;
   try {
     onProgress = progress;
     // the engine gets its own encoded copy, so freeing the canvas (done, or Stop) can never race with its reading
     const even = evenLight(canvas); // (uneven light evened out first, 2.46.5)
-    const png = await new Promise(r => (even || canvas).toBlob(r, 'image/png')); if (even) freeCanvas(even);
+const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('ocr prepare', err); return null; }); // (grain smoothed; Ø ± ° found by their shape, 1.7.0)
+    const png = await new Promise(r => (pre?.canvas || even || canvas).toBlob(r, 'image/png')); if (even) freeCanvas(even); if (pre?.canvas) freeCanvas(pre.canvas);
     if (!png) throw new Error('this page is too large to read on this device');
     // light words on a coloured or dark band (a white label on a purple button, 2.44.1): the engine reads the page as it
     // is and misses them, so the light pixels alone are read again as dark words on white – only where the page has
@@ -152,25 +182,45 @@ export async function readPage(e, progress) {
     freeCanvas(canvas);
     const recog = (img, psm) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); await psmTo(w, psm); return w.recognize(img, {}, { text: true, blocks: true }); })(); inflight = job; return job.then(r => { if (inflight === job) inflight = null; return r; }); };
     const words = [], boxes = []; let line = 0;
-    const take = (data, skip) => {
-      for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
-        let any = false;
-        for (const w of li.words || []) {
-          const t = fixDigits((w.text || '').trim()); if (!t || w.confidence < 20) continue;
-          const { x0, y0, x1, y1 } = w.bbox;
-          if (skip && boxes.some(q => (x0 + x1) / 2 > q[0] && (x0 + x1) / 2 < q[2] && (y0 + y1) / 2 > q[1] && (y0 + y1) / 2 < q[3])) continue; // (read already)
-          if (skip && w.confidence < 60) continue;
-          const by = Math.min(y1, Math.max(y0, (li.baseline?.y0 ?? y1) + ((li.baseline?.y1 ?? y1) - (li.baseline?.y0 ?? y1)) * ((x0 + x1) / 2 - (li.baseline?.x0 ?? x0)) / Math.max(1, (li.baseline?.x1 ?? x1) - (li.baseline?.x0 ?? x0))));
-          const a = toPage(x0, by), b = toPage(x1, by), top = toPage(x0, y0), bot = toPage(x0, y1);
-          const r = (v) => Math.round(v * 100) / 100;
-          words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line });
-          if (!skip) boxes.push([x0, y0, x1, y1]); any = true;
-        }
-        if (any || !skip) line++;
+    // the engine's words, flat, each with its line
+    const flat = (data) => { const out = []; for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) for (const w of li.words || []) if ((w.text || '').trim()) out.push({ text: w.text.trim(), confidence: w.confidence, bbox: w.bbox, symbols: w.symbols, li }); return out; };
+    const take = (list, skip) => {
+      let was = null, any = false;
+      for (const w of list) {
+        if (w.li !== was) { if (any) line++; was = w.li; any = false; }
+        const li = w.li, t = fixWord(w.text), { x0, y0, x1, y1 } = w.bbox; if (!t || w.confidence < 20) continue;
+        if (skip && boxes.some(q => (x0 + x1) / 2 > q[0] && (x0 + x1) / 2 < q[2] && (y0 + y1) / 2 > q[1] && (y0 + y1) / 2 < q[3])) continue; // (read already)
+        if (skip && w.confidence < 60) continue;
+        const by = Math.min(y1, Math.max(y0, (li?.baseline?.y0 ?? y1) + ((li?.baseline?.y1 ?? y1) - (li?.baseline?.y0 ?? y1)) * ((x0 + x1) / 2 - (li?.baseline?.x0 ?? x0)) / Math.max(1, (li?.baseline?.x1 ?? x1) - (li?.baseline?.x0 ?? x0))));
+        const a = toPage(x0, by), b = toPage(x1, by), top = toPage(x0, y0), bot = toPage(x0, y1);
+        const r = (v) => Math.round(v * 100) / 100;
+        words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line });
+        if (!skip) boxes.push([x0, y0, x1, y1]); any = true;
       }
+      if (any) line++;
     };
-    take((await recog(png, '3')).data, false);
-    const lp = await light; if (lp) take((await recog(lp, '11')).data, true);
+    let list = flat((await recog(png, '3')).data);
+    // what no word covers, or only an unsure one, read once more by itself (3.0.0): short entries of a table, lone numbers
+    const rest = Prep.leftover(pre, list);
+    if (rest) {
+      const rp = await new Promise(r => rest.toBlob(r, 'image/png')); freeCanvas(rest);
+      const more = flat((await recog(rp, '11')).data).filter(w => w.confidence >= (/\d/.test(w.text) ? 30 : 50) && /[A-Za-z0-9]/.test(w.text)); // (an unsure number is better than none: its low sureness is kept with it)
+      const hit = (p, q) => { const w = Math.min(p.bbox.x1, q.bbox.x1) - Math.max(p.bbox.x0, q.bbox.x0), h = Math.min(p.bbox.y1, q.bbox.y1) - Math.max(p.bbox.y0, q.bbox.y0); return w > 0 && h > 0 && w * h > 0.3 * Math.min((p.bbox.x1 - p.bbox.x0) * (p.bbox.y1 - p.bbox.y0), (q.bbox.x1 - q.bbox.x0) * (q.bbox.y1 - q.bbox.y0)); };
+      for (const w of more) {
+        const same = list.filter(q => hit(w, q)); if (same.some(q => q.confidence >= w.confidence) || (same.length && w.confidence < 55)) continue;
+        const at = same.length ? list.indexOf(same[0]) : -1;
+        // (on the row of words already read: it joins their line, in its place)
+        const cy = (w.bbox.y0 + w.bbox.y1) / 2, h = w.bbox.y1 - w.bbox.y0, beside = same[0] || list.filter(q => cy > q.bbox.y0 && cy < q.bbox.y1 && Math.max(q.bbox.x0 - w.bbox.x1, w.bbox.x0 - q.bbox.x1) < h * 3).sort((p, q) => Math.min(Math.abs(p.bbox.x0 - w.bbox.x1), Math.abs(w.bbox.x0 - p.bbox.x1)) - Math.min(Math.abs(q.bbox.x0 - w.bbox.x1), Math.abs(w.bbox.x0 - q.bbox.x1)))[0];
+        if (beside) w.li = beside.li;
+        if (at >= 0) { list.splice(at, 1, w); list = list.filter(q => q === w || !same.includes(q)); }
+        else if (beside) { let k = list.indexOf(beside); while (k < list.length && list[k].li === beside.li && list[k].bbox.x0 < w.bbox.x0) k++; while (k > 0 && list[k - 1].li === beside.li && list[k - 1].bbox.x0 > w.bbox.x0) k--; list.splice(k, 0, w); }
+        else list.push(w);
+      }
+    }
+    if (pre?.marks.length) { list = Prep.putBack(list, pre.marks); const first = new Map(); list.forEach((w, i) => { if (!first.has(w.li)) first.set(w.li, i); }); const at = list.map((w) => [first.get(w.li), w.bbox.x0, w]); at.sort((p, q) => p[0] - q[0] || (p[2].li === q[2].li && p[2].li ? p[1] - q[1] : 0)); list = at.map(x => x[2]); }
+    if (pre) { pre.lab = pre.L = null; }
+    take(list, false);
+    const lp = await light; if (lp) take(flat((await recog(lp, '11')).data), true);
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
   } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
 }
@@ -197,64 +247,6 @@ function lightMarks(canvas) {
   for (let y = 0, i = 0; y < H; y++) { const row = ((y / B) | 0) * gw; for (let x = 0; x < W; x++, i += 4) { const val = Math.abs(Y[y * W + x] - bg[row + ((x / B) | 0)]) > 60 ? 0 : 255; o[i] = o[i + 1] = o[i + 2] = val; o[i + 3] = 255; } }
   g.putImageData(out, 0, 0);
   return new Promise(r => c.toBlob(b => { freeCanvas(c); r(b); }, 'image/png'));
-}
-
-// ---- a small part of a scanned page (2.41.4: a balloon put on a scanned drawing reads the dimension it is on) ----
-// The page is drawn once (about 200 dpi, kept for the page last asked), then each balloon reads only the patch around
-// it, upright and turned a quarter either way (drawings write many dimensions sideways); the best reading wins.
-let rast = null;
-export async function pageRaster(e) {
-  const key = `${e.key}:${e.rot || 0}`;
-  if (rast?.key === key) return rast.p;
-  if (rast) { const old = rast; rast = null; old.p.then(r => freeCanvas(r?.canvas)).catch(() => { }); }
-  const p = (async () => {
-    const m = await pageMeta(e), rot = ((m.rotate + (e.rot || 0)) % 360 + 360) % 360;
-    const vp0 = m.page.getViewport({ scale: 1, rotation: rot }), k = Math.min(200 / 72, 3200 / Math.max(vp0.width, vp0.height), Math.sqrt(Math.min(CANVAS_MAX, 12e6) / (vp0.width * vp0.height)));
-    const vp = m.page.getViewport({ scale: k, rotation: rot }), c = document.createElement('canvas'); RASTER_DPI = k * 72;
-    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-    const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    await m.page.render({ canvasContext: g, viewport: vp, annotationMode: 0 }).promise; // (the page alone: no comments or balloons over it)
-    return { canvas: c, vp };
-  })();
-  rast = { key, p }; p.catch(() => { if (rast?.p === p) rast = null; });
-  return p;
-}
-// read the patch of a canvas around (px, py), r pixels each way, turned by `turn` degrees → lines { text, conf, d (from the middle, px) }
-export async function readPatch(canvas, px, py, r, turn, ry = r) { // (r along the reading direction, ry across it)
-  const s = 2 * r, c = document.createElement('canvas'); c.width = s; c.height = 2 * ry; const m = Math.max(r, ry);
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, s, 2 * ry);
-  g.translate(r, ry); g.rotate(turn * Math.PI / 180); g.drawImage(canvas, px - m, py - m, 2 * m, 2 * m, -m, -m, 2 * m, 2 * m);
-  const png = await new Promise(res => c.toBlob(res, 'image/png')); freeCanvas(c);
-  const job = (async () => { const w = await worker(); await dpiTo(w, RASTER_DPI); await psmTo(w, '6'); return w.recognize(png, {}, { text: true, blocks: true }); })(); inflight = job;
-  const { data } = await job; if (inflight === job) inflight = null;
-  const out = [];
-  for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
-    const ws = (li.words || []).filter(w => (w.text || '').trim() && w.confidence >= 30); if (!ws.length) continue;
-    // the words nearest the middle, and the run of words around them (a dimension and its tolerance)
-    const mid = (w) => Math.hypot(Math.max(0, w.bbox.x0 - r, r - w.bbox.x1), (w.bbox.y0 + w.bbox.y1) / 2 - ry); // (from the balloon to the word's nearest end)
-    const cut = ws[0].bbox.x0 < 6 || ws[ws.length - 1].bbox.x1 > s - 6; // (runs off the patch: part of the line is missing)
-    const th = -turn * Math.PI / 180, cs = Math.cos(th), sn = Math.sin(th), back = (x, y) => [px + (x - r) * cs - (y - ry) * sn, py + (x - r) * sn + (y - ry) * cs]; // (patch → page raster)
-    const bx = [ws[0].bbox.x0, Math.min(...ws.map(w => w.bbox.y0)), ws[ws.length - 1].bbox.x1, Math.max(...ws.map(w => w.bbox.y1))];
-    out.push({ box: [back(bx[0], bx[1]), back(bx[2], bx[1]), back(bx[2], bx[3]), back(bx[0], bx[3])], text: ws.map(w => fixDigits(w.text.trim())).join(' '), conf: ws.reduce((a, w) => a + w.confidence, 0) / ws.length, d: Math.min(...ws.map(mid)), h: li.bbox.y1 - li.bbox.y0, cut, cutStart: ws[0].bbox.x0 < 6 });
-  }
-  return out;
-}
-
-// read exactly a box of the page raster (x0, y0)–(x1, y1) in pixels, turned by `turn` → its lines, top to bottom
-export async function readBox(canvas, x0, y0, x1, y1, turn) {
-  const w = x1 - x0, h = y1 - y0, side = turn % 180 ? [h, w] : [w, h], pad = 12;
-  const c = document.createElement('canvas'); c.width = Math.ceil(side[0]) + 2 * pad; c.height = Math.ceil(side[1]) + 2 * pad;
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  g.translate(c.width / 2, c.height / 2); g.rotate(turn * Math.PI / 180); g.drawImage(canvas, x0, y0, w, h, -w / 2, -h / 2, w, h);
-  const png = await new Promise(res => c.toBlob(res, 'image/png')); freeCanvas(c);
-  const job = (async () => { const w = await worker(); await dpiTo(w, RASTER_DPI); return w.recognize(png, {}, { text: true, blocks: true }); })(); inflight = job;
-  const { data } = await job; if (inflight === job) inflight = null;
-  const out = [];
-  for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) {
-    const ws = (li.words || []).filter(x => (x.text || '').trim() && x.confidence >= 25); if (!ws.length) continue;
-    out.push({ text: ws.map(x => fixDigits(x.text.trim())).join(' '), conf: ws.reduce((a, x) => a + x.confidence, 0) / ws.length });
-  }
-  return out;
 }
 
 // ---- text of an OCR'd page for Search: string + where each word sits ----
@@ -294,9 +286,12 @@ export async function openOcr({ pages: only, auto = false } = {}) {
     const intro = () => {
       body.replaceChildren();
       if (!pics.length && !cur) return;
+      const onlyBlank = S.pages.every(e => !e.src && !basePic(e));
       body.append(el('p', { class: 'hint', text: pics.length
         ? `${pics.length === S.pages.length ? (pics.length > 1 ? 'All ' + pics.length + ' pages are pictures' : 'This page is a picture') : pics.length + ' of ' + S.pages.length + ' page' + (S.pages.length > 1 ? 's are pictures' : ' is a picture')} (${pics.length > 1 ? 'scans or photos' : 'a scan or photo'}) with no text${pics.length < S.pages.length ? ` – page${pics.length > 1 ? 's' : ''} ${list(pics)}` : ''}.${done.length ? ` ${done.length} already read.` : ''}`
-        : 'Every page already has text – nothing needs reading. You can still read this page again.' }));
+        : onlyBlank
+          ? 'No scanned or photo pages were found. You can still run OCR on images placed on this page.'
+          : 'Every page already has text – nothing needs reading. You can still read this page again.' }));
       body.append(el('p', { class: 'hint', text: 'Reading finds the words in the picture so Search and Copy text find them, and the saved PDF can be searched in any app. The text layer is invisible – the pages look the same. English; runs on this device.' }));
       const opts = [];
       if (only) opts.push(['given', `The ${only.length} new page${only.length > 1 ? 's' : ''}`]);
@@ -357,17 +352,17 @@ export async function autoRead(isOn, onPage) {
   for (const e of (await picturePages()).filter(e => !e.ocr && !e.ocrTried)) { if (await looksBlank(e)) e.ocrTried = true; else pics.push(e); }
   if (!pics.length || !isOn()) return;
   const cur = S.pages[V.current]; pics.sort((a, b) => (b === cur) - (a === cur) || S.pages.indexOf(a) - S.pages.indexOf(b));
-  autoRun = { n: 0 };
+  autoRun = { n: 0, pages: 0 };
   try {
     toast(`Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
     for (const e of pics) {
       if (!isOn() || !S.pages.includes(e) || e.ocr) continue;
       let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }
       if (!S.pages.includes(e)) continue;
-      e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; e.ocrTried = true; autoRun.n += r.words.length;
+      e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; e.ocrTried = true; autoRun.n += r.words.length; if (r.words.length) autoRun.pages++;
       S.dirty = true; emit('pages'); onPage?.(e);
     }
     await stop();
-    toast(autoRun.n ? `Text read: ${fmt(autoRun.n)} word${autoRun.n === 1 ? '' : 's'} – tap a line to edit it; Search finds them too.` : 'No text was found on the picture pages.');
+    toast(autoRun.n ? `OCR read ${fmt(autoRun.n)} word${autoRun.n === 1 ? '' : 's'} on ${autoRun.pages} picture page${autoRun.pages === 1 ? '' : 's'} – tap a line to edit it; Search finds them too.` : 'No text was found on the picture pages.');
   } finally { const again = autoRun?.again; autoRun = null; if (again) setTimeout(() => autoRead(...again), 0); }
 }
