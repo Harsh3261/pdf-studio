@@ -1,7 +1,7 @@
 // The custom colour picker with REAL mouse input: a visible Chrome on a virtual screen (Xvfb) and OS-level mouse events
 // (xdotool) into Chrome's own colour-picker popup – the popup is a separate window that page-level automation (CDP /
 // element.click) cannot reach: such clicks land on the page underneath, which correctly closes the picker.
-// Main editor rectangle and Photo Report circle: real click opens the picker; real click on the spectrum, a real
+// Main editor rectangle: real click opens the picker; real click on the spectrum, a real
 // 12-move drag across it, a real drag on the hue slider and a press-and-hold each change the shape to exactly the
 // picked colour while the picker STAYS OPEN; a real click outside closes it, keeps the colour and the bar updates;
 // Undo goes back. Also both "Photos" buttons of the no-camera screen open the system file dialog with a real click.
@@ -102,14 +102,6 @@ async function pickerRun(label) {
 await p.setInputFiles('#fileOpen', `${OUT}/plain.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(500);
 await p.evaluate(() => window.__pdfstudio.setTab('comment', true)); await draw(0, 'rect');
 await pickerRun('[main editor rectangle]');
-// Photo Report
-await p.evaluate(() => { window.__pdfstudio.S.dirty = false; document.querySelector('#btnHome').click(); }); await p.waitForTimeout(500);
-await p.click('.tile[data-tile="report"]'); await p.fill('#sheet input[aria-label="Report title"]', 'Picker');
-const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#sheet [data-act="first-photo"]')]); await fc.setFiles([`${OUT}/photo.jpg`]);
-await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p.waitForTimeout(600);
-await draw(1, 'ellipse');
-await pickerRun('[Photo Report circle]');
-
 // no-camera screen: both Photos buttons open the system file dialog (real clicks; no interception)
 await p.evaluate(() => { window.__pdfstudio.S.dirty = false; document.querySelector('#btnHome').click(); }); await p.waitForTimeout(500);
 const dialogs = () => X('search', '--onlyvisible', '--name', 'Open|File|Upload|Select|Photos').trim().split('\n').filter(Boolean).length;

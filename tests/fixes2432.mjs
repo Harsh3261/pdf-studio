@@ -105,21 +105,6 @@ const on = await p2.$('[data-act="recent-on"]'); if (on) { await on.click(); awa
 ok(/Recent files on/.test(await p2.evaluate(() => document.querySelector('#toast')?.textContent || '')), 'Turn on: said');
 await p2.close();
 
-// 7) a scanned page
-const p3 = await ctx.newPage(); p3.on('pageerror', e => errs.push(e.message));
-await p3.goto(BASE); await p3.waitForSelector('.tile');
-await p3.setInputFiles('#fileOpen', `${OUT}/scan.pdf`); await p3.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p3.waitForTimeout(1000);
-const read = (x, y) => p3.evaluate(async ([x, y]) => { const I = await import('./js/isir.js?v=' + window.__pdfstudio.version); const d = await I.readDimension(window.__pdfstudio.S.pages[0], x, y); return d && { text: d.text, ...d.spec }; }, [x, y]);
-const pick = (x, y) => p3.evaluate(async ([x, y]) => { const I = await import('./js/isir.js?v=' + window.__pdfstudio.version); const d = await I.readBox(window.__pdfstudio.S.pages[0], [x - 6, y - 8, x + 250, y + 10]); return d && { text: d.text, ...d.spec }; }, [x, y]);
-let d = await read(96, 654); ok(d?.nom === '3000' && d.unit === 'psi', `a balloon at the start of a long rating line: its value (${d?.nom} ${d?.unit})`);
-d = await read(150, 654); ok(d?.nom === '3000' && d.unit === 'psi', `…on its middle: the same (${d?.nom} ${d?.unit})`);
-d = await read(160, 564); ok(d?.nom === '2.250' && d.unit === 'in' && /^Rod diameter/.test(d.desc), `"… 2.250 inch": inches, named by its words (${d?.nom} ${d?.unit}, "${d?.desc}")`);
-d = await read(150, 474); ok(d?.kind === 'attr' && /KB-3307/.test(d.desc), `a part number: a marking checked pass / fail, not 3307 mm (${d?.kind} "${d?.desc}")`);
-d = await read(150, 384); ok(d?.kind === 'minmax' && d.max === '0.8' && d.unit === 'µm', `Ra 0.8: a roughness, at most 0.8 µm (${JSON.stringify(d && [d.kind, d.max, d.unit])})`);
-d = await read(140, 294); ok(d?.kind === 'attr' && /check PASS/.test(d.desc), `a note with no number: a check, not the line above (${d?.kind} "${d?.desc}")`);
-d = await pick(100, 564); ok(d?.nom === '2.250' && d.unit === 'in', `Pick the text around "Rod diameter 2.250 inch": read (${d?.nom} ${d?.unit})`);
-d = await pick(100, 384); ok(d?.kind === 'minmax' && d.max === '0.8', `Pick the text around "Surface finish Ra 0.8": read (${d?.kind} ${d?.max})`);
-await p3.close();
 ok(!errs.length, `no page errors ${errs.join('; ')}`);
 await b.close();
 const f = results.filter(r => !r).length; console.log(`fixes2432: ${results.length - f}/${results.length} passed`); process.exit(f ? 1 : 0);

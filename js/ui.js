@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
+import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -15,6 +15,8 @@ export function openSheet(title, build, opts = {}) {
   sh.hidden = false; document.body.classList.add('sheet-open');
   sheetClose = opts.onClose || null;
   build(body);
+  body.scrollTop = 0;
+  requestAnimationFrame(() => { if (!body.contains(document.activeElement)) body.scrollTop = 0; });
   return body;
 }
 // Swipe a bottom panel down to put it away (2.46.2): it follows the finger and goes once pulled past 70 px or flicked
@@ -67,36 +69,45 @@ let job = null;
 export function stoppable(msg) {
   job = { stopped: false }; const me = job, b = $('#busyStop');
   b.hidden = false; b.disabled = false; b.textContent = 'Stop';
-  b.onclick = () => { if (job !== me) return; me.stopped = true; b.disabled = true; b.textContent = 'Stopping…'; $('#busyMsg').textContent = 'Stopping…'; };
+  const stopNow = () => { if (job !== me) return; me.stopped = true; b.disabled = true; b.textContent = 'Stopping…'; $('#busyMsg').textContent = 'Stopping…'; };
+  b.onclick = stopNow;
+  const onKey = (e) => { if (e.key === 'Escape' && job === me) { e.preventDefault(); stopNow(); } };
+  me._cleanup = () => document.removeEventListener('keydown', onKey);
+  document.addEventListener('keydown', onKey);
   busy(msg);
   return me;
 }
 export const isStopped = (e) => e?.name === 'Stopped';
 export function busy(msg) {
   if (msg && job?.stopped) throw new Stopped();
-  if (!msg) { job = null; const b = $('#busyStop'); if (b) b.hidden = true; }
+  if (!msg) { job?._cleanup?.(); job = null; const b = $('#busyStop'); if (b) b.hidden = true; }
   if (!(msg && job?.stopped)) $('#busyMsg').textContent = msg || 'Working…';
   $('#busy').hidden = !msg;
 }
-export function modal(title, body, actions) { // actions: [{label, value, primary, danger}]
+export function modal(title, body, actions, opts = {}) { // actions: [{label, value, primary, danger}]
   return new Promise((res) => {
+    const m = $('#modal'), card = m.querySelector('.modal-card');
+    card.setAttribute('role', opts.role || 'alertdialog');
+    card.setAttribute('aria-labelledby', 'modalTitle');
     $('#modalTitle').textContent = title;
     const b = $('#modalBody'); b.innerHTML = ''; if (typeof body === 'string') b.textContent = body; else b.append(body);
     const a = $('#modalActions'); a.innerHTML = '';
-    const done = (v) => { $('#modal').hidden = true; document.removeEventListener('keydown', esc); res(v); };
+    const done = (v) => { m.hidden = true; document.removeEventListener('keydown', esc); m.removeEventListener('click', bg); res(v); };
     const esc = (e) => { if (e.key === 'Escape') done(null); };
+    const bg = (e) => { if (e.target === m && actions.some(x => x.value === null || x.value === false)) done(null); };
     for (const x of actions) a.append(el('button', { type: 'button', class: 'btn' + (x.primary ? ' primary' : '') + (x.danger ? ' danger' : ''), text: x.label, ...(x.act ? { 'data-act': x.act } : {}), onclick: () => done(typeof x.value === 'function' ? x.value() : x.value) }));
-    $('#modal').hidden = false;
+    m.hidden = false;
     document.addEventListener('keydown', esc);
+    m.addEventListener('click', bg);
     (a.querySelector('.primary') || a.lastChild)?.focus({ preventScroll: true });
   });
 }
 export async function promptText(title, label, value = '', type = 'text') {
   const inp = el('input', { class: 'field', type, value });
   const wrap = el('div', { class: 'col' }, el('label', { text: label }), inp);
-  setTimeout(() => inp.focus({ preventScroll: true }), 30);
+  setTimeout(() => { inp.focus({ preventScroll: true }); if (type !== 'password') inp.select?.(); }, 30);
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#modalActions .primary')?.click(); });
-  return modal(title, wrap, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: () => inp.value }]);
+  return modal(title, wrap, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: () => inp.value }], { role: 'dialog' });
 }
 export function ibtn(name, label, onclick, extra = {}) {
   return el('button', { type: 'button', class: 'btn small', onclick, ...extra, html: icon(name) + `<span>${label}</span>` });

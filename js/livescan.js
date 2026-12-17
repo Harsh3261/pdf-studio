@@ -2,15 +2,14 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=2.48.1';
-import { S, emit } from './state.js?v=2.48.1';
-import { toast } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
-import { showEmpty, updateChrome } from './app.js?v=2.48.1';
-import { scrollToPage } from './viewer.js?v=2.48.1';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans } from './scan.js?v=2.48.1';
-import * as Report from './report.js?v=2.48.1';
-import * as Ocr from './ocr.js?v=2.48.1';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.0.0';
+import { S, emit } from './state.js?v=3.0.0';
+import { toast } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
+import { showEmpty, updateChrome } from './app.js?v=3.0.0';
+import { scrollToPage } from './viewer.js?v=3.0.0';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.0.0';
+import * as Ocr from './ocr.js?v=3.0.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -48,7 +47,6 @@ function samePage(a, b) {
 
 // "Check each page": after a capture the camera pauses on the straightened page – Retake, Keep & next, or Done.
 const reviewPref = () => { try { return localStorage.getItem('pdfstudio.camReview') !== '0'; } catch { return true; } };
-// openLive({ photo: true }): the same live camera for Photo Report – plain photos (no page finding), always checked.
 export async function openLive(opts = {}) {
   if (cam) return;
   const photo = !!opts.photo;
@@ -61,33 +59,42 @@ export async function openLive(opts = {}) {
   const ring = svgEl('svg', { class: 'cam-ring', viewBox: '0 0 80 80', 'aria-hidden': 'true' });
   svgEl('circle', { cx: 40, cy: 40, r: 36, class: 'cam-ring-bg' }, ring); const arc = svgEl('circle', { cx: 40, cy: 40, r: 36, class: 'cam-ring-fg', 'stroke-dasharray': '0 999' }, ring);
   const shot = el('button', { type: 'button', class: 'cam-shot', 'data-act': 'cam-shot', 'aria-label': 'Capture this page' }, ring, el('span', { class: 'cam-shot-in' }));
-  const autoB = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-auto', 'aria-pressed': 'true', text: 'Auto capture: on' });
+  const autoB = el('button', { type: 'button', class: 'cam-pill', 'data-act': 'cam-auto', 'aria-pressed': 'true', title: 'Auto capture', html: `<span class="cam-pill-dot"></span><span>Auto</span>` });
   const thumb = el('button', { type: 'button', class: 'cam-thumb empty', 'data-act': 'cam-done-thumb', 'aria-label': 'Finish scanning' }, el('img', { alt: '' }), el('span', { class: 'cam-count', text: '0' }));
   const doneB = el('button', { type: 'button', class: 'cam-done', 'data-act': 'cam-done', text: 'Done' });
   const retake = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-retake', hidden: '', html: icon('undo') + '<span>Retake</span>' });
-  const modes = el('div', { class: 'cam-modes', role: 'group', 'aria-label': 'Clean-up' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; rememberLook(); for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); } })));
+  const modeLabel = (k) => (MODES.find(([m]) => m === k)?.[1] || 'Auto').replace(' (white page)', '');
+  const filterDrawer = el('div', { class: 'cam-modes cam-drawer', role: 'group', 'aria-label': 'Clean-up', hidden: '' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'cam-chip', 'data-mode': k, 'aria-pressed': String(prefs.mode === k), text: l.replace(' (white page)', ''), onclick: () => { prefs.mode = k; rememberLook(); for (const b of filterDrawer.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k)); filterBtn.querySelector('span').textContent = modeLabel(k); filterDrawer.hidden = true; filterBtn.setAttribute('aria-expanded', 'false'); } })));
+  const filterBtn = el('button', { type: 'button', class: 'cam-zchip cam-filter-btn', 'data-act': 'cam-filter-toggle', 'aria-expanded': 'false', html: icon('scan') + `<span>${modeLabel(prefs.mode)}</span>`, onclick: () => { const open = filterDrawer.hidden; filterDrawer.hidden = !open; filterBtn.setAttribute('aria-expanded', String(open)); } });
   const errBox = el('div', { class: 'cam-err', hidden: '' });
-  const reviewB = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-review', 'aria-pressed': String(reviewPref()), text: 'Check each page: ' + (reviewPref() ? 'on' : 'off') });
+  const reviewB = el('button', { type: 'button', class: 'cam-pill', 'data-act': 'cam-review', 'aria-pressed': String(reviewPref()), title: 'Review each page after capture', text: reviewPref() ? 'Review' : 'Quick' });
+  const gridEl = el('div', { class: 'cam-grid', hidden: '', 'aria-hidden': 'true' });
+  const gridB = el('button', { type: 'button', class: 'cam-pill', 'data-act': 'cam-grid', 'aria-pressed': 'false', title: 'Alignment grid', text: 'Grid', onclick: () => { const on = gridEl.hidden; gridEl.hidden = !on; gridB.setAttribute('aria-pressed', String(on)); } });
+  // subtle framing brackets shown while searching for a page
+  const reticle = el('div', { class: 'cam-reticle', 'aria-hidden': 'true' }, el('span'), el('span'), el('span'), el('span'));
   // zoom (2.43.8): pinch the picture, or 1× 2× 3×; the camera's own zoom where it has one (sharp), else the view
   const zoomRow = el('div', { class: 'cam-zoom', role: 'group', 'aria-label': 'Zoom' }, ...[1, 2, 3].map(z => el('button', { type: 'button', class: 'cam-zchip', 'data-zoom': z, 'aria-pressed': String(z === 1), text: z + '×', onclick: () => setZoom(z, true) })));
   // the phone's light (2.44.2): Auto turns it on when the page is too dark, On keeps it on, Off never – shown only where
   // the camera has a light the page may use (an iPhone from iOS 17.4, most Android phones); the choice is remembered
   const flashB = el('button', { type: 'button', class: 'cam-zchip cam-flash', 'data-act': 'cam-flash', hidden: '', 'aria-label': 'Light', text: '' });
-  const stage = el('div', { class: 'cam-stage' }, el('div', { class: 'cam-zoomer' }, video, svg));
+  const stage = el('div', { class: 'cam-stage' }, el('div', { class: 'cam-zoomer' }, video, svg), gridEl, photo ? null : reticle);
+  const photosBtn = el('button', { type: 'button', class: 'cam-icon cam-sub-btn', 'data-act': 'cam-photos', 'aria-label': 'Import from Photos', title: 'Photos', html: icon('image') });
+  const nativeBtn = el('button', { type: 'button', class: 'cam-icon cam-sub-btn', 'data-act': 'cam-native', 'aria-label': 'Use phone camera', title: 'Phone camera', html: icon('scan') });
   root.append(
     stage,
     el('div', { class: 'cam-top' },
       el('button', { type: 'button', class: 'cam-icon', 'data-act': 'cam-close', 'aria-label': 'Close the camera', html: icon('close') }),
-      el('div', { class: 'cam-title', text: photo ? 'Photo' : 'Scan' }), photo ? null : reviewB, photo ? null : autoB),
+      el('div', { class: 'cam-title', text: photo ? 'Photo' : 'Scan' }),
+      el('div', { class: 'cam-top-acts' }, flashB, photo ? null : gridB, photo ? null : reviewB, photo ? null : autoB)),
     hintEl, errBox,
     el('div', { class: 'cam-bottom' },
-      el('div', { class: 'cam-row cam-zoomrow' }, zoomRow, flashB),
-      photo ? null : el('div', { class: 'cam-row' }, kindControls((k) => cam?.hint(k === 'book' ? 'Book: both facing pages in the frame – they become two pages' : k === 'id' ? 'ID card: the front first, then the back – both on one page, true size' : 'Document: one page per photo', 3000))),
-      photo ? null : el('div', { class: 'cam-row' }, modes),
-      el('div', { class: 'cam-row' }, retake,
-        el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-photos', html: icon('image') + '<span>Photos</span>' }),
-        el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-native', html: icon('scan') + '<span>Phone camera</span>' })),
-      el('div', { class: 'cam-row cam-main' }, thumb, shot, doneB)));
+      photo ? null : filterDrawer,
+      el('div', { class: 'cam-row cam-zoomrow' }, zoomRow, photo ? null : filterBtn, retake),
+      photo ? null : el('div', { class: 'cam-row cam-kindrow' }, kindControls((k) => cam?.hint(k === 'book' ? 'Book: both facing pages in the frame – they become two pages' : k === 'id' ? 'ID card: the front first, then the back – both on one page, true size' : 'Document: one page per photo', 3000))),
+      el('div', { class: 'cam-row cam-main' },
+        el('div', { class: 'cam-side cam-side-l' }, photosBtn, nativeBtn),
+        shot,
+        el('div', { class: 'cam-side cam-side-r' }, thumb, doneB))));
   document.body.append(root);
   cam = { root, video, svg, poly, dots, hintEl, arc, shot, autoB, thumb, doneB, retake, errBox, auto: !photo, photo, review: photo || reviewPref(), pending: null, pages: [], hist: [], shown: null, raw: null, cost: 0, lastSig: null, lastQuad: null, busy: false, timer: 0, vw: 0, vh: 0 };
   if (photo) { root.classList.add('photo'); shot.setAttribute('aria-label', 'Take the photo'); retake.remove(); }
@@ -100,20 +107,37 @@ export async function openLive(opts = {}) {
   c.status = (t) => { if (performance.now() < (c.hintHold || 0)) return; if (c.hintEl.textContent !== t) c.hintEl.textContent = t; };
   shot.onclick = () => capture('hand');
   flashB.onclick = () => { const order = ['auto', 'on', 'off'], m = order[(order.indexOf(flashPref()) + 1) % 3]; try { localStorage.setItem(FLASH_KEY, m); } catch { } showFlash(); setTorch(m === 'on', m === 'on' ? 'Light on' : m === 'off' ? 'Light off' : 'Light: turns on by itself when the page is too dark'); };
-  autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.textContent = 'Auto capture: ' + (c.auto ? 'on' : 'off'); c.hist = []; c.hintHold = 0; }; // (a tap: the camera's advice shows again at once)
+  autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.querySelector('span:last-child').textContent = c.auto ? 'Auto' : 'Manual'; c.hist = []; c.hintHold = 0; c.hint(c.auto ? 'Auto capture on — hold over a page' : 'Manual capture — tap the shutter', 1600); };
   retake.onclick = () => retakeLast();
-  reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = 'Check each page: ' + (c.review ? 'on' : 'off'); };
-  doneB.onclick = () => closeLive(); thumb.onclick = () => closeLive();
+  reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = c.review ? 'Review' : 'Quick'; c.hint(c.review ? 'Review on — check each page after capture' : 'Quick scan — pages added automatically', 1600); };
+  doneB.onclick = () => closeLive(); thumb.onclick = () => { if (c.pages.length) openSessionTray(); };
   c.zoom = 1;
-  { const pts = new Map(); let pin = null;
-    stage.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) { const [a, b] = [...pts.values()]; pin = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: c.zoom }; } });
-    stage.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]); if (pin && pts.size >= 2) { const [a, b] = [...pts.values()]; setZoom(pin.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.max(1, pin.d)); } });
-    const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pin = null; }; stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  { const pts = new Map(); let pin = null, tapStart = null;
+    stage.addEventListener('pointerdown', (e) => {
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+      else tapStart = null;
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pin = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: c.zoom }; }
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (tapStart && tapStart.id === e.pointerId && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 12) tapStart.moved = true;
+      if (pin && pts.size >= 2) { const [a, b] = [...pts.values()]; setZoom(pin.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.max(1, pin.d)); }
+    });
+    const up = (e) => {
+      const wasTap = tapStart && tapStart.id === e.pointerId && !tapStart.moved && !pin && pts.size === 1 && (performance.now() - tapStart.t < 400);
+      pts.delete(e.pointerId); if (pts.size < 2) pin = null;
+      if (wasTap && !c.pending && !c.trayBox && c.stream) tapToFocus(e.clientX, e.clientY, stage);
+      if (!pts.size) tapStart = null;
+    };
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
     stage.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(c.zoom * Math.exp(-e.deltaY / 300)); }, { passive: false }); }
   root.querySelector('[data-act="cam-close"]').onclick = () => closeLive();
-  root.querySelector('[data-act="cam-photos"]').onclick = () => { closeLive(); $(photo ? '#fileReport' : '#fileScanPick').click(); };
-  root.querySelector('[data-act="cam-native"]').onclick = () => { closeLive(); $(photo ? '#fileReport' : '#fileScan').click(); };
+  photosBtn.onclick = () => { closeLive(); $('#fileScanPick').click(); };
+  nativeBtn.onclick = () => { closeLive(); $('#fileScan').click(); };
   c.onKey = (e) => {
+    if (c.trayBox) { if (e.key === 'Escape') { e.preventDefault(); closeSessionTray(); } return; }
     if (c.reviewBox?.classList.contains('adjusting')) { if (e.key === 'Escape') { e.preventDefault(); c.reviewBox.querySelector('[data-act="cam-adjust-cancel"]')?.click(); } return; }
     if (c.pending) { if (e.key === 'Escape') { e.preventDefault(); reviewAct('retake'); } else if (e.key === 'Enter' && !e.target.closest?.('button')) { e.preventDefault(); reviewAct('keep'); } return; }
     if (e.key === 'Escape') { e.preventDefault(); closeLive(); } else if ((e.key === ' ' || e.key === 'Enter') && e.target === document.body) { e.preventDefault(); capture('hand'); } };
@@ -176,7 +200,6 @@ export function closeLive() {
   // an ID card's front with no back taken: added on its own, and said so (not lost)
   if (scanKind.front && !c.photo) { const f = scanKind.front; scanKind.front = null; pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false }).then(() => toast('The card’s front was added as a page on its own – no back was taken.')).catch(e => toast('The card’s front could not be added: ' + (e.message || e), true)); }
   const n = c.pages.length;
-  if (n && c.photo) { toast(`${n} photo${n > 1 ? 's' : ''} added to the report.`); return; }
   if (n && !c.photo) setTimeout(() => readScans(), 900); // (the scanned pages' words read in the background, 2.45.0)
   if (n) { setTimeout(() => scrollToPage(S.pages.findIndex(e => e.key === c.pages[0].key)), 60); toast(`${n} page${n > 1 ? 's' : ''} scanned into ${S.fileName || 'the PDF'}. Save when you’re ready.`); setTimeout(() => Ocr.offerAfterScan(c.pages.map(p => p.key)), 400); }
 }
@@ -389,15 +412,6 @@ async function capture(how, sig, warn) {
 // add what was just captured (a scan page, or a photo for the report)
 async function keepPending(enhanced) {
   const c = cam, p = c?.pending; if (!p) return; c.pending = null; dropSrc(p);
-  if (p.photo) {
-    const n = c.pages.length + 1, file = new File([p.photo], `Photo ${n}.jpg`, { type: 'image/jpeg' });
-    await Report.photosChosen([file]);
-    c.pages.push({ key: S.pages.at(-1)?.key, url: p.url });
-    c.thumb.classList.remove('empty'); c.thumb.querySelector('img').src = p.url; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length);
-    c.doneB.textContent = `Done (${c.pages.length})`;
-    c.hint(`Photo ${c.pages.length} added`); navigator.vibrate?.(30);
-    return;
-  }
   const got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced });
   c.lastSig = p.sig;
   if (got.front) { c.retake.hidden = false; c.hint('Front of the card kept – now turn it over and capture the back', 2500); navigator.vibrate?.(30); return; }
@@ -583,4 +597,139 @@ function retakeLast() {
   c.thumb.classList.toggle('empty', !last); if (last) { c.thumb.querySelector('img').src = S.assets.get(last.asset)?.url || ''; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length); }
   c.doneB.textContent = c.pages.length ? `Done (${c.pages.length})` : 'Done'; c.retake.hidden = !c.pages.length;
   c.hint('Last page removed – hold the page still to capture it again', 2500);
+}
+
+// Tap-to-focus visual ring + hardware pointsOfInterest request when supported
+function tapToFocus(clientX, clientY, stage) {
+  const c = cam; if (!c) return;
+  const r = stage.getBoundingClientRect();
+  const lx = clientX - r.left, ly = clientY - r.top;
+  stage.querySelectorAll('.cam-focus-ring').forEach(n => n.remove());
+  const ring = el('div', { class: 'cam-focus-ring', 'aria-hidden': 'true' });
+  ring.style.left = lx + 'px'; ring.style.top = ly + 'px';
+  stage.append(ring);
+  setTimeout(() => ring.remove(), 750);
+  try {
+    const tr = c.stream?.getVideoTracks?.()[0];
+    if (tr && r.width > 0 && r.height > 0) {
+      const nx = Math.max(0, Math.min(1, lx / r.width)), ny = Math.max(0, Math.min(1, ly / r.height));
+      tr.applyConstraints({ advanced: [{ pointsOfInterest: [{ x: nx, y: ny }], focusMode: 'continuous' }] }).catch(() => {});
+    }
+  } catch { }
+}
+
+function syncThumbBadge() {
+  const c = cam; if (!c) return;
+  const last = c.pages.at(-1);
+  c.thumb.classList.toggle('empty', !last);
+  if (last) {
+    const entry = S.pages.find(p => p.key === last.key);
+    const bo = entry?.objs?.find(o => o.base && o.type === 'image');
+    const url = (bo && S.assets.get(bo.asset)?.url) || S.assets.get(last.asset)?.url || last.url || '';
+    c.thumb.querySelector('img').src = url;
+    c.thumb.querySelector('.cam-count').textContent = String(c.pages.length);
+  }
+  c.doneB.textContent = c.pages.length ? `Done (${c.pages.length})` : 'Done';
+  c.retake.hidden = !c.pages.length;
+}
+
+function closeSessionTray() {
+  const c = cam; if (!c?.trayBox) return;
+  c.trayBox.remove(); c.trayBox = null; delete c.root.dataset.mode;
+  c.hist = []; schedule(200);
+}
+
+// Adobe Scan-style Session Tray: inspect, reorder, delete, and apply a filter to all captured pages
+function openSessionTray() {
+  const c = cam; if (!c || !c.pages.length || c.busy) return;
+  if (c.trayBox) return;
+  clearTimeout(c.timer); c.timer = 0;
+  let batchMode = prefs.mode || 'autocolor';
+  let batchQual = scanQuality().id;
+
+  const grid = el('div', { class: 'cam-tray-grid', 'data-cam-tray': 'grid' });
+  const titleEl = el('div', { class: 'cam-review-top' });
+  const applyBtn = el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'tray-apply-all', text: 'Apply to all' });
+  const modeBar = el('div', { class: 'cam-modes cam-tray-modes' },
+    ...MODES.map(([id, label]) => el('button', {
+      type: 'button', class: 'cam-chip', 'data-tray-mode': id, 'aria-pressed': String(id === batchMode), text: label,
+      onclick: () => {
+        batchMode = id;
+        modeBar.querySelectorAll('[data-tray-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.trayMode === id)));
+      }
+    }))
+  );
+  const qualBar = el('div', { class: 'cam-modes cam-tray-modes', role: 'group', 'aria-label': 'Scan quality' },
+    ...SCAN_QUALITIES.map(([id, label]) => el('button', {
+      type: 'button', class: 'cam-chip', 'data-tray-qual': id, 'aria-pressed': String(id === batchQual), text: label,
+      onclick: () => {
+        batchQual = id; scanQuality(id);
+        qualBar.querySelectorAll('[data-tray-qual]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.trayQual === id)));
+      }
+    }))
+  );
+
+  const render = () => {
+    titleEl.textContent = `${c.pages.length} ${c.photo ? 'photo' : 'page'}${c.pages.length === 1 ? '' : 's'} in this scan`;
+    grid.replaceChildren();
+    if (!c.pages.length) { closeSessionTray(); return; }
+    c.pages.forEach((p, idx) => {
+      const entry = S.pages.find(e => e.key === p.key);
+      const bo = entry?.objs?.find(o => o.base && o.type === 'image');
+      const url = (bo && S.assets.get(bo.asset)?.url) || S.assets.get(p.asset)?.url || p.url || '';
+      const card = el('div', { class: 'cam-tray-card', 'data-tray-idx': String(idx) },
+        el('div', { class: 'cam-tray-img' },
+          el('img', { src: url, alt: `Page ${idx + 1}` }),
+          el('span', { class: 'cam-tray-num', text: String(idx + 1) })),
+        el('div', { class: 'cam-tray-ctl' },
+          el('button', { type: 'button', class: 'cam-tray-btn', 'aria-label': 'Move left', disabled: idx === 0 ? '' : null, text: '←', onclick: () => moveItem(idx, -1) }),
+          el('button', { type: 'button', class: 'cam-tray-btn', 'aria-label': 'Move right', disabled: idx === c.pages.length - 1 ? '' : null, text: '→', onclick: () => moveItem(idx, 1) }),
+          el('button', { type: 'button', class: 'cam-tray-btn del', 'aria-label': 'Delete page', 'data-act': 'tray-del', text: '×', onclick: () => removeItem(idx) }))
+      );
+      grid.append(card);
+    });
+  };
+
+  const moveItem = (idx, dir) => {
+    const j = idx + dir;
+    if (j < 0 || j >= c.pages.length) return;
+    const a = c.pages[idx], b = c.pages[j];
+    [c.pages[idx], c.pages[j]] = [b, a];
+    const ia = S.pages.findIndex(e => e.key === a.key), ib = S.pages.findIndex(e => e.key === b.key);
+    if (ia >= 0 && ib >= 0) [S.pages[ia], S.pages[ib]] = [S.pages[ib], S.pages[ia]];
+    emit('pages'); S.dirty = true; updateChrome(); syncThumbBadge(); render();
+  };
+
+  const removeItem = (idx) => {
+    const [r] = c.pages.splice(idx, 1);
+    const i = S.pages.findIndex(e => e.key === r.key);
+    if (i >= 0) S.pages.splice(i, 1);
+    if (!S.pages.length) { showEmpty(true); S.dirty = false; } else S.dirty = true;
+    emit('pages'); updateChrome(); syncThumbBadge(); render();
+  };
+
+  applyBtn.onclick = async () => {
+    if (c.photo || !c.pages.length) return;
+    applyBtn.disabled = true; applyBtn.textContent = 'Applying…';
+    try {
+      const entries = c.pages.map(p => S.pages.find(e => e.key === p.key)).filter(Boolean);
+      const qObj = scanQuality(batchQual);
+      const n = await reapplyFilterToPages(entries, batchMode, qObj.q);
+      prefs.mode = batchMode; rememberLook();
+      syncThumbBadge(); render();
+      toast(`Applied ${MODES.find(m => m[0] === batchMode)?.[1] || batchMode} (${qObj.label}) to ${n} page${n === 1 ? '' : 's'}.`);
+    } catch (e) { toast('Could not apply filter: ' + (e.message || e), true); }
+    finally { applyBtn.disabled = false; applyBtn.textContent = 'Apply to all'; }
+  };
+
+  const box = el('div', { class: 'cam-tray', role: 'dialog', 'aria-label': 'Scanned pages tray' },
+    titleEl,
+    grid,
+    c.photo ? null : el('div', { class: 'cam-tray-filter' }, modeBar, qualBar, applyBtn),
+    el('div', { class: 'cam-row cam-review-acts' },
+      el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'tray-more', text: 'Add more', onclick: () => closeSessionTray() }),
+      el('button', { type: 'button', class: 'cam-chip big pri', 'data-act': 'tray-save', text: 'Save PDF', onclick: () => { closeSessionTray(); closeLive(); } }))
+  );
+  c.trayBox = box; c.root.dataset.mode = 'review'; c.root.append(box);
+  render();
 }

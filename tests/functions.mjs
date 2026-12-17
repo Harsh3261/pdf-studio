@@ -78,7 +78,7 @@ async function session(mobile, initScript) {
       await H.modalPick(/Apply|Continue|Save/); // redaction confirmation, if any
       await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 60000 });
       if (opts.flatten) { await p.evaluate(() => { document.querySelector('#sheet details.more').open = true; }); for (const lab of opts.flatten) { await p.click(`#sheet label.chk:has-text("${lab}")`); await p.waitForTimeout(300); } await p.waitForTimeout(400); await p.waitForSelector('.save-status.ok', { timeout: 60000 }); }
-      const st = await p.textContent('.save-status'); if (!/Ready/.test(st)) return { err: st };
+      const st = await p.textContent('.save-status'); if (!/Ready|Saved to Recents/.test(st)) return { err: st };
       const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]);
       const path = `${OUT}/${name}`; await dl.saveAs(path); await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(200); return { path, st };
     },

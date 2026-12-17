@@ -1,9 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=2.48.1';
-import { drawMarks } from './marks.js?v=2.48.1';
-import * as IsirData from './isirdata.js?v=2.48.1';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=2.48.1';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=2.48.1';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.0.0';
+import { drawMarks } from './marks.js?v=3.0.0';
+import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.0.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.0.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -30,12 +29,13 @@ class PageView {
     this.entry = entry; this.key = entry.key;
     this.el = el('div', { class: 'page', 'data-key': entry.key });
     this.canvas = el('canvas', { class: 'pcanvas' });
+    this.selText = el('div', { class: 'sel-text' });
     this.svg = svgEl('svg', { class: 'ovl' }); ensureDefs(this.svg);
     this.g = svgEl('g', {}, this.svg);
     this.forms = el('div', { class: 'forms' });
     this.textBoxes = el('div', { class: 'tboxes' });
     this.num = el('div', { class: 'pnum' });
-    this.el.append(this.canvas, this.svg, this.textBoxes, this.forms, this.num);
+    this.el.append(this.canvas, this.selText, this.svg, this.textBoxes, this.forms, this.num);
     this.vp = null; this.renderedScale = 0; this.task = null; this.visible = false; this.annots = null;
   }
   async layout() {
@@ -54,7 +54,7 @@ class PageView {
     this.svg.setAttribute('viewBox', `0 0 ${this.vp.width} ${this.vp.height}`);
     this.g.setAttribute('transform', `matrix(${this.vp.transform.join(' ')})`);
     this.drawOverlay();
-    if (this.visible) { this.render(); this.buildForms(); this.buildTextBoxes(); }
+    if (this.visible) { this.render(); this.buildForms(); this.buildTextBoxes(); this.buildSelText(); }
   }
   toUser(clientX, clientY) {
     const r = this.el.getBoundingClientRect();
@@ -77,8 +77,7 @@ class PageView {
     const key = this.renderKey();
     if (this.entry.src) {
       await syncStorage(this.entry);
-      const src = srcById(this.entry.src), oc = src?.balloonsLive ? await IsirData.ocConfig(src) : null; // saved balloons are live objects here: their drawn copies stay hidden
-      this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE, ...(oc ? { optionalContentConfigPromise: Promise.resolve(oc) } : {}) });
+      this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE });
       // a page still blank after a moment (a heavy scan: its picture layers take seconds to unpack) says so (2.41.4)
       const busyT = !this.renderedScale ? setTimeout(() => { if (this.renderedScale || this.el.querySelector(':scope > .page-busy')) return; this.el.append(el('div', { class: 'page-busy', role: 'status', text: 'Drawing this page… (a scanned page can take a few seconds)' })); }, 900) : 0;
       try { await this.task.promise; } catch (e) { if (e?.name === 'RenderingCancelledException') { clearTimeout(busyT); freeCanvas(c); return; } console.warn(e); }
@@ -207,13 +206,16 @@ class PageView {
       svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: 'ff-prop' + (q.on ? ' on' : '') + (q.id === V.propCur ? ' cur' : ''), 'vector-effect': 'non-scaling-stroke' }, this.g);
     }
     if (V.preview && V.preview.key === this.key) V.preview.draw(this.g);
-    // selection
+    // selection (single or Shift+click multi-select)
     if (V.selected && V.selPage === this.key) {
-      const o = this.entry.objs.find(x => x.id === V.selected);
-      if (o) {
+      const ids = V.selIds?.size > 1 ? [...V.selIds] : [V.selected];
+      const multi = ids.length > 1;
+      for (const sid of ids) {
+        const o = this.entry.objs.find(x => x.id === sid);
+        if (!o) continue;
         const b = objBBox(o), pad = 3 / V.zoom;
         svgEl('rect', { x: b[0] - pad, y: b[1] - pad, width: b[2] - b[0] + 2 * pad, height: b[3] - b[1] + 2 * pad, class: 'sel-box', 'vector-effect': 'non-scaling-stroke' }, this.g);
-        if (RESIZABLE.has(o.type)) {
+        if (!multi && RESIZABLE.has(o.type)) {
           const hs = (COARSE ? 24 : 11) / V.zoom, r = o.rect;
           // handles sit just OUTSIDE the corners, so the whole item stays a move target (small items included)
           const out = hs * 0.45;
@@ -224,7 +226,7 @@ class PageView {
             svgEl('circle', { cx: r[xi], cy: r[yi], r: (COARSE ? 5.5 : 4.5) / V.zoom, class: 'handle-dot', 'vector-effect': 'non-scaling-stroke' }, this.g);
           });
         }
-        if (o.type === 'line') {
+        if (!multi && o.type === 'line') {
           const hs = (COARSE ? 24 : 11) / V.zoom;
           [0, 2].forEach(i => { svgEl('rect', { x: o.pts[i] - hs / 2, y: o.pts[i + 1] - hs / 2, width: hs, height: hs, class: 'handle', 'data-h': 'p' + i, 'vector-effect': 'non-scaling-stroke' }, this.g); svgEl('circle', { cx: o.pts[i], cy: o.pts[i + 1], r: (COARSE ? 5.5 : 4.5) / V.zoom, class: 'handle-dot', 'vector-effect': 'non-scaling-stroke' }, this.g); });
         }
@@ -232,18 +234,22 @@ class PageView {
     }
   }
   async buildForms() {
+    const gen = (this._formsGen = (this._formsGen || 0) + 1);
     this.forms.innerHTML = '';
-    if (!this.entry.src || !this.vp) return;
-    const annots = await pageAnnots(this.entry);
+    if (!this.vp) return;
+    const interactive = ['hand', 'select', 'fill'].includes(V.tool);
+    this.forms.classList.toggle('off', !interactive);
+    this.forms.classList.toggle('hand', V.tool === 'hand' || V.tool === 'select'); // links follow in Pan and Select modes (drawing tools work over them)
+    const annots = this.entry.src ? await pageAnnots(this.entry) : [];
+    if (gen !== this._formsGen || !this.vp) return;
     const src = this.entry.src;
     this.forms.innerHTML = '';
     // other apps' sticky notes, boxes and ellipses saved without a look of their own: pdf.js leaves them to an HTML
     // layer (or draws nothing), so they are drawn with the page's overlay instead
     const foreign = annots.filter(a => !a.hasAppearance && !a.hidden && !a.noView && ['Text', 'Square', 'Circle'].includes(a.subtype) && a.rect);
     if (foreign.length || this.foreign?.length) { this.foreign = foreign; this.drawOverlay(); }
-    const interactive = ['hand', 'select', 'fill'].includes(V.tool);
-    this.forms.classList.toggle('off', !interactive);
-    this.forms.classList.toggle('hand', V.tool === 'hand'); // links follow only with Pan (other tools work over them)
+    this.forms.classList.toggle('off', !['hand', 'select', 'fill'].includes(V.tool));
+    this.forms.classList.toggle('hand', V.tool === 'hand' || V.tool === 'select');
     for (const a of annots) {
       if (a.subtype === 'Link' && !a.hidden && (a.url || a.unsafeUrl || a.dest != null || a.action)) {
         const [x1, y1, x2, y2] = this.vpRect(a.rect), url = a.url || a.unsafeUrl;
@@ -287,6 +293,14 @@ class PageView {
       } else continue;
       this.forms.append(box);
     }
+    // in-session links drawn before saving: clickable in Pan mode just like saved PDF links (Edit/Select edits the box)
+    for (const o of this.entry.objs || []) {
+      if (o.type !== 'link' || !o.rect || (!o.url && !o.toKey)) continue;
+      const [x1, y1, x2, y2] = this.vpRect(o.rect);
+      const ln = el('a', { class: 'fw lnk', 'data-obj-link': o.id, href: o.url || '#', 'aria-label': o.url ? `Link: ${o.url}` : 'Link to another place in the document', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px` });
+      ln.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); V.hooks.objLink?.(this, o); });
+      this.forms.append(ln);
+    }
   }
   async buildTextBoxes() {
     this.textBoxes.innerHTML = '';
@@ -311,6 +325,24 @@ class PageView {
       this.textBoxes.append(b);
     }
     V.hooks.warmFonts?.(this, lines); // get the PDF's own fonts ready, so a tap can retype in them at once
+  }
+  async buildSelText() {
+    const gen = (this._selGen = (this._selGen || 0) + 1);
+    const active = V.tool === 'hand' && this.visible && !!this.vp;
+    this.selText.classList.toggle('on', active);
+    if (!active) { this.selText.innerHTML = ''; return; }
+    let lines = this.entry.src ? await textLines(this.entry).catch(() => []) : [];
+    if (!lines.length && this.entry.ocr?.words?.length) lines = ocrLines(this.entry);
+    if (gen !== this._selGen || V.tool !== 'hand' || !this.visible || !this.vp) return;
+    const frag = document.createDocumentFragment();
+    for (const L of lines) {
+      if (!L.str || !L.str.trim() || L.angle % 90 !== 0) continue;
+      const [x1, y1, x2, y2] = this.vpRect(L.rect);
+      const w = Math.max(1, x2 - x1), h = Math.max(1, y2 - y1);
+      const sp = el('span', { text: L.str + '\n', style: `left:${x1}px;top:${y1}px;width:${w}px;height:${h}px;font-size:${Math.max(6, h * 0.86)}px;line-height:${h}px` });
+      frag.append(sp);
+    }
+    this.selText.replaceChildren(frag);
   }
 }
 
@@ -346,7 +378,8 @@ export function initViewer(scroller, pagesEl) {
     for (const e of ents) {
       const pv = V.views.get(e.target.dataset.key); if (!pv) continue;
       pv.visible = e.isIntersecting;
-      if (e.isIntersecting) { pv.render(); pv.buildForms(); pv.buildTextBoxes(); }
+      if (e.isIntersecting) { pv.render(); pv.buildForms(); pv.buildTextBoxes(); pv.buildSelText(); }
+      else { pv.selText.innerHTML = ''; }
     }
   }, { root: scroller, rootMargin: '120% 0px' });
   const far = new IntersectionObserver((ents) => {
@@ -378,11 +411,14 @@ export async function layoutAll() {
   // the zoom up so the other pages overflowed the screen and the cropped page sat half off to the side
   if (V.fit && S.pages.length) {
     const metas = await Promise.all(S.pages.map(e => pageMeta(e)));
-    const W = V.scroller.clientWidth - 24, H = V.scroller.clientHeight - 24;
+    const pad = window.innerWidth < 640 ? 16 : 24;
+    const W = Math.max(120, Math.min(V.scroller.clientWidth || window.innerWidth, window.innerWidth) - pad);
+    const H = Math.max(120, (V.scroller.clientHeight || window.innerHeight) - 24);
     let z = Infinity;
     S.pages.forEach((e, i) => { const vp = viewport(e, metas[i], 1, V.tool === 'crop'); z = Math.min(z, V.fit === 'page' ? Math.min(W / vp.width, H / vp.height) : W / vp.width); });
     if (V.fit === 'width' && window.innerWidth >= 900) z = Math.min(z, 1.5);
     if (isFinite(z)) V.zoom = clamp(z, 0.1, 8);
+    if (V.fit === 'width' && V.scroller) V.scroller.scrollLeft = 0;
   }
   for (const e of S.pages) { const pv = V.views.get(e.key); if (pv) await pv.layout(); }
   V.hooks.laidOut?.(); // zoom indicator etc. always match what is on screen
@@ -391,7 +427,7 @@ export function viewFor(key) { return V.views.get(key); }
 export function redraw(key) { const pv = V.views.get(key); if (pv) pv.drawOverlay(); }
 export function redrawAll() { for (const pv of V.views.values()) pv.drawOverlay(); }
 export function rerender(key) { const pv = V.views.get(key); if (pv && pv.visible) pv.render(true); }
-export function rebuildLayers() { for (const pv of V.views.values()) if (pv.visible) { pv.buildForms(); pv.buildTextBoxes(); } }
+export function rebuildLayers() { for (const pv of V.views.values()) if (pv.visible) { pv.buildForms(); pv.buildTextBoxes(); pv.buildSelText(); } else { pv.selText.innerHTML = ''; } }
 
 // Find the page point under a scroller-relative position, so zooming keeps it fixed.
 function anchorAt(ax, ay) {

@@ -55,3 +55,13 @@ under the GUST Font License (http://www.gust.org.pl/fonts/licenses/GUST-FONT-LIC
 converted to TrueType outlines, and the widths of a few symbols (# + / ( )) set to those of Century Gothic, so it can
 stand in for Century Gothic when a PDF uses that font without embedding it (PDF/A needs every font embedded). As the
 licence asks of a changed font, it carries a new name: PDFStudio Gothic. Used only inside PDF/A copies made here.
+
+
+VistaSymbols.ttf / .woff2 — drawing, arrow and check symbols taken from Noto Sans Math, Noto Sans Symbols and Noto Sans
+Symbols 2 (Copyright The Noto Project Authors, https://github.com/notofonts), under the SIL Open Font License 1.1
+(https://openfontlicense.org). Changed for PDF Studio: the glyphs put together in one font; position, diameter and
+circularity redrawn. Under the same licence. Built by tools/build-symbols-font.py.
+
+
+atkinson-hyperlegible-next-*.woff2 — Atkinson Hyperlegible Next (Copyright Braille Institute of America), the typeface of
+the app itself, under the SIL Open Font License 1.1 (https://openfontlicense.org).

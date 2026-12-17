@@ -53,9 +53,6 @@ ok(!(await p.$('[data-recover]')), 'Discard: the copy is gone');
   s4 = await state(); ok(!s4.open && !s4.sel, `a click on the grey beside the page: closed (${JSON.stringify(s4)})`);
   ok(await p4.evaluate(() => window.__pdfstudio.S.pages[0].objs.some(o => o.type === 'textedit' && /QR|RQ|Q.*R/.test(o.text))), '…the typing kept');
   await p4.close(); }
-// 4) a pressure as a scan reads it: psi misread, a thousands comma read as a point
-{ const fx = await p.evaluate(async () => { const I = await import('./js/isir.js?v=' + window.__pdfstudio.version); return ['MAX SUPPLY PRESSURE: 4.500 osi', '3.000 ps1', 'Bore 4.500 in', '12.5 psi'].map(t => I.psiFix(t)); });
-  ok(JSON.stringify(fx) === JSON.stringify(['MAX SUPPLY PRESSURE: 4500 psi', '3000 psi', 'Bore 4.500 in', '12.5 psi']), `pressure reads: 4.500 osi → 4500 psi; inches and decimals left alone (${JSON.stringify(fx)})`); }
 // 5) the new default, Auto (colour kept): paper white, a shadowed corner evened out, a red stamp stays red, a yellow
 //    highlight stays yellow, a colour photo keeps its tones (not blown out); never black & white
 { const q = await p.evaluate(async () => { const M = await import('./js/scan.js?v=' + window.__pdfstudio.version);

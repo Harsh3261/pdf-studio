@@ -12,15 +12,8 @@ Run these before every push. Both need Node, Playwright and Chrome.
   Setup: an old build in `OLD_BUILD`, this build in `NEW_BUILD`, then
   `python3 tests/ghserver.py <SRV_LINK> 8090` (sends GitHub's cache header) and `node tests/coldopen.mjs`.
 
-- `report.mjs` – Photo Report section: title → first photo → circle, arrow, points, text on the photo → description under
-  the photo → add page → undo → Make PDF; desktop and phone touch, plus a blank-title report. `node tests/report.mjs http://localhost:8080/`.
-- `desc.mjs` – Photo Report description formatting: bold / italic on selected words, font + size, honest disabled
-  B/I for families without those faces, real faces embedded in the PDF; desktop and phone touch.
-- `drag.mjs` – placed items win the touch: text, marker, circle, stamp, signature dragged on Photo Report and Photos to PDF
+- `drag.mjs` – placed items win the touch: text, marker, circle, stamp, signature dragged on Photos to PDF
   pages follow the finger exactly (per-frame check), the page photo never moves, a drag on bare photo pans, nudge arrows.
-- `summary.mjs` – Photo Report title-page summary: box under the title on the start screen; typed text prints under the
-  title on page 1 (title → summary → rule → date); editable on the page (rule/date follow); blank prints nothing and
-  takes no space in the PDF. Desktop + phone touch, qpdf-checked.
 - `zoom.mjs` (+ `regcheck.py`) – zoom integrity. Text, circle, arrow, marker, stamp and signature on a photo page and an
   ordinary page; buttons 100→~200→~50→100%, two quick + taps, pinch out/in (real two-finger touch on the phone,
   ctrl+wheel on desktop), double-tap. After every step the screenshot is checked pixel by pixel: each item's paint sits
@@ -31,13 +24,6 @@ Run these before every push. Both need Node, Playwright and Chrome.
   Chrome: `node tests/zoom.mjs http://localhost:8080/`.  WebKit (WebKitGTK, Safari's engine family):
   `apt install webkit2gtk-driver xvfb`, `xvfb-run -a WebKitWebDriver --port=4444 &`, `ENGINE=webkit node tests/zoom.mjs`
   (driver client: `wd-webkit.mjs`).
-- `desc.mjs` also reads the exported PDF: each bold word is drawn in a bold font and each italic word in an italic font
-  on the photo page (the rest regular). It also covers the live B / I toggle when text already exists (Bold off + Italic on, a tap at the end of the
-  text, type → italic) and that moving the cursor elsewhere shows that spot's formatting.
-- `reportui.mjs` – Photo Report refinements: ‹ Page X of N › navigation (next/prev, ends disabled, follows scrolling),
-  the page list (one tap to any page), the description's own editor (opens typing, roomy, live under the photo, fit
-  warning, one-step undo, size buttons keep typing focus, Escape/Done), the summary in the same editor, and the report
-  tool surviving a resize. Desktop + phone touch.
 - `fontid.mjs` – fonts + identification: a PDF whose lines use Calibri (subset-tagged), Calibri Bold, ArialMT,
   TimesNewRomanPSMT, Georgia Italic, Roboto, Segoe UI, Consolas, an unknown real name, and the made-up names
   "CIDFont+F1" and "T1_0". Tapping each line names the font and size (toast + item bar) and picks: exact (bundled),
@@ -48,11 +34,14 @@ Run these before every push. Both need Node, Playwright and Chrome.
   works), restrictions only (opens without a password, "can't be lifted later" said plainly), unlocking a file opened
   with its password and an owner-restricted file (edit → saves unencrypted), "Just view" → Save offers Unlock, the
   honest password prompt, and an unknown password leaving the file shut.
-- `shapes.mjs` – circles and rectangles are outlines (main editor and Photo Report), even with a fill stored by an older
+- `shapes.mjs` – circles and rectangles are outlines (main editor), even with a fill stored by an older
   version: the photo shows through unchanged (screen pixels), saved annotations carry no interior colour, a fill picked
   for the tool lasts the session only. Run against the 2.7.0 build it fails (reproduces the filled circles).
-- `redactfile.mjs` – redacted text is gone from the whole saved file (every object read, used or not): page kept as text,
-  page turned into a picture, comment under a mark, text pushed on to the next page. `node tests/redactfile.mjs http://localhost:8080/`.
+- `redactcarry.mjs` – text pushed on to the next page and then redacted is gone from the whole file, including the app's own
+  `/VistaCarry` note; without redactions that note is still kept. Also: a link cannot change the Google client ID without
+  asking, and the start-screen tiles are left-aligned. `node tests/redactcarry.mjs http://localhost:8080/`.
+- `e2e/` – Playwright smoke tests on the files in `samples/`, run by `.github/workflows/e2e.yml` on every push. Here: `cd tests/e2e && npm install && npx playwright test`.
+- `symbols.mjs` – every symbol of the panel typed, shown and saved with a real glyph. `scanlook.mjs` – text edited on scans, and OCR of Ø ± ° and a grainy page.
 - `functions.mjs` – function-by-function sweep, each result checked in the saved file (pdftotext / pdfinfo / pypdf /
   qpdf / pdfimages): open, blank, Photos to PDF, add text, font identification, circle/rectangle (no fill), arrow,
   freehand, stamp, highlight, sticky note, number marker, undo/redo, Fill & Sign (date, tick, signature), create + fill
@@ -60,9 +49,6 @@ Run these before every push. Both need Node, Playwright and Chrome.
   (text gone from the decompressed bytes), search, extract, split, pages to images, merge, compression; on phone touch:
   crop (screen after Done + page boxes in the file + render) and the iPhone "Save to Files…" share path (share stubbed).
   Reports features not built yet as FAIL (copy text / .txt, recent files, page resize).
-- `exportfmt.mjs` – A realistic Photo Report sequence: description typed with live B / I toggles, then a
-  circle on the photo and a second photo, then Make PDF (editor closed with Done, and editor left open); every run of
-  the description is read from the PDF's text operators with its font (plain / Bold / Oblique).
 - `scan.mjs` – scan mode with synthetic phone photos of known geometry (a Letter sheet seen by a pinhole camera, tilted,
   with a shadow): corners found (vs. the true ones), a corner drag, Detect again, the true page shape recovered (Letter),
   white page with the shadow gone, level text lines, B&W truly black/white, a second page, the saved PDF; a photo with no
@@ -70,7 +56,7 @@ Run these before every push. Both need Node, Playwright and Chrome.
 
 Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version and regenerates `sw.js`.
 - `crash.mjs` – the iPhone "page crashed" class. A Spectrum-style flood of 90 colours on a selected rectangle (main
-  editor) and circle (Photo Report): the colour input never leaves the page while its picker is open (iPhone Safari
+  editor) and circle: the colour input never leaves the page while its picker is open (iPhone Safari
   crashes if it does), a bar rebuild asked for meanwhile waits, the colour follows, one Undo takes the drag back.
   Width slider dragged with mouse / finger is never rebuilt mid-drag. After zooming, every page canvas that left the
   page was shrunk to 0×0 (iPhone frees canvas memory only then) and page canvases stay within budget. An A1 drawing:
@@ -84,18 +70,18 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   and restarted; Done; saved PDF; denied / no camera / no camera API; Scan page into an open PDF; phone touch layout.
 - `polish.mjs` – zoom menu (Fit width / Fit page / 50–400% / typed %, bad value refused, Escape / tap outside, fits a
   phone); markup on photo pages gets a contrasting edge by itself (none on ordinary pages), Edge on/off, edge colour
-  follows the shape colour, edge printed in the saved PDF; drawing previews look like the finished mark (Photo Report
-  yellow + edge); Photo Report "Box"; no "Step x of y" label on any start screen. Desktop + phone touch.
+  follows the shape colour, edge printed in the saved PDF; drawing previews look like the finished mark
+  yellow + edge); no "Step x of y" label on any start screen. Desktop + phone touch.
 - `picker-real.mjs` – the custom colour picker with REAL mouse input: visible Chrome on Xvfb, OS-level mouse via
   xdotool into Chrome's own colour-picker popup (page-level automation cannot reach that popup: its clicks land on the
   page underneath, which rightly closes the picker). Click, 12-move drag, hue-slider drag and press-and-hold each set
-  the shape to exactly the picked colour while the picker stays open (main editor + Photo Report); click outside
+  the shape to exactly the picked colour while the picker stays open (main editor); click outside
   closes it; Ctrl+Z goes back. Both "Photos" buttons of the no-camera screen open the system file dialog.
   Needs Xvfb + xdotool (apt-get install xdotool).
 - `basics.mjs` – Copy text (document as saved, added text included; this page / all; clipboard; .txt file), Page size
   (Letter → A4 all pages: on screen and saved, original text moved/scaled exactly, form field moved with its value,
   own marks scaled; Undo; this page only; Keep size warns about cutting; landscape stays landscape; rotated page;
-  photo page; protected file and Photo Report refused with a message), Recent files (open/save remembered, thumbnail,
+  photo page; protected file refused with a message), Recent files (open/save remembered, thumbnail,
   reopen, survives reload, max 8, remove, Turn off/on, Clear). Desktop + phone touch.
 - `swcache.mjs` – updates download only what changed: release A installed (every file kept by content fingerprint in
   the shared cache), site switched to release B with one changed file; B takes over; only B's own code (≈1.4 MB, never

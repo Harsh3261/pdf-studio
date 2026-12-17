@@ -1,8 +1,7 @@
 // Camera review: move the corners (2.24). Shared harness from livereview.mjs (2.21). After a page is captured the camera pauses on the straightened, cleaned page –
 // Retake (nothing added, the page is captured again), Keep & scan next (added; the same page is not taken twice), a
 // clean-up change in the check re-cleans the shown page, Done (added, camera closes, OCR offered). "Check each page"
-// off goes back to continuous capture and is remembered. Photo Report: "Take photos with the camera" (and its Camera
-// button) opens the same camera for plain photos, always checked: Retake / Keep & take another / Done.
+// off goes back to continuous capture and is remembered.
 // node tests/livereview.mjs [base]  (same synthetic camera as livescan.mjs)
 import fs from 'node:fs'; import { execFileSync, spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');

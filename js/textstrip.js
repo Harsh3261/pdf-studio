@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=2.48.1';
+import { PL } from './lib.js?v=3.0.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -211,9 +211,20 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
       else { drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); }); if (kerned) { edits.push({ start: o.start, end: o.end, text: kerned.text }); moved++; } }
       const d = textDy(x, y);
       const T = mul(tm, ctm); // (the rise is in text space: a page move of d is a rise of d / T[3] for upright text)
-      if (d && Math.abs(T[1]) < 1e-6 && Math.abs(T[2]) < 1e-6 && Math.abs(T[3]) > 1e-6) {
-        edits.push({ start: o.start, end: o.start, text: ` ${fmt(rise + d / T[3])} Ts ` }, { start: o.end, end: o.end, text: ` ${fmt(rise)} Ts ` });
-        moved++;
+      if (d && Math.abs(T[1]) < 1e-6 && Math.abs(T[3]) > 1e-6) {
+        if (Math.abs(T[2]) < 1e-6) {
+          edits.push({ start: o.start, end: o.start, text: ` ${fmt(rise + d / T[3])} Ts ` }, { start: o.end, end: o.end, text: ` ${fmt(rise)} Ts ` });
+          moved++;
+        } else if (Math.abs(T[0]) > 1e-6 && fs && (op === 'Tj' || op === 'TJ')) {
+          // synthetic oblique/italic text (T[2] != 0): Ts also shifts x by T[2]*d/T[3]; cancel with symmetric TJ kerns
+          const adj = (T[2] * d * 1000) / (T[0] * T[3] * fs);
+          const rawOp = src.slice(o.start, o.end);
+          const shiftedOp = op === 'TJ'
+            ? rawOp.replace(/^\[/, `[${fmt(adj)} `).replace(/\]\s*TJ$/, ` ${fmt(-adj)}] TJ`)
+            : `[${fmt(adj)} ${rawOp.replace(/\s*Tj$/, '')} ${fmt(-adj)}] TJ`;
+          edits.push({ start: o.start, end: o.end, text: ` ${fmt(rise + d / T[3])} Ts ${shiftedOp} ${fmt(rise)} Ts ` });
+          moved++;
+        }
       }
       continue;
     }

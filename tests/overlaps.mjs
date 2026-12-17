@@ -1,5 +1,5 @@
 // 2.42.1: text running over something is marked with words saying what: an edit grown into a drawn line ("a drawing"),
-// into sideways text ("other text"), into a balloon added on the page ("a balloon"); a text box added over the page's
+// into sideways text ("other text"), a text box added over the page's
 // text. Its own cell's box is no overlap. A picture in a table row below a growing cell moves with its row when saved.
 // node tests/overlaps.mjs [base]
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
@@ -26,10 +26,6 @@ await grow(720, ' grown long enough to cross the line');
 ok(await clashOf('^Drawing note') === 'drawing' && (await labels()).includes('⚠ runs over a drawing'), `an edit grown into a drawn line: “runs over a drawing” (${await clashOf('^Drawing note')})`);
 await grow(680, ' grown into the sideways word');
 ok(await clashOf('^Sideways note') === 'text', `an edit grown into sideways text: “runs over other text” (${await clashOf('^Sideways note')})`);
-// a balloon added on the page, then the line grown into it
-await p.evaluate(() => { const { S, state } = window.__pdfstudio; S.pages[0].objs.push({ id: 'bq1', type: 'marker', balloon: true, n: 1, rect: [190, 612, 210, 632], rot: 0, color: '#d32f2f', spec: {} }); state.emit('objs', S.pages[0].key); }); await p.waitForTimeout(400);
-await grow(620, ' grown into the balloon here');
-ok(await clashOf('^Balloon note') === 'a balloon', `an edit grown into a balloon: “runs over a balloon” (${await clashOf('^Balloon note')})`);
 // a text box added over the page's text
 await p.evaluate(() => { const { S, state } = window.__pdfstudio; S.pages[0].objs.push({ id: 'tb1', type: 'text', text: 'Added box', rect: [62, 576, 150, 590], rot: 0, family: 'sans', size: 10, color: '#1a1a1a' }); state.emit('objs', S.pages[0].key); }); await p.waitForTimeout(400); await p.evaluate(() => window.__pdfstudio.Flow.settled()); await p.waitForTimeout(300);
 ok(await clashOf('^Added box') === 'text', `a text box added over the page's text: marked (${await clashOf('^Added box')})`);
@@ -39,7 +35,7 @@ ok(!(await clashOf('^Seal')), `a cell grown in its own box: not marked (${await 
 const bar = await p.evaluate(() => [...document.querySelectorAll('#propbar .info')].map(x => x.textContent).join(' | '));
 const dl = p.waitForEvent('download'); await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 }); await p.waitForTimeout(600);
 const note = await p.evaluate(() => document.querySelector('#sheet [data-flow="clash"]')?.textContent || '');
-ok(/4 texts run over other text, a drawing, an item or off the side of the page/.test(note), `Save notes the four (“${note.slice(0, 70)}”)`);
+ok(/3 texts run over other text, a drawing, an item or off the side of the page/.test(note), `Save notes the three (“${note.slice(0, 70)}”)`);
 await p.click('#sheet [data-act="save-download"]'); const f = `${OUT}/out.pdf`; await (await dl).saveAs(f);
 const im = spawnSync('python3', ['-c', `import pdfplumber
 a=pdfplumber.open('${OUT}/o.pdf').pages[0]; b=pdfplumber.open('${f}').pages[0]

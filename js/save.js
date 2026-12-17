@@ -1,15 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.48.1';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=2.48.1';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=2.48.1';
-import * as Flow from './flow.js?v=2.48.1';
-import * as SH from './shapes.js?v=2.48.1';
-import * as UserFonts from './userfonts.js?v=2.48.1';
-import * as DocFonts from './docfonts.js?v=2.48.1';
-import * as Marks from './marks.js?v=2.48.1';
-import * as DocInfo from './docinfo.js?v=2.48.1';
-import * as IsirData from './isirdata.js?v=2.48.1';
-import * as Measure from './measure.js?v=2.48.1';
+import { SYMBOL_CHARS } from './symchars.js?v=3.0.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.0.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=3.0.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.0.0';
+import * as ScanInk from './scanink.js?v=3.0.0';
+import * as Flow from './flow.js?v=3.0.0';
+import * as SH from './shapes.js?v=3.0.0';
+import * as UserFonts from './userfonts.js?v=3.0.0';
+import * as DocFonts from './docfonts.js?v=3.0.0';
+import * as Marks from './marks.js?v=3.0.0';
+import * as DocInfo from './docinfo.js?v=3.0.0';
+import * as Measure from './measure.js?v=3.0.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -157,8 +158,11 @@ async function fontRuns(doc, cache, o, text) {
   if (!fam.woff && isWinAnsi(text)) { const k = 'std:' + fam.std[idx]; if (!cache.has(k)) cache.set(k, doc.embedFont(fam.std[idx])); return [{ text, font: await cache.get(k) }]; }
   chain.push({ file: base.ttf[fam.fbIdx ?? idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
   const fonts = [];
+  // the drawing symbols (3.0.0): from their own font in every family, as on screen – but a PDF's own font that has one keeps it
+  const symAt = chain.length; chain.push({ file: 'VistaSymbols.ttf' });
   const pick = async (cp) => {
-    for (let k = 0; k < chain.length; k++) {
+    if (SYMBOL_CHARS.has(String.fromCodePoint(cp))) { if (fam.doc) { fonts[0] ??= await embedFile(doc, cache, chain[0].file); if (fonts[0].embedder?.font?.hasGlyphForCodePoint(cp)) return 0; } fonts[symAt] ??= await embedFile(doc, cache, chain[symAt].file); return symAt; }
+    for (let k = 0; k < symAt; k++) {
       if (!fonts[k]) fonts[k] = await embedFile(doc, cache, chain[k].file);
       const fk = fonts[k].embedder?.font;
       if (!fk || fk.hasGlyphForCodePoint(cp)) return k;
@@ -168,13 +172,13 @@ async function fontRuns(doc, cache, o, text) {
   const runs = []; const missing = new Set();
   for (const ch of text) {
     let k = await pick(ch.codePointAt(0));
-    if (k < 0) { missing.add(ch); k = chain.length - 1; }
+    if (k < 0) { missing.add(ch); k = symAt - 1; }
     const last = runs[runs.length - 1];
     if (last && last.k === k) last.text += ch; else runs.push({ k, text: ch });
   }
   if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
   // (a PDF carries only the letters it used: name the ones that were not there, as typed; spaces alone are no news)
-  { const miss = [...new Set(runs.filter(r => r.k > 0).map(r => r.text).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name} in this PDF has only the letters the PDF used – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.fallback]?.label || 'a look-alike font'} instead.`); }
+  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k !== symAt).map(r => r.text).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.fallback]?.label || 'a look-alike font'} instead.`); }
   return runs.map(r => ({ text: r.text, font: fonts[r.k] }));
 }
 async function getFont(doc, cache, family, idx, text, warn) {
@@ -273,21 +277,30 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const f = frame(o.rect, o.rot || 0), d = Math.min(f.W, f.H);
     const font = await doc.embedFont(StandardFonts.HelveticaBold);
     const res = pageResources(page, doc.context), fk = res.font(font.ref);
-    const label = o.balloon ? (o.label ? String(o.label) : String(o.n) + (o.sub || '')) : String(o.n), fs = markerFont(label, d), tw = font.widthOfTextAtSize(label.replace(/[^\x20-\x7e]/g, '?'), fs);
+    const label = String(o.n), fs = markerFont(label, d), tw = font.widthOfTextAtSize(label.replace(/[^\x20-\x7e]/g, '?'), fs);
     const cx = f.W / 2, cy = f.H / 2, rr = d / 2 - 0.75;
     // a see-through fill (2.43.9): the disc filled at its strength, then its outline and number solid on top
     const thin = o.color && o.alpha != null && o.alpha < 1;
-    const gsName = thin ? page.node.newExtGState('BalloonFill', doc.context.register(doc.context.obj({ Type: 'ExtGState', ca: Math.max(0.05, o.alpha) }))) : null;
+    const gsName = thin ? page.node.newExtGState('NumberFill', doc.context.register(doc.context.obj({ Type: 'ExtGState', ca: Math.max(0.05, o.alpha) }))) : null;
     const ring = pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr]));
     page.pushOperators(PL.pushGraphicsState(), PL.concatTransformationMatrix(...f.m),
       ...(thin ? [PL.pushGraphicsState(), PL.setGraphicsState(gsName), fillRgb(o.color), ...ring, PL.fill(), PL.popGraphicsState()] : []),
       ...(o.color && !thin ? [fillRgb(o.color)] : []), strokeRgb(o.edge || '#ffffff'), PL.setLineWidth(1.5),
-      ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), o.color && !thin ? PL.fillAndStroke() : PL.stroke(), // no fill: a ring (ISIR balloons over a drawing)
+      ...pathOps(SH.ellipsePath([cx - rr, cy - rr, cx + rr, cy + rr])), o.color && !thin ? PL.fillAndStroke() : PL.stroke(), // no fill: a ring
       fillRgb(o.ink || '#ffffff'), PL.beginText(), PL.setFontAndSize(fk, fs), (() => { const th = (o.tilt || 0) * Math.PI / 180, co = Math.cos(th), si = Math.sin(th); return PL.setTextMatrix(co, si, si, -co, cx - co * tw / 2 - si * fs * 0.36, cy - si * tw / 2 + co * fs * 0.36); })(), PL.showText(font.encodeText(label.replace(/[^\x20-\x7e]/g, '?'))), PL.endText(), PL.popGraphicsState());
     return;
   }
   if (o.type === 'whiteout') { const r = o.rect; page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.color || '#ffffff')) }); return; }
   if (o.type === 'textedit' && !o.coverDone) await drawCover(doc, page, o, imgCache);
+  if (o.type === 'textedit' && o.scan && !o.inkDone) { // text edited on a scan (3.0.0): its picture in the scan's ink, the words themselves invisible under it
+    let pic = null; try { pic = await ScanInk.build(o, S.pages.find(p => p.objs.some(x => x.id === o.id))); } catch (err) { console.warn('scan look', err); }
+    if (pic) {
+      for (const q of pic.pics) { const b = dataUrlToBytes(q.url); page.drawImage(/^data:image\/png/.test(q.url) ? await doc.embedPng(b) : await doc.embedJpg(b), { x: q.r[0], y: q.r[1], width: q.r[2] - q.r[0], height: q.r[3] - q.r[1], opacity: op }); }
+      page.pushOperators(PL.pushGraphicsState(), PL.setTextRenderingMode(PL.TextRenderingMode.Invisible));
+      await drawContent(doc, page, { ...o, coverDone: true, inkDone: true, underline: false, srcFill: null }, fonts, imgCache);
+      page.pushOperators(PL.popGraphicsState()); return;
+    }
+  }
   if (o.type === 'text' || o.type === 'textedit') {
     if (!o.text) return;
     const f = tiltFrame(frame(o.rect, o.rot || 0), o.tilt, ASC * o.size);
@@ -301,13 +314,18 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         // pieces: words and spaces of each segment, each with its face and colour
         const pcs = [];
         const just = o.align === 'justify' && !L[i].end && L[i].segs.some(sg => /\s/.test(sg.t)); // (else each segment written whole)
-        for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c, sz: sg.sup || sg.sub ? o.size * SCRIPT.k : o.size, up: scriptShift(sg, o.size) }); // (spaces written too: copy and search keep the words apart)
+        for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c, u: !!sg.u, sz: sg.sup || sg.sub ? o.size * SCRIPT.k : o.size, up: scriptShift(sg, o.size) }); // (spaces written too: copy and search keep the words apart)
         const wOf = (pc) => pc.runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, pc.sz), 0);
         const total = pcs.reduce((w, pc) => w + wOf(pc), 0), nsp = pcs.filter(pc => pc.sp).length;
         const gap = just && nsp ? Math.max(0, (f.W - 1 - ind - total) / nsp) : 0;
         let adv = o.align === 'center' ? Math.max(0, (f.W - total) / 2) : ind;
         for (const pc of pcs) {
-          for (const r of pc.runs) { if (r.text) page.drawText(r.text, { x: bx + f.ux * adv - f.dx * pc.up, y: by + f.uy * adv - f.dy * pc.up, size: pc.sz, font: r.font, color: pc.c ? rgb(...hexToRgb(pc.c)) : color, rotate: degrees(f.rot), opacity: op }); adv += r.font.widthOfTextAtSize(r.text, pc.sz); }
+          const adv0 = adv, pCol = pc.c ? rgb(...hexToRgb(pc.c)) : color;
+          for (const r of pc.runs) { if (r.text) page.drawText(r.text, { x: bx + f.ux * adv - f.dx * pc.up, y: by + f.uy * adv - f.dy * pc.up, size: pc.sz, font: r.font, color: pCol, rotate: degrees(f.rot), opacity: op }); adv += r.font.widthOfTextAtSize(r.text, pc.sz); }
+          if (pc.u && adv > adv0) {
+            const uOff = pc.sz * 0.13 - pc.up, th = Math.max(0.5, pc.sz * 0.065);
+            page.drawLine({ start: { x: bx + f.ux * adv0 + f.dx * uOff, y: by + f.uy * adv0 + f.dy * uOff }, end: { x: bx + f.ux * adv + f.dx * uOff, y: by + f.uy * adv + f.dy * uOff }, thickness: th, color: pCol, opacity: op });
+          }
           if (pc.sp) adv += gap;
         }
       }
@@ -327,10 +345,15 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const used = wr.reduce((s2, rs) => s2 + wid(rs), 0), gap = Math.max(0, (f.W - 1 - ind - used) / (words.length - 1));
         let adv = ind;
         for (const rs of wr) { for (const run of rs) { page.drawText(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op }); adv += run.font.widthOfTextAtSize(run.text, o.size); } adv += gap; }
+        if (o.underline && adv - gap > ind) {
+          const uOff = o.size * 0.13, th = Math.max(0.5, o.size * 0.065), advEnd = adv - gap;
+          page.drawLine({ start: { x: bx + f.ux * ind + f.dx * uOff, y: by + f.uy * ind + f.dy * uOff }, end: { x: bx + f.ux * advEnd + f.dx * uOff, y: by + f.uy * advEnd + f.dy * uOff }, thickness: th, color, opacity: op });
+        }
         continue;
       }
       const runs = await fontRuns(doc, fonts, o, ln);
       let adv = o.align === 'center' ? Math.max(0, (f.W - runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0)) / 2) : (!i && o.indent ? o.indent : 0);
+      const adv0 = adv;
       // outlined text (photo labels): one pass, fill + dark outline, so the words exist once in the file
       if (o.outline) page.pushOperators(PL.pushGraphicsState(), PL.setTextRenderingMode(PL.TextRenderingMode.FillAndOutline), strokeRgb(o.outline), PL.setLineWidth(o.size * 0.06), PL.setLineJoin(1));
       for (const run of runs) {
@@ -338,6 +361,10 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         adv += run.font.widthOfTextAtSize(run.text, o.size);
       }
       if (o.outline) page.pushOperators(PL.popGraphicsState());
+      if (o.underline && adv > adv0) {
+        const uOff = o.size * 0.13, th = Math.max(0.5, o.size * 0.065);
+        page.drawLine({ start: { x: bx + f.ux * adv0 + f.dx * uOff, y: by + f.uy * adv0 + f.dy * uOff }, end: { x: bx + f.ux * adv + f.dx * uOff, y: by + f.uy * adv + f.dy * uOff }, thickness: th, color, opacity: op });
+      }
     }
     return;
   }
@@ -352,7 +379,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=2.48.1'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.0.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -596,7 +623,7 @@ async function drawCover(doc, page, o, imgCache) {
   page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) });
 }
 export async function buildPdf(opts = {}) {
-  const { flattenAnnots = false, flattenForms = false, compress = null, progress = () => { }, author, noScanOriginals = false } = opts;
+  const { flattenAnnots = false, flattenForms = false, compress = null, sanitize = false, progress = () => { }, author, noScanOriginals = false } = opts;
   const warnings = [];
   const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
   if (!S.pages.length) throw new SaveError('There are no pages to save.');
@@ -660,7 +687,7 @@ export async function buildPdf(opts = {}) {
 
   progress('Writing edits…');
   const fonts = new Map(), imgCache = new Map(); fonts.warn = warn;
-  const redactions = [], balloonPages = [], links = []; let strippedLines = 0;
+  const redactions = [], links = []; let strippedLines = 0;
   for (let i = 0; i < final.length; i++) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
@@ -682,7 +709,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.48.1');
+        const TS = await import('./textstrip.js?v=3.0.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -711,12 +738,8 @@ export async function buildPdf(opts = {}) {
       const words = gone.length ? e.ocr.words.filter(w => !inside(w)) : e.ocr.words;
       if (words.length) { wrapExisting(base, page); await drawOcrText(base, page, { ...e.ocr, words }, fonts); }
     }
-    // balloons drawn by an earlier save of this file are live again here: their old drawing goes
-    if (srcById(e.src)?.balloonsLive) { try { IsirData.stripOld(base, page); } catch (err) { warn('Balloons from the earlier save could not be replaced: ' + err.message); } }
     const objs0 = (hf.length ? [...printObjs(e), ...hf] : printObjs(e)).filter(o => !(flowMoved && o.moved && !o.retype)); // (moved in the page itself; a split header's parts are retyped)
-    // ISIR balloons last, together, in their own optional-content group (and their data kept for reopening)
-    const bal = objs0.filter(o => o.type === 'marker' && o.balloon), objs = objs0.filter(o => !(o.type === 'marker' && o.balloon));
-    if (bal.length) balloonPages.push({ i, page, bal });
+    const objs = objs0;
     if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
     if (!objs.length) continue;
     const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact', 'link'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
@@ -730,7 +753,7 @@ export async function buildPdf(opts = {}) {
     // can still be changed when the file is opened here again (2.44.8; Settings can turn this off – smaller files)
     // (a photo page – Photos to PDF – too: its picture, so Adjust still works on it when opened here again, 2.45.3)
     if (!e.src && !e.crop && !wm && objs0.length === 1 && objs0[0].base && objs0[0].type === 'image' && keepScanOriginals() && !noScanOriginals) await markLook(base, page, e, objs0[0], imgCache);
-    for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || !te.includes(o))) await drawCover(base, page, o, imgCache);
+    for (const o of objs) if (o.type === 'textedit' && o.cover && (needCover.has(o) || o.hadUnderline || !te.includes(o))) await drawCover(base, page, o, imgCache);
     for (const o of objs) {
       if (o.base) continue;
       if (o.type === 'redact') { redactions.push({ i, rect: o.rect }); continue; }
@@ -743,19 +766,6 @@ export async function buildPdf(opts = {}) {
       }
       await drawContent(base, page, o.type === 'textedit' ? { ...o, coverDone: true, srcFill: srcFill.get(o) } : o, fonts, imgCache);
     }
-  }
-  // the balloons: drawn on top of everything else on their page, in one group per file
-  // (a file whose balloons were not brought back here – Batch, say – keeps its drawn balloons and their data as they are)
-  if (balloonPages.length || S.sources.some(x => x.balloonsLive)) {
-    const ocState = {};
-    for (const { page, bal } of balloonPages) {
-      const ocg = IsirData.ensureOCG(base, ocState); IsirData.pageProp(base, page, ocg);
-      wrapExisting(base, page);
-      page.pushOperators(PL.PDFOperator.of(PL.PDFOperatorNames.BeginMarkedContentSequence, [N('OC'), N(IsirData.PROP)]));
-      for (const o of bal) await drawContent(base, page, o, fonts, imgCache);
-      page.pushOperators(PL.endMarkedContent());
-    }
-    IsirData.writeData(base, balloonPages.map(({ i, bal }) => ({ i, objs: bal.map(IsirData.clean) })));
   }
   // "Flatten comments" also covers comments that were already in the opened file (not only the ones added here)
   if (flattenAnnots) for (const { page } of final) { try { flattenExistingAnnots(base, page); } catch (err) { warn('Some existing comments could not be flattened: ' + err.message); } }
@@ -772,9 +782,9 @@ export async function buildPdf(opts = {}) {
   // links you drew (2.48.0): real Link annotations, no border; a page link points at that page's place in this file
   for (const { page, o } of links) {
     try {
-      const ctx = base.context, d = { Type: 'Annot', Subtype: 'Link', Rect: o.rect.slice(0, 4), Border: [0, 0, 0], F: 4, NM: PDFHexString.fromText(o.id) };
+      const ctx = base.context, d = { Type: 'Annot', Subtype: 'Link', Rect: o.rect.slice(0, 4), Border: [0, 0, 0], H: N('I'), F: 4, P: page.ref, NM: PDFHexString.fromText(o.id) };
       if (o.url) d.A = { Type: 'Action', S: 'URI', URI: PDFString.of(o.url) };
-      else if (o.toKey) { const ref = final.find(x => x.e.key === o.toKey)?.page.ref; if (!ref) { warn('A link to a page that is no longer in the file was left out.'); continue; } d.Dest = [ref, N('Fit')]; }
+      else if (o.toKey) { const ref = final.find(x => x.e.key === o.toKey)?.page.ref; if (!ref) { warn('A link to a page that is no longer in the file was left out.'); continue; } d.A = { Type: 'Action', S: 'GoTo', D: [ref, N('Fit')] }; }
       else { warn('A link with nowhere to go was left out.'); continue; }
       page.node.addAnnot(ctx.register(ctx.obj(d)));
     } catch (err) { warn('A link could not be written: ' + err.message); }
@@ -786,8 +796,64 @@ export async function buildPdf(opts = {}) {
     base.setKeywords((d.keywords || '').split(/[,;]\s*|\s+(?=\S)/).filter(Boolean));
     base.catalog.delete(N('Metadata'));
   }
+  // persist carried-text metadata so shrinking an edited paragraph after save/reopen can pull carried lines back
+  try {
+    const carryMeta = [];
+    for (let pi = 0; pi < final.length; pi++) {
+      const e = final[pi].e;
+      const cs = (e.objs || []).filter(o => o.carried?.from && !o.block && (o.text || '').trim());
+      if (!cs.length) continue;
+      const byFrom = new Map();
+      for (const o of cs) {
+        const fi = final.findIndex(x => x.e.key === o.carried.from);
+        if (fi < 0) continue;
+        if (!byFrom.has(fi)) byFrom.set(fi, []);
+        byFrom.get(fi).push(o);
+      }
+      for (const [fi, arr] of byFrom) {
+        const box = [
+          Math.min(...arr.map(o => o.rect[0])) - 2,
+          Math.min(...arr.map(o => o.rect[1])) - 2,
+          Math.max(...arr.map(o => o.rect[2])) + 2,
+          Math.max(...arr.map(o => o.rect[3])) + 2,
+        ];
+        carryMeta.push({
+          from: fi, to: pi,
+          box: box.map(v => +v.toFixed(2)),
+          y: +(arr[0].carried.y || box[3]).toFixed(2),
+          h: +(arr[0].carried.h || (box[3] - box[1])).toFixed(2),
+          ...(arr[0].carried.floor != null ? { floor: arr[0].carried.floor } : {}),
+          items: arr.map(o => ({
+            text: o.text, family: o.family, size: o.size, color: o.color, bold: !!o.bold, italic: !!o.italic,
+            rect: o.rect.map(v => +v.toFixed(2)),
+            ...(o.spans?.length ? { spans: o.spans } : {}),
+            ...(o.wrapW ? { wrapW: o.wrapW } : {}),
+            ...(o.lead ? { lead: o.lead } : {}),
+            ...(o.align ? { align: o.align } : {}),
+          }))
+        });
+      }
+    }
+    // never with redactions: this is a second copy of the text, and the marks only clean the pages (1.6.11)
+    if (carryMeta.length && !redactions.length) base.catalog.set(N('VistaCarry'), PDFHexString.fromText(JSON.stringify(carryMeta)));
+    else base.catalog.delete(N('VistaCarry'));
+  } catch { }
   sweepDangling(base);
-  base.setProducer('PDF Studio (pdf-lib)'); base.setModificationDate(new Date());
+  if (sanitize) {
+    base.catalog.delete(N('Metadata'));
+    base.catalog.delete(N('VistaCarry'));
+    base.setTitle(''); base.setAuthor(''); base.setSubject(''); base.setKeywords([]);
+    base.setCreator(''); base.setProducer('');
+    try {
+      const infoRef = base.context.trailerInfo.Info;
+      const infoDict = infoRef ? base.context.lookup(infoRef) : null;
+      if (infoDict?.delete) {
+        for (const k of ['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer', 'CreationDate', 'ModDate']) infoDict.delete(N(k));
+      }
+    } catch { }
+  } else {
+    base.setProducer('PDF Studio (pdf-lib)'); base.setModificationDate(new Date());
+  }
   if (compress) { progress('Compressing images…'); for (const im of base.images || []) await im.embed(); /* pictures added in this session reach the file only when it is written: put them in now so they can be made smaller */ await recompressImages(base, compress, warn); }
   progress('Saving…');
   await finishFonts(base, fonts);
@@ -858,7 +924,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=2.48.1'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=3.0.0'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);
@@ -882,7 +948,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   }
   cleanOrphanFields(doc); sweepDangling(doc);
   // the page contents, pages, comments and pictures just replaced are still in the file, only no longer used: their old
-  // letters could be read out of it. They are deleted before it is written (2.48.1)
+  // letters could be read out of it. They are deleted before it is written (1.6.11)
   pruneUnused(doc, true);
   const n = byPage.size - toPicture.size;
   if (n) warn(`Redacted on ${n} page${n > 1 ? 's' : ''}: ${cut} letter${cut === 1 ? '' : 's'}${gone ? ` and ${gone} drawn line${gone === 1 ? '' : 's'}` : ''} taken out of the page${n > 1 ? 's' : ''} under the black boxes; the rest of the text is still real text.`);

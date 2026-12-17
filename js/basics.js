@@ -1,11 +1,11 @@
 // Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
-import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=2.48.1';
-import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta } from './state.js?v=2.48.1';
-import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
-import { V } from './viewer.js?v=2.48.1';
-import { transformObj } from './objects.js?v=2.48.1';
-import { updateChrome } from './app.js?v=2.48.1';
+import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=3.0.0';
+import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta } from './state.js?v=3.0.0';
+import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
+import { V } from './viewer.js?v=3.0.0';
+import { transformObj } from './objects.js?v=3.0.0';
+import { updateChrome } from './app.js?v=3.0.0';
 
 // ---------------- page size ----------------
 export const SIZES = [['letter', 'Letter', 612, 792], ['a4', 'A4', 595.28, 841.89], ['legal', 'Legal', 612, 1008], ['a3', 'A3', 841.89, 1190.55], ['a5', 'A5', 419.53, 595.28], ['tabloid', 'Tabloid', 792, 1224]];
@@ -71,7 +71,6 @@ export async function applyPageSize(entries, W0, H0, mode) {
 }
 export async function openPageSize() {
   if (!S.pages.length) return;
-  if (S.report) { toast('Photo Report pages keep their own layout – their size is set when the report is made.', true); return; }
   const cur = S.pages[V.current] || S.pages[0];
   const sizes = await Promise.all(S.pages.map(visibleSize)), names = sizes.map(([w, h]) => sizeName(w, h));
   const curName = names[S.pages.indexOf(cur)], count = {}; for (const n of names) count[n] = (count[n] || 0) + 1;

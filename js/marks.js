@@ -2,11 +2,11 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=2.48.1';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=2.48.1';
-import { rectFromAnchor } from './lib.js?v=2.48.1';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=2.48.1';
-import { icon } from './icons.js?v=2.48.1';
+import { el, $ } from './lib.js?v=3.0.0';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=3.0.0';
+import { rectFromAnchor } from './lib.js?v=3.0.0';
+import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=3.0.0';
+import { icon } from './icons.js?v=3.0.0';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
 export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true, size: 0, color: '#d62828', opacity: 0.22, angle: 45, pos: 'center', behind: true, from: 1, to: 0 });
@@ -241,7 +241,7 @@ export function ctrlControls(b, m, preview) {
     const printed = check('Add “Printed <date>” (the day it is saved / printed)', m.printed, (v) => { m.printed = v; preview(); });
     b.append(el('div', { class: 'lbl', text: 'Status' }), sts, custom, el('div', { class: 'pm-row' }, el('span', { text: 'Colour' }), sw),
       el('div', { class: 'lbl', text: 'Document' }),
-      el('div', { class: 'pm-bates' }, f('Document no.', 'docNo', { placeholder: 'e.g. QA-059' }), f('Revision', 'rev', { placeholder: 'e.g. C' }), f('Effective date', 'eff', { placeholder: 'e.g. ' + iso }), f('Approved by', 'approver')),
+      el('div', { class: 'pm-bates' }, f('Document no.', 'docNo', { placeholder: 'e.g. DOC-012' }), f('Revision', 'rev', { placeholder: 'e.g. C' }), f('Effective date', 'eff', { placeholder: 'e.g. ' + iso }), f('Approved by', 'approver')),
       f('Title (optional)', 'title'), printed, where, rangeRow(m, preview),
       el('p', { class: 'hint', text: 'Written into every page when you save, like a header. Undo takes it off.' }));
     paint();

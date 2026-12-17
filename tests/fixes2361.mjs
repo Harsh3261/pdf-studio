@@ -1,8 +1,4 @@
 // 2.36.1 fixes from live testing. node tests/fixes2361.mjs [base]
-// 1) ISIR balloons survive Save + reopen: the saved file carries their data; reopening brings them back as live
-//    balloons (spec, measured values, label, look, place, ISIR header), the drawn copies stay hidden while they are
-//    live, and saving again replaces the drawn copies (one set in the file, not two); deleting all balloons and
-//    saving leaves none and no data. Other viewers see the balloons drawn (poppler text).
 // 2) Other apps' sticky notes and boxes saved without their own appearance are drawn on the page.
 // 3) Batch leaves a Download button in its panel (some browsers block a download no tap started); a damaged file is
 //    repaired and written in Batch.
@@ -29,7 +25,6 @@ p.obj.Annots=pdf.make_indirect(A([pdf.make_indirect(a) for a in ann])); pdf.save
 b=open('${OUT}/drawing.pdf','rb').read(); open('${OUT}/cut.pdf','wb').write(b[:int(len(b)*0.85)])
 `]);
 if (r.status) { console.log(r.stderr); process.exit(1); }
-const balloonBlocks = (f) => { sh('qpdf', ['--qdf', '--object-streams=disable', f, `${f}.qdf`]); const t = fs.readFileSync(`${f}.qdf`, 'latin1'); return (t.match(/\/OC \/PSBalloons BDC/g) || []).length; };
 
 async function run(mobile) {
   const tag = mobile ? '[phone touch]' : '[desktop]';
@@ -40,41 +35,7 @@ async function run(mobile) {
   const at = (pi, x, y) => p.evaluate(([pi, x, y]) => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[pi].key); pv.el.scrollIntoView({ block: 'center' }); const [vx, vy] = pv.vp.convertToViewportPoint(x, y); const r0 = pv.el.getBoundingClientRect(); return [r0.left + vx, r0.top + vy]; }, [pi, x, y]);
   const tapAt = async (pi, x, y) => { await at(pi, x, y); await p.waitForTimeout(200); const [qx, qy] = await at(pi, x, y); if (mobile) await p.touchscreen.tap(qx, qy); else await p.mouse.click(qx, qy); await p.waitForTimeout(400); };
   const open = async (f, n) => { await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', f); await p.waitForFunction((n) => window.__pdfstudio.S.pages.length === n, n, { timeout: 30000 }); await p.waitForTimeout(900); };
-  const save = async (name) => { await p.click('#btnSave'); await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 60000 }); const st = (await p.textContent('.save-status')).trim(); if (!/Ready/.test(st)) return { err: st }; const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]); const f = `${OUT}/${name}`; await dl.saveAs(f); await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(200); return { f }; };
-  const balloons = () => p.evaluate(() => window.__pdfstudio.S.pages.flatMap((e, pi) => e.objs.filter(o => o.balloon).map(o => ({ pi, label: window.__pdfstudio.state.bLabel(o), spec: o.spec, actual: o.actual, color: o.color, rect: o.rect.map(Math.round) }))));
-
-  // 1) balloons round trip
-  await open(`${OUT}/drawing.pdf`, 2);
-  await p.evaluate(() => window.__pdfstudio.setTool('balloon'));
-  for (const [pi, x, y] of [[0, 120, 503], [0, 330, 503], [1, 120, 403]]) {
-    await tapAt(pi, x, y); await p.waitForSelector('#sheet[data-kind="balloon"]', { timeout: 6000 }); await p.waitForTimeout(400);
-    await tap('#sheet [data-act="balloon-done"]'); await p.waitForTimeout(200);
-  }
-  await p.evaluate(() => { const { S } = window.__pdfstudio; const bs = S.pages.flatMap(e => e.objs.filter(o => o.balloon)); bs[0].actual = ['4.502', '4.503']; bs[1].actual = ['125.04']; bs[1].label = 'A1'; S.isir = { ...(S.isir || {}), part: 'AT401736', rev: 'C', inspector: 'H. Test' }; });
-  const before = await balloons();
-  ok(before.length === 3 && before[0].spec.kind === 'minmax' && before[0].spec.min === '4.500', `${tag} 3 balloons placed (Ø4.500/4.505 read as min / max)`);
-  let s1 = await save(`b1-${mobile ? 't' : 'd'}.pdf`);
-  ok(s1.f && balloonBlocks(s1.f) === 2, `${tag} saved: the balloons are drawn in the file (one group on each of the 2 pages) ${s1.err || ''}`);
-  const txt = s1.f ? sh('pdftotext', [s1.f, '-']).stdout : '';
-  ok(/\bA1\b/.test(txt) && /\b1\b/.test(txt), `${tag} other viewers see the balloons (pdftotext finds “1” and “A1”)`);
-  await open(s1.f, 2);
-  const after = await balloons();
-  const same = after.length === 3 && after.every((x, i) => x.label === before[i].label && x.pi === before[i].pi && JSON.stringify(x.spec) === JSON.stringify(before[i].spec) && JSON.stringify(x.actual) === JSON.stringify(before[i].actual) && JSON.stringify(x.rect) === JSON.stringify(before[i].rect));
-  ok(same, `${tag} reopened: the 3 balloons are back as live balloons, same labels, specs, measured values and places (${after.map(x => x.label).join(', ')})`);
-  ok(/3 ISIR balloons from the last save are back/.test(await p.textContent('#toast')), `${tag} it says so: “${(await p.textContent('#toast')).trim().slice(0, 90)}…”`);
-  ok(await p.evaluate(() => window.__pdfstudio.S.isir?.part === 'AT401736' && window.__pdfstudio.S.isir?.inspector === 'H. Test'), `${tag} the ISIR header (part no., inspector) is back too`);
-  // the drawn copies are hidden while the balloons are live: move one; the page must not show the old ring where it was
-  await p.evaluate(() => { const { S } = window.__pdfstudio; const o = S.pages[0].objs.find(x => x.balloon); o.rect = o.rect.map((v, i) => v + (i % 2 ? -60 : 0)); window.__pdfstudio.viewer.redrawAll(); });
-  await p.waitForTimeout(500);
-  const ring = await p.evaluate(async () => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); await new Promise(r => setTimeout(r, 300)); const cv = pv.el.querySelector('canvas'); const o0 = S.pages[0].objs.find(x => x.balloon); const r = o0.rect.map((v, i) => v + (i % 2 ? 60 : 0)); const [x0, y0] = pv.vp.convertToViewportPoint(r[0], r[3]), [x1, y1] = pv.vp.convertToViewportPoint(r[2], r[1]); const k = cv.width / cv.getBoundingClientRect().width; const d = cv.getContext('2d').getImageData(Math.round(x0 * k), Math.round(y0 * k), Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k))).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 90 && d[i + 2] < 90) red++; return red; });
-  ok(ring < 5, `${tag} the drawn copy of a balloon is hidden while it is live (moved away: ${ring} red pixels left where it was)`);
-  let s2 = await save(`b2-${mobile ? 't' : 'd'}.pdf`);
-  ok(s2.f && balloonBlocks(s2.f) === 2 && (sh('pdftotext', [s2.f, '-']).stdout.match(/\bA1\b/g) || []).length === 1, `${tag} saved again: still one set of balloons in the file (not stacked)`);
-  await open(s2.f, 2);
-  ok((await balloons()).length === 3, `${tag} and they come back again`);
-  await p.evaluate(() => { const { S } = window.__pdfstudio; for (const e of S.pages) e.objs = e.objs.filter(o => !o.balloon); window.__pdfstudio.viewer.redrawAll(); });
-  let s3 = await save(`b3-${mobile ? 't' : 'd'}.pdf`);
-  ok(s3.f && balloonBlocks(s3.f) === 0 && !/PDFStudioData/.test(fs.readFileSync(s3.f, 'latin1')) && !/\bA1\b/.test(sh('pdftotext', [s3.f, '-']).stdout), `${tag} all balloons deleted and saved: none left drawn, no data left`);
+  const save = async (name) => { await p.click('#btnSave'); await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 60000 }); const st = (await p.textContent('.save-status')).trim(); if (!/Ready|Saved to Recents/.test(st)) return { err: st }; const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]); const f = `${OUT}/${name}`; await dl.saveAs(f); await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(200); return { f }; };
   // 2) other apps' annotations without an appearance
   await open(`${OUT}/annots.pdf`, 1);
   const fx = await p.evaluate(() => ({ note: document.querySelectorAll('.page svg .fx-note').length, shapes: document.querySelectorAll('.page svg .fx-shape').length }));

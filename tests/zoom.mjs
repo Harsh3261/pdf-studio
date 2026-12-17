@@ -61,7 +61,7 @@ const PAGE_JS = `window.__reg = {
     for (const o of e.objs) put(o.base ? 'photo' : o.type + (o.sub ? ':' + o.sub : '') + (o.sig ? ':sig' : ''), o.type === 'line' ? [Math.min(o.pts[0], o.pts[2]), Math.min(o.pts[1], o.pts[3]), Math.max(o.pts[0], o.pts[2]), Math.max(o.pts[1], o.pts[3])] : o.rect);
     const sc = V.scroller.getBoundingClientRect();
     // app UI floating over the page (toast, zoom pill, bars, page number): items under it can't be measured from pixels
-    const occ = [...document.querySelectorAll('#toast, #zoomPill, #banner, #tray, #sheet, #tabs, #reportbar, #propbar, #toolstrip, #top, .pnum, #busy')].filter(el => {
+    const occ = [...document.querySelectorAll('#toast, #zoomPill, #banner, #tray, #sheet, #tabs, #propbar, #toolstrip, #top, .pnum, #busy')].filter(el => {
       const cs = getComputedStyle(el); if (el.hidden || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.02) return false;
       const q = el.getBoundingClientRect(); return q.width > 0 && q.height > 0; }).map(el => { const q = el.getBoundingClientRect(); return [q.left - 3, q.top - 3, q.right + 3, q.bottom + 3]; });
     return { boxes: out, zoom: V.zoom, view: [sc.left, sc.top + 2, sc.right - 2, sc.bottom - 2], occ, dpr: devicePixelRatio };
