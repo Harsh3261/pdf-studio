@@ -28,7 +28,7 @@ for (const mobile of [false, true]) {
   }
   await p.evaluate(() => window.__pdfstudio.setTool('select')); await p.waitForTimeout(500);
   const out = await p.evaluate(() => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const pr = (pv.canvas || pv.el).getBoundingClientRect();
-    const rs = [...pv.el.querySelectorAll('rect')].filter(r => r.classList.contains('te-cover') || /^#f/i.test(r.getAttribute('fill') || ''));
+    const rs = [...pv.el.querySelectorAll('rect, image')].filter(r => r.classList.contains('te-cover') || /^#f/i.test(r.getAttribute('fill') || ''));
     return { n: rs.length, out: rs.map(r => { const b = r.getBoundingClientRect(); return Math.max(pr.left - b.left, pr.top - b.top, b.right - pr.right, b.bottom - pr.bottom); }).filter(d => d > 0.5) }; });
   ok(out.n >= 2 && !out.out.length, `${tag} two lines at the page's side edited: their covers stay on the page (${out.n} covers, past the edge: ${JSON.stringify(out.out)})`);
   ok(!errs.length, `${tag} no page errors ${errs.join('; ')}`);

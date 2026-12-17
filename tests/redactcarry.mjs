@@ -31,7 +31,7 @@ const build = async (p, name) => { const s = await p.evaluate(async () => { awai
   await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForTimeout(1500);
   const pt = await p.evaluate(async () => { const { S, V, Flow } = window.__pdfstudio, e = S.pages[0], pv = V.views.get(e.key), L = (await Flow.pageCtx(e)).lines.find(l => l.str.includes('line 3 ')), r = pv.vpRect(L.rect), q = pv.el.getBoundingClientRect(); return [q.left + (r[0] + r[2]) / 2, q.top + (r[1] + r[3]) / 2]; });
   await p.mouse.click(...pt); await p.waitForSelector('.inl-ed');
-  await p.evaluate((s) => { const ed = document.querySelector('.inl-ed'), x = ' ' + Array.from({ length: 12 }, (_, i) => `${s} SENTENCE ${i} TO MAKE THE TEXT LONGER THAN BEFORE.`).join(' '); if (ed.tagName === 'TEXTAREA') ed.value += x; else ed.innerText += x; ed.dispatchEvent(new Event('input', { bubbles: true })); }, SECRET);
+  await p.evaluate((s) => { const ed = document.querySelector('.inl-ed'), x = ' ' + Array.from({ length: 80 }, (_, i) => `${s} SENTENCE ${i} TO MAKE THE TEXT LONGER THAN BEFORE.`).join(' '); if (ed.tagName === 'TEXTAREA') ed.value += x; else ed.innerText += x; ed.dispatchEvent(new Event('input', { bubbles: true })); }, SECRET);
   await p.keyboard.press('Escape'); await p.waitForTimeout(1200);
   const plain = await build(p, 'carried.pdf');
   ok(plain.carry && plain.t.includes(SECRET), 'without redactions the carried-text note is kept (control: the check finds the text)');

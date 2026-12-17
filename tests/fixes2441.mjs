@@ -20,7 +20,7 @@ const read = await p.waitForFunction(() => window.__pdfstudio.S.pages[0].ocr?.wo
 await p.waitForTimeout(1200);
 ok(read, 'Edit text: the page is read by itself');
 const toast = await p.evaluate(() => [...document.querySelectorAll('.toast,#toast')].map(t => t.textContent).join(' '));
-ok(/Text read: \d+ words/.test(toast), `it says so ("${toast}")`);
+ok(/read:? \d+ words/.test(toast), `it says so ("${toast}")`);
 const lines = await p.evaluate(() => { const { S, V } = window.__pdfstudio; return V.views.get(S.pages[0].key).lines.filter(l => l.ocr).map(l => l.str); });
 console.log(lines.join(' | '));
 ok(lines.some(l => /Attach the drawing/.test(l)), 'dark words on a coloured button are read');

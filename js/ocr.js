@@ -3,21 +3,21 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.0.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.0.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.0.0';
-import { icon } from './icons.js?v=3.0.0';
-import { V, scrollToPage } from './viewer.js?v=3.0.0';
-import * as Prep from './ocrprep.js?v=3.0.0';
-import { updateChrome } from './app.js?v=3.0.0';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.0.1';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.0.1';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.0.1';
+import { icon } from './icons.js?v=3.0.1';
+import { V, scrollToPage } from './viewer.js?v=3.0.1';
+import * as Prep from './ocrprep.js?v=3.0.1';
+import { updateChrome } from './app.js?v=3.0.1';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCanvas: page image being prepared; inflight: the read the engine is doing
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.0.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.0.0', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.0.1').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.0.1', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -120,6 +120,25 @@ export function fixWord(t) {
   t = t.replace(/^\+£(?=\.?\d)/, '±').replace(/^[£+x]\s?(?=\.\d{2,}$)/, '±').replace(/^£(?=\d*\.\d+)/, '±').replace(/^[@©®](?=\.?\d)/, 'Ø').replace(/^Ibs?(?=[.,;]?$)/, (m) => 'l' + m.slice(1));
   return fixDigits(t);
 }
+// a unit or tolerance sign the English model reads as other letters, put right from the words around it (1.7.1):
+// "0.4 ym", "0.4 um" → 0.4 µm, "Ra 0.4 pm" → µm (a surface finish, never picometres), and a lone "+"
+// between a size and a much smaller decimal ("1.250 + 0.002 in") → ± – the shape search (ocrprep.js) misses some
+// type faces. A real sum (2 + 3, 1.5 + 0.75 without a tolerance's size) is left as it is.
+const NUM = /^[(\[]?[Ø⌀]?(\d*[.,]?\d+)$/;
+export function fixLine(ts) {
+  const out = ts.slice(), val = (s) => { const m = NUM.exec(s || ''); return m ? parseFloat(m[1].replace(',', '.')) : NaN; };
+  for (let i = 0; i < out.length; i++) {
+    const t = out[i], p = out[i - 1], n = out[i + 1];
+    const u = /^(\d*[.,]?\d+)?([ypu])(m|in)([.,;:)]?)$/.exec(t);
+    if (u && (u[1] || !isNaN(val(p))) && (u[2] !== 'p' || out.slice(Math.max(0, i - 3), i).some(w => /^R[aqz]:?$/.test(w)))) out[i] = (u[1] || '') + 'µ' + u[3] + u[4];
+    else if (/^[+£]$/.test(t)) {
+      const a = val(p), b = /^(\d*[.,]\d{2,})(?:mm|in|"|°)?[.,;:)]?$/.exec(n || '');
+      const bv = b ? parseFloat(b[1].replace(',', '.')) : NaN;
+      if (!isNaN(a) && bv > 0 && bv <= 1 && bv * 4 <= a) out[i] = '±';
+    }
+  }
+  return out;
+}
 // the engine is told the picture's real resolution (else it guesses it, and reads small type worse)
 // how the engine looks at the picture (2.44.4): a whole page in its own page-layout mode (columns, tables and forms
 // found as they are – the web engine's default treats the page as one block of text, which garbles forms); its
@@ -221,6 +240,8 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     if (pre) { pre.lab = pre.L = null; }
     take(list, false);
     const lp = await light; if (lp) take(flat((await recog(lp, '11')).data), true);
+    { const by = new Map(); for (const w of words) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }
+      for (const ln of by.values()) { ln.sort((a, b) => a.a[0] - b.a[0]); fixLine(ln.map(w => w.t)).forEach((t, i) => { ln[i].t = t; }); } }
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
   } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
 }

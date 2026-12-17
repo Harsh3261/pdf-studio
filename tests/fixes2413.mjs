@@ -66,13 +66,13 @@ for (const mobile of [false, true]) {
   const yL = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(o => o.moved && o.text === 'Left note'); return 200 + (o?.flowDy || 0); }); // (pushed down by the paragraph edited above)
   ok(await tap(yL, 70), `${tag} a line with a second column beside it opens`);
   await p.evaluate(() => { const t = document.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }); await p.keyboard.type(' was retested after the gauge was recalibrated at the start of the shift'); await esc();
-  o = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(x => x.type === 'textedit' && /^Left note/.test(x.text)); return { clash: !!o?.clash }; });
+  o = await p.evaluate(() => { const o = window.__pdfstudio.S.pages[0].objs.find(x => x.type === 'textedit' && /^Left note/.test(x.text)); const A = window.__pdfstudio, L = A.state.layoutLines(o); return { clash: !!o?.clash, lines: L.length, r: o.rect[0] + Math.max(...L.map(t => A.state.measure(t, o))), col: A.V.views.get(A.S.pages[0].key).lines.filter(l => l.x > 200 && Math.abs(l.y - 200) < 12).map(l => l.x)[0] ?? 612 }; });
   const lab = await p.evaluate(() => [...document.querySelectorAll('.flow-over-label')].map(t => t.textContent));
-  ok(o.clash && lab.some(t => /runs over other text/.test(t)), `${tag} the line grown into the second column runs over it: marked red with a label (${JSON.stringify(lab)})`);
+  ok(!o.clash && !lab.length && o.lines > 1 && o.r < o.col, `${tag} the line grown towards the second column wraps in its own column (${o.lines} lines, to ${Math.round(o.r)} of ${Math.round(o.col)})`);
   await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 });
   const sn = await p.evaluate(() => document.querySelector('#sheet [data-flow="clash"]')?.textContent || '');
   const dlT = await p.evaluate(() => document.querySelector('#sheet [data-act="save-download"]')?.textContent.trim());
-  ok(/runs over other text/.test(sn) && dlT === 'Download anyway', `${tag} …and noted on Save, the button saying “Download anyway” (${dlT}) (“${sn.slice(0, 80)}”)`);
+  ok(!sn && dlT === 'Download', `${tag} …so Save has nothing to warn of (${dlT}${sn})`);
   await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(300);
   await p.evaluate(() => document.querySelector('#btnUndo').click()); await p.waitForTimeout(500); await p.evaluate(() => window.__pdfstudio.Flow?.settled?.()); await p.waitForTimeout(300);
   const lab2 = await p.evaluate(() => document.querySelectorAll('.flow-over-label').length);

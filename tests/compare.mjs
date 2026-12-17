@@ -83,7 +83,7 @@ async function run(mobile) {
   ok(/^6 text changes \(4 changed, 1 added, 1 deleted\) · 1 page added/.test(sum), `${tag} summary: “${sum}”`);
   const items = await p.$$eval('#cmp .cmp-item', bs => bs.map(b => b.textContent));
   ok(WANT.every(w => items.includes(w)) && items.filter(t => !/^(Page added|Drawing)/.test(t)).length === 6, `${tag} the six changes are listed:\n    ${items.join('\n    ')}`);
-  const R = await p.evaluate(() => { const R = window.__pdfstudio.Compare.current(); return { pairs: R.pairs.map(p => [p.a, p.b]), vis0: R.pairs[0].visual, names: R.names, cur: R.cur }; });
+  const R = await p.evaluate(async () => { const R = (await window.__pdfstudio.loadCompare()).current(); return { pairs: R.pairs.map(p => [p.a, p.b]), vis0: R.pairs[0].visual, names: R.names, cur: R.cur }; });
   ok(JSON.stringify(R.pairs) === '[[0,0],[null,1],[1,2],[2,3]]', `${tag} pages paired around the inserted page: ${JSON.stringify(R.pairs)}`);
   // old box x 400–480 / y 380–430 pt, new box x 420–500 / y 400–450 → a visual area round both
   const boxF = [400 / 612, (792 - 450) / 792, 500 / 612, (792 - 380) / 792];
@@ -176,7 +176,7 @@ print(json.dumps(out))`, sv]).toString());
   await open(`${OUT}/flow-new.pdf`);
   const t0 = Date.now(); await compareWith(`${OUT}/flow-old.pdf`); await waitResults(); const secs = (Date.now() - t0) / 1000;
   const fl = await p.$$eval('#cmp .cmp-item', bs => bs.map(b => b.textContent)), fsum = await p.textContent('#cmp [data-cmp="summary"]');
-  ok(fl.length === 1 && fl[0] === 'Added “very”' && /^1 text change \(1 added\)$/.test(fsum), `${tag} re-flowed ${await p.evaluate(() => window.__pdfstudio.Compare.current().pa.numPages)}-page text, hyphenated words: only “very” reported (${fl.join(' | ')}; ${fsum}) in ${secs.toFixed(1)} s`);
+  ok(fl.length === 1 && fl[0] === 'Added “very”' && /^1 text change \(1 added\)$/.test(fsum), `${tag} re-flowed ${await p.evaluate(async () => (await window.__pdfstudio.loadCompare()).current().pa.numPages)}-page text, hyphenated words: only “very” reported (${fl.join(' | ')}; ${fsum}) in ${secs.toFixed(1)} s`);
   await tap('#cmp [data-act="cmp-close"]');
   // Cancel without a file changes nothing
   await pick('view', '@compare'); await p.waitForSelector('#modal:not([hidden]) .cmp-pick'); await tap('#modalActions button:has-text("Cancel")');

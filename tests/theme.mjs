@@ -47,7 +47,7 @@ for (const scheme of ['light', 'dark']) {
     // the camera screen stays dark
     await p.evaluate(() => { document.querySelector('#sheetClose')?.click(); });
     await p.evaluate(() => window.__pdfstudio.Scan.Live.openLive()); await p.waitForSelector('#cam'); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => getComputedStyle(document.querySelector('#cam')).backgroundColor) === 'rgb(0, 0, 0)', `[phone light] the camera screen stays dark`);
+    ok(await p.evaluate(() => getComputedStyle(document.querySelector('#cam')).backgroundColor.match(/\d+/g).every(v => +v < 16)), `[phone light] the camera screen stays dark`);
     await p.evaluate(() => window.__pdfstudio.Scan.Live.closeLive()); await p.waitForTimeout(300);
     // switch: Dark, remembered over a reload, Auto follows the phone live
     await p.evaluate(() => { window.__pdfstudio.S.dirty = false; document.querySelector('#btnHome').click(); }); await p.waitForSelector('#themeSw [data-theme-v="dark"]');

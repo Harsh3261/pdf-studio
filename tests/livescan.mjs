@@ -101,7 +101,7 @@ async function session(mobile) {
 
   // Auto off → nothing by itself; shutter captures
   await tap('[data-act="cam-auto"]'); await show('A'); await p.waitForTimeout(2200);
-  { const s = await st(); ok(s.count === 3 && !s.auto && /tap the button/.test(s.hint) && await p.textContent('[data-act="cam-auto"]') === 'Auto capture: off', `${tag} Auto capture off: page held 2.2 s, nothing captured – "${s.hint}"`); }
+  { const s = await st(); ok(s.count === 3 && !s.auto && /tap the button/.test(s.hint) && await p.getAttribute('[data-act="cam-auto"]', 'aria-pressed') === 'false', `${tag} Auto capture off: page held 2.2 s, nothing captured – "${s.hint}"`); }
   await tap('[data-act="cam-shot"]');
   { const [s] = await until(s => s.count === 4, 4000); ok(s.count === 4 && qerr(s.last, TRUTH.A) < 0.004, `${tag} shutter captures it (corners within ${pct(qerr(s.last, TRUTH.A))})`); }
 
@@ -112,7 +112,7 @@ async function session(mobile) {
   { const [s, ms] = await until(s => s.count === 4, 5000); ok(s.count === 4, `${tag} Auto back on: the page in view captured again after ${ms} ms`); }
 
   // clean-up mode for the next pages
-  await tap('[data-mode="bw"]'); await show('hand'); await p.waitForTimeout(600); await show('B');
+  if (!(await p.isVisible('[data-mode="bw"]'))) await tap('[data-act="cam-filter-toggle"]'); await tap('[data-mode="bw"]'); await show('hand'); await p.waitForTimeout(600); await show('B');
   { const [s] = await until(s => s.count === 5, 5000);
     const gray = await p.evaluate(async () => { const { S } = window.__pdfstudio; const a = S.assets.get(S.pages.at(-1).objs[0].asset); const i = new Image(); i.src = a.url; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0); /* full size: a shrunk copy greys the edges itself */ const d = g.getImageData(0, 0, c.width, c.height).data; let col = 0, mid = 0; for (let k = 0; k < d.length; k += 4) { if (Math.abs(d[k] - d[k + 1]) > 12 || Math.abs(d[k + 1] - d[k + 2]) > 12) col++; if (d[k] > 60 && d[k] < 190) mid++; } c.width = 0; return { col: col / (d.length / 4), mid: mid / (d.length / 4) }; });
     ok(s.count === 5 && gray.col < 0.01 && gray.mid < 0.08, `${tag} "Black & white" chosen → next page is black and white (colour ${pct(gray.col)}, greys ${pct(gray.mid)})`); }

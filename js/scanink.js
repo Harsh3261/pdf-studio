@@ -3,8 +3,8 @@
 // dark and how grainy the ink is. Words that were not changed are not retyped at all: they stay the scan's own pixels
 // (moved along when a word before them got longer). The new words are drawn in that ink. The result is a picture over the
 // cover, with the text itself written invisibly under it when saved – searchable, as on the rest of the scan.
-import { S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.0.0';
-import { frame, CANVAS_MAX, freeCanvas, hexToRgb } from './lib.js?v=3.0.0';
+import { S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.0.1';
+import { frame, CANVAS_MAX, freeCanvas, hexToRgb } from './lib.js?v=3.0.1';
 
 const CANDIDATES = ['sans', 'serif', 'mono', 'roboto', 'roboto-condensed', 'carlito', 'caladea', 'gelasio', 'open-sans', 'lato', 'source-sans-3', 'noto-sans', 'libre-franklin', 'pt-sans', 'eb-garamond', 'pagella', 'schola', 'bonum', 'adventor', 'montserrat', 'merriweather', 'dejavu-sans', 'inconsolata'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -143,8 +143,12 @@ export async function analyse(e, lines) {
     let face = faceOf(best.f, best.bo, best.it), d = weigh(face);
     if (!best.bo && d > 0.055 && FAMILIES[best.f].has[1]) { best.bo = true; face = faceOf(best.f, true, best.it); d = weigh(face); } else if (best.bo && d < -0.035) { best.bo = false; face = faceOf(best.f, false, best.it); d = weigh(face); }
     d = clamp(d, -0.04, 0.09);
-    const raw = draw(face, d); let sig = 0.6, err = Infinity;
-    for (const s of [0.3, 0.5, 0.7, 0.9, 1.15, 1.45, 1.8, 2.3, 3]) { if (s > px * 0.09) break; let E = 0; raw.forEach((A, j) => { const Z = blur(A, parts[j].W, parts[j].H, s); for (let i = 0; i < Z.length; i++) { const q = Z[i] * tone - parts[j].T[i]; E += q * q; } }); if (E < err) { err = E; sig = s; } }
+    // how soft the edges are: the steepness of the scan's own edges, met by the drawn letters' (1.7.1 – laid over each other
+    // and compared pixel by pixel, a font that is only near made every letter look softer than the scan is)
+    const raw = draw(face, d), steep = (A, W, H, kk) => { const v = []; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, q = Math.hypot(A[i + 1] - A[i - 1], A[i + W] - A[i - W]) * kk; if (q > 0.2) v.push(q); } if (v.length < 20) return 0; v.sort((a, b) => a - b); return v[Math.floor(v.length * 0.85)]; };
+    const want = med(parts.map(q => steep(blur(q.T, q.W, q.H, 0.5), q.W, q.H, 1 / tone))); let sig = 0.4, err = Infinity;
+    if (want) for (const s of [0, 0.3, 0.45, 0.6, 0.75, 0.9, 1.1, 1.35, 1.65, 2, 2.5]) { if (s > Math.max(0.6, px * 0.07)) break; const E = Math.abs(med(raw.map((A, j) => steep(blur(A, parts[j].W, parts[j].H, Math.hypot(s, 0.5)), parts[j].W, parts[j].H, 1))) - want); if (E < err) { err = E; sig = s; } }
+    sig = Math.max(0.25, sig * 1.15);
     // grain: how uneven the ink is inside the letters, and how far one speck reaches
     let n = 0, s1 = 0, s2 = 0, lag = 0, nl = 0; const col = [[], [], []];
     raw.forEach((A, j) => { const q = parts[j], Z = blur(A, q.W, q.H, sig), [a, y0] = q.w.box; for (let y = 0; y < q.H; y++) for (let x = 0; x < q.W - 1; x++) { const i = y * q.W + x; if (Z[i] < 0.93) continue; const v = q.T[i] - tone; n++; s1 += v; s2 += v * v; if (Z[i + 1] >= 0.93) { lag += v * (q.T[i + 1] - tone); nl++; } if (q.T[i] > 0.7) { const X = a - q.f + x, Y = y0 - q.f + y, o = 4 * (Y * m.W + X); if (X >= 0 && Y >= 0 && X < m.W && Y < m.H) for (let h = 0; h < 3; h++) col[h].push(m.d[o + h]); } } });
@@ -164,7 +168,7 @@ export async function analyse(e, lines) {
 const cache = new Map(), busy = new Map(), LIMIT = 60; let notify = null;
 export const onReady = (fn) => { notify = fn; };
 export const active = (o) => o.type === 'textedit' && !!o.scan?.on && !o.spans?.length && !(o.rot || 0) && !!(o.text || '').trim();
-const keyOf = (o) => { const f = frame(o.rect, 0), h = o.scan.home || [f.ax, f.ay]; return JSON.stringify([o.text, o.family, !!o.bold, !!o.italic, o.size, o.color, o.align || '', o.wrapW || 0, o.indent || 0, o.lead || 0, !!o.underline, o.fit ?? null, o.inkW || 0, o.scan.d, o.scan.sig, o.scan.box, +(f.ax - h[0]).toFixed(2), +(f.ay - h[1]).toFixed(2), document.fonts?.size ?? 0]); };
+const keyOf = (o) => { const f = frame(o.rect, 0), h = o.scan.home || [f.ax, f.ay]; return JSON.stringify([o.text, o.family, !!o.bold, !!o.italic, o.size, o.color, o.align || '', o.wrapW || 0, o.indent || 0, o.lead || 0, !!o.underline, o.fit ?? null, o.inkW || 0, o.crispW || 0, o.scan.d, o.scan.sig, o.scan.box, +(f.ax - h[0]).toFixed(2), +(f.ay - h[1]).toFixed(2), document.fonts?.size ?? 0]); };
 // the picture when it is ready; else asked for, and the page drawn again once it is
 export function picture(o, e) {
   if (!active(o)) return null;
@@ -212,11 +216,13 @@ async function render(o, e) {
   if (!put.length && !keep.length) return null;
   // the area the picture covers
   const s = o.size, ext = [...put.map(p => [p.x - s * 0.3, p.y - s * 0.4, p.x + wide(p.t) + s * 0.4, p.y + s * 1.05]), ...keep.map(q => [q.x0 + q.dx - s * 0.2, q.y + q.dy - s * 0.4, q.x1 + q.dx + s * 0.2, q.y + q.dy + s * 1.05])];
-  const R = [Math.min(...ext.map(q => q[0])), Math.min(...ext.map(q => q[1])), Math.max(...ext.map(q => q[2])), Math.max(...ext.map(q => q[3]))], k = Math.min(sc.k, Math.sqrt(6e6 / ((R[2] - R[0]) * (R[3] - R[1])))), W = Math.ceil((R[2] - R[0]) * k), H = Math.ceil((R[3] - R[1]) * k);
+  const R = [Math.min(...ext.map(q => q[0])), Math.min(...ext.map(q => q[1])), Math.max(...ext.map(q => q[2])), Math.max(...ext.map(q => q[3]))], k = Math.min(sc.k, Math.sqrt(6e6 / ((R[2] - R[0]) * (R[3] - R[1])))), grid = (v) => Math.round(v * k) / k; R[0] = sc.box[0] + grid(R[0] - sc.box[0]); R[3] = sc.box[3] + grid(R[3] - sc.box[3]); // (on the scan's own pixels: its words moved along are not smeared, 1.7.1)
+  for (const q of keep) { q.dx = grid(q.dx); q.dy = grid(q.dy); }
+  const W = Math.ceil((R[2] - R[0]) * k), H = Math.ceil((R[3] - R[1]) * k);
   let A = new Float32Array(W * H);
   for (const tilt of new Set(put.map(p => p.tilt))) { const B = drawInk(W, H, put.filter(p => p.tilt === tilt).map(p => ({ t: p.t, x: (p.x - R[0]) * k, y: (R[3] - p.y) * k, sx })), face, s * k, clamp(sc.d + (o.inkW || 0) * 0.014, -0.07, 0.16), tilt); for (let i = 0; i < A.length; i++) if (B[i] > A[i]) A[i] = B[i]; }
   if (o.underline) for (const p of put) { const y0 = Math.round((R[3] - p.y + s * 0.11) * k), t = Math.max(1, Math.round(s * 0.065 * k)); for (let y = y0; y < Math.min(H, y0 + t); y++) for (let x = Math.max(0, Math.round((p.x - R[0]) * k)); x < Math.min(W, (p.x + wide(p.t) - R[0]) * k); x++) A[y * W + x] = 1; }
-  const sg = sc.sig * k; A = blur(A, W, H, sg);
+  const sg = sc.sig * k * 0.72 ** (o.crispW || 0); A = blur(A, W, H, sg);
   // the ink's own unevenness
   let seed = 7; for (const ch of o.text) seed = Math.imul(seed ^ ch.codePointAt(0), 16777619);
   const rnd = random(seed); let N = new Float32Array(W * H); for (let i = 0; i < N.length; i++) N[i] = (rnd() + rnd() + rnd() - 1.5) * 2; // (about normal, spread 1)

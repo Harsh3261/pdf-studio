@@ -32,10 +32,10 @@ ok(/There is no page 9/.test(await p.evaluate(() => document.querySelector('#toa
 await answer('example.com/docs');
 const o1 = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'link'));
 ok(o1?.url === 'https://example.com/docs', `a web address becomes a link (${o1?.url})`);
-await drag(1); await answer('3');
+await p.click('.tool[data-t="link"]'); await p.waitForTimeout(200); await drag(1); await answer('3');
 const o2 = await p.evaluate(() => { const S = window.__pdfstudio.S, o = S.pages[1].objs.find(o => o.type === 'link'); return o && S.pages.findIndex(x => x.key === o.toKey); });
 ok(o2 === 2, 'a page number becomes a link to that page');
-await drag(2); await p.waitForSelector('#modal:not([hidden]) input'); await p.click('#modalActions button:not(.primary)'); await p.waitForTimeout(300);
+await p.click('.tool[data-t="link"]'); await p.waitForTimeout(200); await drag(2); await p.waitForSelector('#modal:not([hidden]) input'); await p.click('#modalActions button:not(.primary)'); await p.waitForTimeout(300);
 ok(await p.evaluate(() => window.__pdfstudio.S.pages[2].objs.filter(o => o.type === 'link').length) === 0 && /No link added/.test(await p.evaluate(() => document.querySelector('#toast')?.textContent || '')), 'Cancel on a new box removes it and says so');
 const bytes = await p.evaluate(async () => { const r = await window.__pdfstudio.save.buildPdf({}); return Array.from(r.bytes); });
 fs.writeFileSync(`${OUT}/o.pdf`, Buffer.from(bytes));
@@ -46,7 +46,7 @@ for i, pg in enumerate(r.pages):
     for a in pg.get('/Annots') or []:
         a = a.get_object()
         if a['/Subtype'] == '/Link':
-            t = a['/A']['/URI'] if '/A' in a else 'page%d' % (r.get_page_number(a['/Dest'][0].get_object()) + 1)
+            t = a['/A']['/URI'] if '/A' in a and '/URI' in a['/A'] else 'page%d' % (r.get_page_number((a['/A']['/D'] if '/A' in a else a['/Dest'])[0].get_object()) + 1)
             out.append('%d:%s:%s' % (i + 1, t, list(a.get('/Border', [1]))))
 print(';'.join(out))`]).stdout.toString().trim();
 ok(py === '1:https://example.com/docs:[0, 0, 0];2:page3:[0, 0, 0]', `saved as real links with no border (${py})`);

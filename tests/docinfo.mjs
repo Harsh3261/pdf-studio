@@ -120,7 +120,7 @@ async function run(mobile) {
   await tap('#modalActions button:has-text("Open")');
   ok(url === 'https://example.com/spec' && (await p.evaluate(() => window.__opened)).join() === 'https://example.com/spec', `${tag} web link asks first (“${url}”), Open opens it`);
   await pick('comment', 'select'); const before = await cur(); await tapLink('See appendix');
-  ok(await cur() === before && !(await p.isVisible('#modal')), `${tag} with Select the links stay out of the way`);
+  ok(await cur() !== before && !(await p.isVisible('#modal')), `${tag} with Select a link to a page works too (since 1.6)`);
   // edit bookmarks: add (page 4), rename Appendix, delete Section A.2, undo / redo
   await p.evaluate(() => window.__pdfstudio.viewer.scrollToPage(3)); await p.waitForTimeout(300);
   await pick('view', '@bookmarks'); await tap('#sheet [data-act="bm-add"]');

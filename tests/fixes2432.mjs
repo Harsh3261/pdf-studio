@@ -82,6 +82,7 @@ ok(await p.$eval('textarea', t => t.value) === v0 + ' alpha', 'Ctrl+Shift+Z brin
 await esc();
 
 // 5) line by line, off the side of the page
+await p.evaluate(() => { const { S, state } = window.__pdfstudio, e = S.pages[1]; e.objs = e.objs.filter(o => !(o.type === 'textedit' && /^A short note line/.test(o.text))); state.emit('objs', e.key); }); await p.waitForTimeout(300); // (as it was: the edit above wraps in its column)
 await p.evaluate(() => { document.querySelector('[data-editby="line"]')?.click(); });
 await p.waitForTimeout(300);
 ok(await open(1, '^A short note line'), 'line by line: the note line opens');

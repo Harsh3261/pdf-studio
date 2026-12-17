@@ -53,7 +53,7 @@ async function run(mobile) {
   const lines = await p.$$eval('#sheet [data-batch="progress"] li', ls => ls.map(l => l.textContent));
   ok(lines.every(l => /✓/.test(l)), `${tag} Batch: the damaged file is repaired and written too (${lines.join(' | ')})`);
   const btn = (await p.textContent('#sheet [data-act="batch-download"]')).trim();
-  ok(/Download PDF Studio - compress - 2 files\.zip/.test(btn), `${tag} the panel keeps a “${btn}” button`);
+  ok(/Download PDF (Vista|Studio) - compress - 2 files\.zip/.test(btn), `${tag} the panel keeps a “${btn}” button`);
   const [d2] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), (async () => { await tap('#sheet [data-act="batch-download"]'); const m2 = await p.waitForSelector('#modalActions button:has-text("Download")', { timeout: 3000 }).catch(() => null); if (m2) await m2.click(); })()]);
   ok(/\.zip$/.test(d2.suggestedFilename()), `${tag} tapping it downloads ${d2.suggestedFilename()}`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);

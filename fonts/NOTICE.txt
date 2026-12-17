@@ -65,3 +65,9 @@ circularity redrawn. Under the same licence. Built by tools/build-symbols-font.p
 
 atkinson-hyperlegible-next-*.woff2 — Atkinson Hyperlegible Next (Copyright Braille Institute of America), the typeface of
 the app itself, under the SIL Open Font License 1.1 (https://openfontlicense.org).
+
+
+script/noto-sans-*.woff — Noto Sans for Devanagari, Gujarati, Bengali, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, Sinhala,
+Arabic, Hebrew, Thai, Lao, Khmer, Myanmar, Armenian, Georgian, Ethiopic, Chinese, Japanese and Korean (Copyright The Noto
+Project Authors), under the SIL Open Font License 1.1 (https://openfontlicense.org), from Fontsource, unmodified. Fetched only
+when a saved PDF needs one of their letters. Built by tools/build-script-fonts.py.

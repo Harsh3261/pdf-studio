@@ -16,8 +16,9 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const p = await (await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })).newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto(BASE); await p.waitForSelector('.tile');
 // (2) merge tile
-const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), p.click('.tile[data-tile="merge"]')]);
-if (fc) await fc.setFiles([`${OUT}/a.pdf`, `${OUT}/b.pdf`]);
+await p.click('.tile[data-tile="merge"]'); await p.waitForSelector('#sheet[data-kind="merge"]'); // (a sheet to order the files in, since 1.6)
+const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), p.click('[data-merge="add"]')]);
+if (fc) await fc.setFiles([`${OUT}/a.pdf`, `${OUT}/b.pdf`]); await p.waitForTimeout(500); await p.click('#sheet .save-actions .primary');
 await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 5, null, { timeout: 15000 }).catch(() => { }); await p.waitForTimeout(600);
 ok(fc && fc.isMultiple() && await p.evaluate(() => window.__pdfstudio.S.pages.length) === 5 && await p.evaluate(() => document.querySelector('#sheet:not([hidden])')?.dataset.kind) === 'organizer', 'Merge PDFs: a chooser for several files; both open as one document (5 pages) in the organizer');
 await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(300);
