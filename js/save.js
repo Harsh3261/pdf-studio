@@ -1,15 +1,15 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.48.0';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=2.48.0';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=2.48.0';
-import * as Flow from './flow.js?v=2.48.0';
-import * as SH from './shapes.js?v=2.48.0';
-import * as UserFonts from './userfonts.js?v=2.48.0';
-import * as DocFonts from './docfonts.js?v=2.48.0';
-import * as Marks from './marks.js?v=2.48.0';
-import * as DocInfo from './docinfo.js?v=2.48.0';
-import * as IsirData from './isirdata.js?v=2.48.0';
-import * as Measure from './measure.js?v=2.48.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=2.48.1';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=2.48.1';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=2.48.1';
+import * as Flow from './flow.js?v=2.48.1';
+import * as SH from './shapes.js?v=2.48.1';
+import * as UserFonts from './userfonts.js?v=2.48.1';
+import * as DocFonts from './docfonts.js?v=2.48.1';
+import * as Marks from './marks.js?v=2.48.1';
+import * as DocInfo from './docinfo.js?v=2.48.1';
+import * as IsirData from './isirdata.js?v=2.48.1';
+import * as Measure from './measure.js?v=2.48.1';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -352,7 +352,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=2.48.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=2.48.1'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -408,9 +408,9 @@ async function drawMeasure(doc, page, o, entry, fonts) {
 // what the file no longer uses is left out of it (2.44.8): a page taken out or remade (a scanned page given a new look,
 // an edited page drawn again) left its old pictures and drawings in the file, and every save made it bigger. Only what
 // can be reached from the document itself is written; an encrypted file is left as it is.
-function pruneUnused(doc) {
+function pruneUnused(doc, must = false) { // must: a failure stops the save (redaction), never passed over
   try {
-    const ctx = doc.context, t = ctx.trailerInfo; if (t.Encrypt) return 0;
+    const ctx = doc.context, t = ctx.trailerInfo; if (t.Encrypt) { if (must) throw new Error('the file is protected'); return 0; }
     // (2.47.0) a page taken out of the document is gone even where a bookmark, a link or the tag tree still points to it
     // – those kept the whole page, its pictures and fonts, in the file (half of a 202-page manual deleted: the file
     // barely shrank, and the deleted pages were still in it)
@@ -427,7 +427,7 @@ function pruneUnused(doc) {
     }
     let n = 0; for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref.tag)) { ctx.delete(ref); n++; }
     return n;
-  } catch (e) { console.warn('unused parts could not be left out', e); return 0; }
+  } catch (e) { if (must) throw new Error('The redacted text could not be fully removed, so nothing was saved: ' + (e.message || e)); console.warn('unused parts could not be left out', e); return 0; }
 }
 export const keepScanOriginals = () => { try { return localStorage.getItem('pdfstudio.keepScanSrc') !== '0'; } catch { return true; } };
 async function markLook(doc, page, e, bo, imgCache) {
@@ -682,7 +682,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=2.48.0');
+        const TS = await import('./textstrip.js?v=2.48.1');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -858,7 +858,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=2.48.0'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=2.48.1'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);
@@ -881,6 +881,9 @@ async function applyRedactions(bytes, reds, progress, warn) {
     warn(`${toPicture.size} page${toPicture.size > 1 ? 's' : ''} with redactions ${toPicture.size > 1 ? 'were' : 'was'} turned into ${toPicture.size > 1 ? 'pictures' : 'a picture'} (${[...why.keys()].map(k => reasons[k] || k).join(', ')}): ${toPicture.size > 1 ? 'their' : 'its'} text is no longer selectable or searchable.`);
   }
   cleanOrphanFields(doc); sweepDangling(doc);
+  // the page contents, pages, comments and pictures just replaced are still in the file, only no longer used: their old
+  // letters could be read out of it. They are deleted before it is written (2.48.1)
+  pruneUnused(doc, true);
   const n = byPage.size - toPicture.size;
   if (n) warn(`Redacted on ${n} page${n > 1 ? 's' : ''}: ${cut} letter${cut === 1 ? '' : 's'}${gone ? ` and ${gone} drawn line${gone === 1 ? '' : 's'}` : ''} taken out of the page${n > 1 ? 's' : ''} under the black boxes; the rest of the text is still real text.`);
   return doc.save({ useObjectStreams: true, updateFieldAppearances: false });

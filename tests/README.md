@@ -51,6 +51,8 @@ Run these before every push. Both need Node, Playwright and Chrome.
 - `shapes.mjs` – circles and rectangles are outlines (main editor and Photo Report), even with a fill stored by an older
   version: the photo shows through unchanged (screen pixels), saved annotations carry no interior colour, a fill picked
   for the tool lasts the session only. Run against the 2.7.0 build it fails (reproduces the filled circles).
+- `redactfile.mjs` – redacted text is gone from the whole saved file (every object read, used or not): page kept as text,
+  page turned into a picture, comment under a mark, text pushed on to the next page. `node tests/redactfile.mjs http://localhost:8080/`.
 - `functions.mjs` – function-by-function sweep, each result checked in the saved file (pdftotext / pdfinfo / pypdf /
   qpdf / pdfimages): open, blank, Photos to PDF, add text, font identification, circle/rectangle (no fill), arrow,
   freehand, stamp, highlight, sticky note, number marker, undo/redo, Fill & Sign (date, tick, signature), create + fill
