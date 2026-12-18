@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.7';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.7';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.7';
-import { icon } from './icons.js?v=3.1.7';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.7';
-import { scrollToPage } from './viewer.js?v=3.1.7';
-import * as Live from './livescan.js?v=3.1.7';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.8';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.8';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.8';
+import { icon } from './icons.js?v=3.1.8';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.8';
+import { scrollToPage } from './viewer.js?v=3.1.8';
+import * as Live from './livescan.js?v=3.1.8';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -35,7 +35,33 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
   return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
 }
 // Find the document: the largest bright region (paper vs. background), its hull, the best quadrilateral. null = not found.
-export function detectQuad(img, faint = true, min = 0.12) { // faint: also look for a hardly visible outline (slower)
+export function detectQuad(img, faint = true, min = 0.12) {
+  if (min < 0.12) return quadByLight(img, faint, min); // (a card: its own rules)
+  // (3.1.8) A shadow lying across the page, or the facing page of a notebook, is as strong a step in brightness as the page's own edge.
+  // The four straight lines that meet as a page and run its whole length are not misled: they come first, if there are any.
+  const lines = quadByEdges(img), round = lines && paperRound(img, lines) >= 3; if (lines && !round) return lines;
+  const light = quadByLight(img, false, min); if (!lines) return light; if (!light) { if (!faint) return null; lines.faint = true; return lines; }
+  const w = img.width, h = img.height, in_ = (p, q) => { for (let i = 0; i < 4; i++) if (cross(q[i], q[(i + 1) % 4], p) < -Math.max(w, h) * 2) return false; return true; };
+  if (lines.every(p => in_(p, light)) && area(lines) < area(light) * 0.97) return light; // (a table or a frame printed on the page: paper all round it)
+  return lines;
+}
+// how many of a shape's sides have the same paper, as light, right outside them
+const tone = (d, o) => { const s = d[o] + d[o + 1] + d[o + 2]; return [d[o] / (s || 1), d[o + 2] / (s || 1), s / 3]; };
+function besideOf(img, q, i, off) { // the middle colour of a strip along side i, off pixels out of the shape (minus: inside)
+  const w = img.width, h = img.height, a = q[i], b = q[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (b[1] - a[1]) / L, ny = -(b[0] - a[0]) / L, r = [], u = [], l = []; // (corners clockwise: this points out)
+  for (let t = 0.06; t <= 0.945; t += 0.02) { const x = Math.round(a[0] + (b[0] - a[0]) * t + nx * off), y = Math.round(a[1] + (b[1] - a[1]) * t + ny * off); if (x < 0 || y < 0 || x >= w || y >= h) continue; const c = tone(img.data, (y * w + x) * 4); r.push(c[0]); u.push(c[1]); l.push(c[2]); }
+  if (r.length < 15) return null; const m = (v) => v.sort((p, s) => p - s)[v.length >> 1]; return [m(r), m(u), m(l)];
+}
+const sameTint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.03;
+function paperRound(img, q) { let n = 0; for (let i = 0; i < 4; i++) { const o = besideOf(img, q, i, 6), p = besideOf(img, q, i, -6); if (o && p && sameTint(o, p) && o[2] > p[2] * 0.9) n++; } return n; }
+// right inside every side lies the paper of the page's middle (a line in the grain of a wooden table is no edge of it)
+function paperInside(img, q) {
+  const w = img.width, h = img.height, r = [], u = [], l = []; for (let i = 2; i <= 8; i++) for (let j = 2; j <= 8; j++) { const a = [q[0][0] + (q[1][0] - q[0][0]) * i / 10, q[0][1] + (q[1][1] - q[0][1]) * i / 10], b = [q[3][0] + (q[2][0] - q[3][0]) * i / 10, q[3][1] + (q[2][1] - q[3][1]) * i / 10], x = clamp(Math.round(a[0] + (b[0] - a[0]) * j / 10), 0, w - 1), y = clamp(Math.round(a[1] + (b[1] - a[1]) * j / 10), 0, h - 1), c = tone(img.data, (y * w + x) * 4); r.push(c[0]); u.push(c[1]); l.push(c[2]); }
+  const m = (v) => v.sort((p, s) => p - s)[v.length >> 1], mid = [m(r), m(u), m(l)]; if (mid[2] < 60) return true; // (a dark page: no tint to go by)
+  for (let i = 0; i < 4; i++) { const s = besideOf(img, q, i, -5); if (s && !sameTint(s, mid)) return false; }
+  return true;
+}
+function quadByLight(img, faint = true, min = 0.12) {
   const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 2), t = otsu(g);
   // first split: paper vs. background; if that lumps a light table in with the page, split again among the bright pixels
   const q1 = quadAt(g, w, h, t, min); if (q1) return q1;
@@ -57,7 +83,7 @@ export function detectCard(img, faint = true) {
   { const q = detectQuad(img, false, MIN_CARD); if (q && cardShaped(q)) seen.push(q); }
   const nearest = () => seen.reduce((b, q) => cardOff(q) < cardOff(b) - 0.03 ? q : b);
   // (nothing yet, or something not quite a card – a part in the ground's own colour left out: its faint outline is looked for too)
-  if (faint && (!seen.length || cardOff(nearest()) > 0.11)) { const f = quadByEdges(img); if (f && cardShaped(f)) { f.faint = true; seen.push(f); } }
+  if (faint && (!seen.length || cardOff(nearest()) > 0.11)) { const f = quadByEdges(img, true); if (f && cardShaped(f)) { f.faint = true; seen.push(f); } }
   return seen.length ? nearest() : null; // (the one nearest a card's shape)
 }
 // A card's corners to the pixel (3.1.7). Brightness misleads on a rough rug with a shadow over it: each side is laid where the colour
@@ -92,7 +118,7 @@ export function refineCard(img, q0) {
 // a white page on a white desk (3.1.4): nothing to tell them apart by brightness or tint, but the page's outline is still there –
 // a hair of shadow, a faint step. Straight faint lines are gathered over the whole picture (each edge point votes for its line), and
 // the four that meet as a page, are there along most of their length and stop at the corners are taken.
-export function quadByEdges(img) {
+export function quadByEdges(img, any) { // any: not only paper (a card)
   const w = img.width, h = img.height, g = boxBlur(boxBlur(gray(img), w, h, 1), w, h, 1), n = w * h, gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n), some = [];
   for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g[i + 1] - g[i - 1]) * 2 + g[i + 1 - w] - g[i - 1 - w] + g[i + 1 + w] - g[i - 1 + w], b = (g[i + w] - g[i - w]) * 2 + g[i + w - 1] - g[i - w - 1] + g[i + w + 1] - g[i - w + 1]; gx[i] = a / 4; gy[i] = b / 4; mag[i] = Math.hypot(a, b) / 4; if (!(i % 7)) some.push(mag[i]); }
   some.sort((a, b) => a - b); const t = Math.max(0.9, some[some.length >> 1] * 2.2);
@@ -107,7 +133,7 @@ export function quadByEdges(img) {
   const at = (k, r) => r < 0 || r >= NR ? 0 : acc[k * NR + r], need = Math.min(w, h) * 0.16, peaks = [];
   for (let k = 0; k < NT; k++) for (let r = 1; r < NR - 1; r++) { const v = at(k, r) + 0.5 * (at(k, r - 1) + at(k, r + 1)); if (v > need) peaks.push([v, k, r * 2 - off]); }
   peaks.sort((a, b) => b[0] - a[0]); const L = [], share = [0, 0]; // (up to 14 lines near level and 14 near upright: rows of text must not crowd the sides out)
-  for (const [v, k, r] of peaks) { const up = k < NT / 4 || k >= NT * 3 / 4 ? 1 : 0; if (share[up] >= 14) continue; if (L.some(q => { let dk = Math.abs(q.k - k), rr = r; if (dk > NT / 2) { dk = NT - dk; rr = -r; } return dk <= 5 && Math.abs(q.r - rr) < 9; })) continue; L.push({ v, k, r, c: cs[k], s: sn[k] }); share[up]++; }
+  for (const [v, k, r] of peaks) { const up = k < NT / 4 || k >= NT * 3 / 4 ? 1 : 0; if (share[up] >= 20) continue; if (L.some(q => { let dk = Math.abs(q.k - k), rr = r; if (dk > NT / 2) { dk = NT - dk; rr = -r; } return dk <= 5 && Math.abs(q.r - rr) < 9; })) continue; L.push({ v, k, r, c: cs[k], s: sn[k] }); share[up]++; }
   if (L.length < 4) return null;
   // each line laid exactly through its own edge points (a degree off runs several pixels astray along a side)
   const ep = []; for (let i = 0; i < n; i++) if (ori[i] >= 0) ep.push(i);
@@ -132,7 +158,8 @@ export function quadByEdges(img) {
     const ar = area(P) / (w * h); if (ar < 0.14 || ar > 0.97) continue; if (best && ar * 1.0 <= best.score) continue;
     const S = [side(L[a], a, P[0], P[1]), side(L[d], d, P[1], P[2]), side(L[b], b, P[2], P[3]), side(L[c], c, P[3], P[0])];
     const lo = Math.min(...S.map(x => x.s)), mean = S.reduce((x, y) => x + y.s, 0) / 4, ex = S.reduce((x, y) => x + y.ex, 0) / 4; if (lo < 0.5 || mean < 0.66 || Math.min(...S.map(x => x.low)) < 0.25 || ex > 0.45) continue;
-    const score = ar * mean * (1 - 0.6 * ex); if (!best || score > best.score) best = { score, P, mean, ex };
+    const score = ar * mean * (1 - 0.6 * ex); if (best && score <= best.score) continue; const o = orderQuad(P), sc = any ? score : score * 0.92 ** paperRound(img, o); // (a side with more of the same paper right outside it is a line printed on the page)
+    if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex };
   }
   // three sides seen, the fourth without any shadow (the light comes from there): it is where the two sides beside it stop
   if (!best) for (const [a, b] of par) for (let c = 0; c < L.length; c++) {
@@ -593,8 +620,9 @@ export function lightOf(img) {
   return { mean: sum / n, paper, glare: paper < 236 ? blown / n : 0, over: paper >= 248 ? blown / n : 0 };
 }
 // Page size for a scan: Letter or A4 when the shape is close, otherwise the scan's own shape at Letter width.
-export function pageFor(W, H) {
+export function pageFor(W, H, like) { // like: the scanned page before it – about the same shape (a notebook's next page): the same size, not A4 for one and a hair longer for the next (3.1.8)
   const r = H / W, land = r < 1, rr = land ? 1 / r : r;
+  if (like?.scan && like.blank) { const { w, h } = like.blank, q = h / w; if ((q < 1) === land && Math.abs((land ? 1 / q : q) - rr) < 0.07) return [w, h]; }
   if (Math.abs(rr - 11 / 8.5) < 0.05) return land ? [792, 612] : [612, 792];
   if (Math.abs(rr - Math.SQRT2) < 0.05) return land ? [842, 595] : [595, 842];
   return land ? [792, Math.round(792 * r)] : [612, Math.round(612 * r)];
@@ -822,7 +850,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.1.7'), St = await import('./state.js?v=3.1.7');
+  const Ocr = await import('./ocr.js?v=3.1.8'), St = await import('./state.js?v=3.1.8');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -831,7 +859,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.1.7'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.1.8'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -936,7 +964,7 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.1.7');
+  const { cornerEditor } = await import('./corners.js?v=3.1.8');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -967,7 +995,7 @@ export async function applyEdges(e, r, look = null) {
     resetCaches(); emit('pages'); S.dirty = true; updateChrome();
   } finally { busy(null); }
 }
-export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true, frame = null } = {}) {
+export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true, frame = null, letter = false } = {}) {
   const pre = arguments[4] && arguments[4].enhanced;
   // (written in the background: a busy browser may take seconds over it, and the page does not need it – only its Corners do)
   const framed = Promise.resolve(frame).then(keepFrame).catch(() => null);
@@ -990,7 +1018,7 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   // the straightened picture, as taken, kept with the page: its look can be changed later from it, nothing lost (2.43.7)
   let look = null;
   try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; } } catch { }
-  const [pw, ph] = pageFor(cw, ch);
+  const [pw, ph] = pageFor(cw, ch, letter ? null : S.pages.at(-1));
   const fresh = !S.pages.length;
   if (fresh) startDoc('Scan.pdf'); else checkpoint();
   const key = uid('p');
@@ -1121,7 +1149,7 @@ export async function addScanned(flat, mode, contrast, sharpen, opts = {}) {
   if (scanKind.k === 'id') {
     if (!scanKind.front) { scanKind.front = flat; scanKind.frame = keepFrame(opts.frame); return { pages: [], front: true, framed: scanKind.frame }; }
     const page = idPage(scanKind.front, flat); scanKind.front = scanKind.frame = null; // (both sides on one page: their corners are set in the check step)
-    return { pages: [await pushScanPage(page, mode, contrast, sharpen, { ...opts, enhanced: null, frame: null })], card: true };
+    return { pages: [await pushScanPage(page, mode, contrast, sharpen, { ...opts, enhanced: null, frame: null, letter: true })], card: true }; // (true size on Letter, whatever the page before it)
   }
   return { pages: [await pushScanPage(flat, mode, contrast, sharpen, opts)] };
 }
@@ -1147,7 +1175,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.1.7').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.1.8').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
