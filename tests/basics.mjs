@@ -148,7 +148,7 @@ const PL = require('/home/claude/deps/node_modules/pdf-lib/cjs/index.js'); const
   ok(await p.evaluate(() => window.__pdfstudio.S.fileName === 'text.pdf' && window.__pdfstudio.S.pages.length === 2), `${tag} one tap reopens text.pdf (2 pages)`);
   await home(); await p.reload(); await p.waitForSelector('.tile'); await p.waitForTimeout(600);
   ok((await p.$$('#recent .recent-item')).length === r0.length, `${tag} the list survives closing the app (${r0.length} files after a reload)`);
-  for (let i = 1; i <= 9; i++) { await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.setInputFiles('#fileOpen', `${OUT}/f${i}.pdf`); await modalPick(/Open as new/, 1200); await p.waitForFunction((i) => window.__pdfstudio.S.fileName === `f${i}.pdf`, i, { timeout: 8000 }); await p.waitForTimeout(150); }
+  for (let i = 1; i <= 9; i++) { await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.setInputFiles('#fileOpen', `${OUT}/f${i}.pdf`); await modalPick(/Open as new/, 1200); await p.waitForFunction((i) => window.__pdfstudio.S.fileName === `f${i}.pdf` && window.__pdfstudio.S.pages.length === 1 && document.querySelector("#busy").hidden, i, { timeout: 15000 }); await p.waitForTimeout(150); }
   await home();
   const r9 = await p.evaluate(() => [...document.querySelectorAll('#recent .recent-name')].map(x => x.textContent));
   ok(r9.length === 8 && r9[0] === 'f9.pdf' && r9[7] === 'f2.pdf', `${tag} at most 8 kept, the oldest dropped: ${r9.join(', ')}`);

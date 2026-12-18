@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.1.1';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.1.1';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.1.2';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.1.2';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.1.1', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.1.2', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.1.1', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.1.2', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -157,8 +157,16 @@ if (!window.structuredClone) window.structuredClone = (o) => JSON.parse(JSON.str
 export const canShareFiles = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'a.pdf', { type: 'application/pdf' })] }); } catch { return false; } };
 // Hand a file to the user without leaving the app. Must be called from a tap (share needs a user gesture).
 export function shareFile(bytes, name, mime = 'application/pdf') {
-  const file = new File([bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime })], name, { type: mime });
-  return navigator.share({ files: [file], title: name });
+  return navigator.share({ files: [asFile(bytes, name, mime)] }); // (the file alone: iPhone's “Save to Files” writes a title beside it as a text file)
+}
+const asFile = (bytes, name, mime) => new File([bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime })], name, { type: mime });
+const shareable = (files) => { try { return !!navigator.canShare?.({ files }); } catch { return false; } };
+export const canShareThis = (bytes, name, mime) => shareable([asFile(bytes, name, mime)]);
+// Several files handed over as they are (no ZIP): on iPhone they all go into the folder you pick. Null where it can't be done
+// (other phones' browsers take 10 at most).
+export function shareMany(list, mime) {
+  if (!canShareFiles() || list.length < 2 || (!isIOS && list.length > 10)) return null;
+  const files = list.map(f => asFile(f.bytes, f.name, f.mime || mime)); return shareable(files) ? () => navigator.share({ files }) : null;
 }
 export function download(bytes, name, mime = 'application/pdf') {
   const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime });

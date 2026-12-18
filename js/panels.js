@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as ScanInk from './scanink.js?v=3.1.1';
-import * as Symbols from './symbols.js?v=3.1.1';
-import * as Flow from './flow.js?v=3.1.1';
-import { pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.1.1';
-import { S, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.1.1';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.1.1';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.1.1';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.1.1';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.1.1';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.1.1';
-import * as Basics from './basics.js?v=3.1.1';
-import * as Recent from './recent.js?v=3.1.1';
-import * as Ocr from './ocr.js?v=3.1.1';
-import * as DocFonts from './docfonts.js?v=3.1.1';
-import * as UserFonts from './userfonts.js?v=3.1.1';
-import * as Marks from './marks.js?v=3.1.1';
-import * as DocInfo from './docinfo.js?v=3.1.1';
-import { icon } from './icons.js?v=3.1.1';
-import * as Remote from './remote.js?v=3.1.1';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.1.1';
-import { startScan, adjustPage } from './scan.js?v=3.1.1';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.1.1';
+import * as ScanInk from './scanink.js?v=3.1.2';
+import * as Symbols from './symbols.js?v=3.1.2';
+import * as Flow from './flow.js?v=3.1.2';
+import { pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.1.2';
+import { S, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, charOffsets, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.1.2';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.1.2';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.1.2';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.1.2';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.1.2';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.1.2';
+import * as Basics from './basics.js?v=3.1.2';
+import * as Recent from './recent.js?v=3.1.2';
+import * as Ocr from './ocr.js?v=3.1.2';
+import * as DocFonts from './docfonts.js?v=3.1.2';
+import * as UserFonts from './userfonts.js?v=3.1.2';
+import * as Marks from './marks.js?v=3.1.2';
+import * as DocInfo from './docinfo.js?v=3.1.2';
+import { icon } from './icons.js?v=3.1.2';
+import * as Remote from './remote.js?v=3.1.2';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.1.2';
+import { startScan, adjustPage } from './scan.js?v=3.1.2';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.1.2';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -57,7 +57,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=3.1.1').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=3.1.2').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -71,19 +71,19 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=3.1.1').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=3.1.1').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=3.1.2').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=3.1.2').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
-    case 'compare': return import('./compare.js?v=3.1.1').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
+    case 'compare': return import('./compare.js?v=3.1.2').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
     case 'headfoot': return Marks.openHeaderFooter();
     case 'control': return Marks.openControl();
     case 'bookmarks': return DocInfo.openBookmarks();
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
-    case 'pdfa': return import('./pdfa.js?v=3.1.1').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=3.1.1').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=3.1.2').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=3.1.2').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -1616,7 +1616,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Word file…');
   try {
-    const W = await import('./word.js?v=3.1.1');
+    const W = await import('./word.js?v=3.1.2');
     const d = await W.pdfToDocx(await somePages(r, ask.idx), { plain: !ask.keep, onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const meta = d.pages ? `${d.pages} page${d.pages === 1 ? '' : 's'}${d.pageSize ? ' · ' + d.pageSize : ''}.` : '';
@@ -1631,7 +1631,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=3.1.1');
+    const X = await import('./toexcel.js?v=3.1.2');
     const d = await X.pdfToXlsx(await somePages(r, ask.idx), { numbers: ask.idx.map(i => i + 1), onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1686,7 +1686,7 @@ export async function offerUnlock(src, direct) {
 export async function unlockSource(src) {
   busy('Unlocking on this device…');
   try {
-    const { decryptPdf } = await import('./qpdf.js?v=3.1.1');
+    const { decryptPdf } = await import('./qpdf.js?v=3.1.2');
     const bytes = await decryptPdf(src.bytes, src.pw);
     await replaceSourceBytes(src, bytes);
     emit('all');
@@ -1745,7 +1745,7 @@ export function openSave(opts = {}) {
       let lockNote = opts._sanitize ? ' · sanitized' : '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=3.1.1');
+        const P = await import('./pdfa.js?v=3.1.2');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
@@ -1761,7 +1761,7 @@ export function openSave(opts = {}) {
       if (protOn()) {
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
-        try { const { protectPdf } = await import('./qpdf.js?v=3.1.1'); pr = await protectPdf(r.bytes, prot); }
+        try { const { protectPdf } = await import('./qpdf.js?v=3.1.2'); pr = await protectPdf(r.bytes, prot); }
         catch (pe) { if (my !== building) return; status.textContent = 'Could not add the protection: ' + pe.message; status.className = 'save-status err'; return; }
         if (my !== building) return;
         r.bytes = pr.bytes;
@@ -1848,7 +1848,7 @@ async function deliver(bytes, name, primary) {
 }
 async function share(bytes, name) {
   const file = new File([bytes], name, { type: 'application/pdf' });
-  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing failed.', true); } }
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing failed.', true); } }
   else toast('Sharing files is not supported in this browser – use Download.', true);
 }
 export function parseRange(txt, n) {
@@ -1924,9 +1924,9 @@ function openExport(focus = 'save') {
           const imgs = await renderImages(r.bytes, idx, dpi, fmt, (i) => busy(`Rendering page ${i + 1}…`));
           const nm = (i) => `${baseName(S.fileName)}-p${String(i + 1).padStart(String(n).length, '0')}.${ext}`;
           busy(null);
-const one = imgs.length === 1, file = one ? imgs[0] : makeZip(imgs.map((bytes, k) => ({ name: nm(idx[k]), bytes }))), size = fmtBytes(file.size ?? file.length); // (the size of what is saved, 1.7.0)
-          const went = await deliverFile(file, one ? nm(idx[0]) : baseName(S.fileName) + '-images.zip', one ? fmt : 'application/zip', one ? '' : imgs.length + ' images');
-          if (went) toast(one ? `1 image exported (${size}).` : `${imgs.length} images exported in one ZIP (${size}).`);
+const one = imgs.length === 1, parts = imgs.map((bytes, k) => ({ name: nm(idx[k]), bytes, mime: fmt })), file = one ? imgs[0] : makeZip(parts), size = fmtBytes(file.size ?? file.length); // (the size of what is saved, 1.7.0)
+          const went = await deliverFile(file, one ? nm(idx[0]) : baseName(S.fileName) + '-images.zip', one ? fmt : 'application/zip', one ? '' : imgs.length + ' images', one ? {} : { files: parts, what: 'images' });
+          if (went && went !== 'share') toast(one ? `1 image exported (${size}).` : `${imgs.length} images exported in one ZIP (${size}).`);
         } catch (e) { if (!isStopped(e)) throw e; toast('Stopped.'); } finally { busy(null); }
       },
     })));
@@ -1949,10 +1949,16 @@ const one = imgs.length === 1, file = one ? imgs[0] : makeZip(imgs.map((bytes, k
     const sp = el('div', { class: 'section', id: 'sec-split' }, el('h3', { text: 'Split' }));
     let how = 'every'; const every = el('input', { class: 'num', type: 'number', min: 1, max: n, value: 1, 'aria-label': 'Pages per file' });
     const ranges = el('input', { class: 'field', placeholder: 'e.g. 1-3; 4-6; 7-' + n, 'aria-label': 'Ranges' });
-    sp.append(el('div', { class: 'row' }, seg([['every', 'Every N pages'], ['ranges', 'By ranges']], how, (v) => { how = v; })));
+    sp.append(el('div', { class: 'row' }, seg([['every', 'Every N pages'], ['ranges', 'By ranges']], how, (v) => { how = v; tell(); })));
     sp.append(el('div', { class: 'row' }, el('span', { class: 'lbl2', text: 'N =' }), every), el('div', { class: 'col' }, el('label', { text: 'Ranges (separate files with ;)' }), ranges));
+    const makes = el('p', { class: 'hint', 'data-split': 'makes', 'aria-live': 'polite' });
+    const tell = () => {
+      const k = Math.max(1, Math.min(n, parseInt(every.value, 10) || 1)), gs = ranges.value.split(';').map(x => x.trim()).filter(Boolean), c = how === 'every' ? Math.ceil(n / k) : gs.length;
+      makes.textContent = !c ? '' : `Makes ${c} PDF${c > 1 ? 's' : ''}${how === 'every' ? (k === 1 ? `: one for each of the ${n} pages` : ` of up to ${k} pages each`) + '.' : '.'}`;
+    };
+    every.addEventListener('input', tell); ranges.addEventListener('input', tell); tell(); sp.append(makes);
     sp.append(el('div', { class: 'row' }, el('button', {
-      type: 'button', class: 'btn primary', html: icon('split') + '<span>Split & download ZIP</span>', onclick: async () => {
+      type: 'button', class: 'btn primary', html: icon('split') + '<span>Split</span>', onclick: async () => {
         let groups = [];
         if (how === 'every') { const k = Math.max(1, Math.min(n, parseInt(every.value, 10) || 1)); for (let i = 0; i < n; i += k) groups.push([...Array(Math.min(k, n - i)).keys()].map(j => i + j)); }
         else { for (const g of ranges.value.split(';').map(s => s.trim()).filter(Boolean)) { const idx = parseRange(g, n); if (!idx) { toast(`Range “${g}” is not valid (pages 1–${n}).`, true); return; } groups.push(idx); } }
@@ -1963,7 +1969,7 @@ const one = imgs.length === 1, file = one ? imgs[0] : makeZip(imgs.map((bytes, k
           const files = [];
           for (let g = 0; g < groups.length; g++) { busy(`Writing part ${g + 1} of ${groups.length}…`); const bytes = await subsetPdf(r.bytes, groups[g]); const a = groups[g][0] + 1, z = groups[g][groups[g].length - 1] + 1; files.push({ name: `${baseName(S.fileName)}-${a === z ? 'p' + a : 'p' + a + '-' + z}.pdf`, bytes }); }
           busy(null);
-          await deliverFile(makeZip(files), baseName(S.fileName) + '-split.zip', 'application/zip', files.length + ' PDFs');
+          await deliverFile(makeZip(files), baseName(S.fileName) + '-split.zip', 'application/zip', files.length + ' PDFs', { files, what: 'PDFs' });
         } catch (e) { if (!isStopped(e)) throw e; toast('Stopped.'); } finally { busy(null); }
       },
     })));
