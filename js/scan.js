@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.4';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.4';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.4';
-import { icon } from './icons.js?v=3.1.4';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.4';
-import { scrollToPage } from './viewer.js?v=3.1.4';
-import * as Live from './livescan.js?v=3.1.4';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.5';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.5';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.5';
+import { icon } from './icons.js?v=3.1.5';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.5';
+import { scrollToPage } from './viewer.js?v=3.1.5';
+import * as Live from './livescan.js?v=3.1.5';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -757,7 +757,7 @@ function lookStage() {
 // a picture → { bytes, mime, w, h, url } (or null: no memory for it)
 async function encodeImg(img, mime, q) {
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  try { c.getContext('2d').putImageData(img, 0, 0); const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) return null; const bytes = new Uint8Array(await blob.arrayBuffer()); return { bytes, mime, w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: mime })) }; }
+  try { c.getContext('2d').putImageData(img, 0, 0); const bytes = await bytesOf(c, mime, q); if (!bytes) return null; return { bytes, mime, w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: mime })) }; }
   catch { return null; } finally { freeCanvas(c); }
 }
 async function imageOf(asset) {
@@ -772,7 +772,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.1.4'), St = await import('./state.js?v=3.1.4');
+  const Ocr = await import('./ocr.js?v=3.1.5'), St = await import('./state.js?v=3.1.5');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -781,7 +781,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.1.4'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.1.5'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -881,11 +881,12 @@ async function keepFrame(f) {
 // own picture. → { flat, frame } or null (cancelled)
 export async function editEdges(e, host) {
   const base = e?.objs?.find(o => o.base && o.type === 'image'); if (!base) return null;
+  await framing.get(e.key);
   let f = e.look?.frame && S.assets.get(e.look.frame.id) ? e.look.frame : null, img = null;
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.1.4');
+  const { cornerEditor } = await import('./corners.js?v=3.1.5');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -918,27 +919,27 @@ export async function applyEdges(e, r, look = null) {
 }
 export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true, frame = null } = {}) {
   const pre = arguments[4] && arguments[4].enhanced;
-  const framed = keepFrame(frame); // (written while the page is cleaned, not after)
+  // (written in the background: a busy browser may take seconds over it, and the page does not need it – only its Corners do)
+  const framed = Promise.resolve(frame).then(keepFrame).catch(() => null);
   // the page picture → PNG / JPEG. Black & white is made at up to twice the photo's resolution; if this device has
   // not the memory for that (the picture cannot be made, or the browser cannot encode it), it is made again at the
   // photo's own resolution instead of failing (2.40.1)
   const q = scanQuality().q;
   const encode = async (res) => {
     const c = document.createElement('canvas'); c.width = res.width; c.height = res.height;
-    try { c.getContext('2d').putImageData(res, 0, 0); return { blob: await new Promise(r => c.toBlob(r, mode === 'bw' ? 'image/png' : 'image/jpeg', q)), cw: c.width, ch: c.height }; }
-    catch { return { blob: null }; } finally { freeCanvas(c); }
+    try { c.getContext('2d').putImageData(res, 0, 0); return { bytes: await bytesOf(c, mode === 'bw' ? 'image/png' : 'image/jpeg', q), cw: c.width, ch: c.height }; }
+    catch { return { bytes: null }; } finally { freeCanvas(c); }
   };
   const make = (scale) => { try { return enhance(flatImg, mode, contrast, sharpen, { scale }); } catch (e) { if (scale > 1 && e instanceof RangeError) return null; throw e; } };
   let res = (pre && (mode !== 'bw' || pre.width > flatImg.width) ? pre : null) || make(2) || make(1);
-  let { blob, cw, ch } = await encode(res);
-  if (!blob && mode === 'bw' && res.width > flatImg.width) { res = null; ({ blob, cw, ch } = await encode(make(1))); }
+  let { bytes, cw, ch } = await encode(res);
+  if (!bytes && mode === 'bw' && res.width > flatImg.width) { res = null; ({ bytes, cw, ch } = await encode(make(1))); }
   const mime = mode === 'bw' ? 'image/png' : 'image/jpeg'; // black & white: loss-free, written as 1-bit when saved
-  if (!blob) throw new Error('this device ran out of memory for the picture');
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (!bytes) throw new Error('this device ran out of memory for the picture');
   const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
   // the straightened picture, as taken, kept with the page: its look can be changed later from it, nothing lost (2.43.7)
   let look = null;
-  try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; const fr = await framed; if (fr) look.frame = fr; } } catch { }
+  try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; } } catch { }
   const [pw, ph] = pageFor(cw, ch);
   const fresh = !S.pages.length;
   if (fresh) startDoc('Scan.pdf'); else checkpoint();
@@ -946,14 +947,16 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   S.pages.push({ key, src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, ...(look ? { look } : {}), objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
   showEmpty(false); emit('pages'); S.dirty = true; updateChrome();
   const n = S.pages.length; if (scroll) setTimeout(() => scrollToPage(n - 1), 80);
-  return { n, key, url, asset: id };
+  if (look) { const at = framed.then(f => { const e = S.pages.find(x => x.key === key); if (f && e?.look) e.look.frame = f; }); framing.set(key, at); at.finally(() => framing.delete(key)); }
+  return { n, key, url, asset: id, framed };
 }
+const framing = new Map(); // page → its whole picture still being written
 async function addPage() {
   busy('Cleaning up the page…');
   try {
     await new Promise(r => setTimeout(r, 20));
     const got = await addScanned(flat, st.mode, st.contrast, st.sharpen, { frame: { canvas: st.canvas, quad: st.quad, turn: 0 } });
-    releaseScan();
+    { const hold = st.canvas; st.canvas = null; releaseScan(); Promise.resolve(got.framed || got.pages[0]?.framed).finally(() => freeCanvas(hold)); }
     if (got.front) { // an ID card's front: kept until its back is scanned
       openSheet('Front of the card kept', (b) => {
         b.append(el('p', { class: 'hint', text: 'Now turn the card over and scan its back – both sides go on one page, at the card’s true size.' }),
@@ -1058,7 +1061,7 @@ export async function addScanned(flat, mode, contrast, sharpen, opts = {}) {
     return { pages: [await pushScanPage(a, mode, contrast, sharpen, o), await pushScanPage(b, mode, contrast, sharpen, o)] };
   }
   if (scanKind.k === 'id') {
-    if (!scanKind.front) { scanKind.front = flat; scanKind.frame = await keepFrame(opts.frame); return { pages: [], front: true }; }
+    if (!scanKind.front) { scanKind.front = flat; scanKind.frame = keepFrame(opts.frame); return { pages: [], front: true, framed: scanKind.frame }; }
     const page = idPage(scanKind.front, flat); scanKind.front = scanKind.frame = null; // (both sides on one page: their corners are set in the check step)
     return { pages: [await pushScanPage(page, mode, contrast, sharpen, { ...opts, enhanced: null, frame: null })], card: true };
   }
@@ -1086,7 +1089,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.1.4').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.1.5').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

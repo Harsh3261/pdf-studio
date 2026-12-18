@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.1.4';
-import { S, emit } from './state.js?v=3.1.4';
-import { toast } from './ui.js?v=3.1.4';
-import { cornerEditor, quadArea, convex } from './corners.js?v=3.1.4';
-import { icon } from './icons.js?v=3.1.4';
-import { showEmpty, updateChrome } from './app.js?v=3.1.4';
-import { scrollToPage } from './viewer.js?v=3.1.4';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.1.4';
-import * as Ocr from './ocr.js?v=3.1.4';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.1.5';
+import { S, emit } from './state.js?v=3.1.5';
+import { toast } from './ui.js?v=3.1.5';
+import { cornerEditor, quadArea, convex } from './corners.js?v=3.1.5';
+import { icon } from './icons.js?v=3.1.5';
+import { showEmpty, updateChrome } from './app.js?v=3.1.5';
+import { scrollToPage } from './viewer.js?v=3.1.5';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.1.5';
+import * as Ocr from './ocr.js?v=3.1.5';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -450,7 +450,7 @@ async function capture(how, sig, warn) {
 // add what was just captured (a scan page, or a photo for the report)
 async function keepPending(enhanced) {
   const c = cam, p = c?.pending; if (!p) return; c.pending = null;
-  let got; try { got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced, frame: p.src && { canvas: p.src.canvas, quad: p.src.quad, turn: p.turn || 0 } }); } finally { dropSrc(p); }
+  let got; try { got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced, frame: p.src && { canvas: p.src.canvas, quad: p.src.quad, turn: p.turn || 0 } }); } finally { Promise.resolve(got?.framed || got?.pages?.[0]?.framed).finally(() => dropSrc(p)); } // (let go once it is written)
   c.lastSig = p.sig;
   if (got.front) { c.retake.hidden = false; c.hint('Front of the card kept – now turn it over and capture the back', 2500); navigator.vibrate?.(30); return; }
   const shotId = Date.now(); for (const x of got.pages) x.shot = shotId; // (Retake takes back the whole shot: a book's two pages)

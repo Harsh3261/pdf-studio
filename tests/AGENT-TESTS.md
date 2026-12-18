@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Saturday**. Last section:
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.1.4** | **1.7.5** |
+| Version under test | **3.1.5** | **1.7.6** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Black with champagne foil | Carbon with copper |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -28,7 +28,7 @@ One block per failure, nothing for passes except the totals at the end:
 
 ```
 ID:        S-04
-App:       Studio 3.1.4
+App:       Studio 3.1.5
 Screen:    390 x 844, touch, Chrome 14x / Safari 26
 Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
 Steps:     1... 2... 3...
@@ -241,7 +241,7 @@ Try to break it. Anything that loses work is severity 1.
 
 No agent can do these for you, because they need your phone's real camera.
 
-1. Close both apps fully and open them again. The versions should be **3.1.4** and **1.7.5**.
+1. Close both apps fully and open them again. The versions should be **3.1.5** and **1.7.6**.
 2. Scan a page on **Original**. Does it look like what you saw in the camera?
 3. Scan the **same white page on a white table** three times. Count how often it finds the page.
 4. Scan a card on the carpet. Is the carpet gone?
