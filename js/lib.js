@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.1.4';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.1.4';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.1.5';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.1.5';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.1.4', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.1.5', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.1.4', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.1.5', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -150,6 +150,14 @@ export const accentColor = (a) => { const c = getComputedStyle(document.document
 // iPhone / iPad Safari: one canvas may not exceed 16,777,216 pixels (bigger ones silently draw nothing), and all canvases
 // together share a small memory budget that is only given back when a canvas is shrunk to 0×0 – dropping it is not enough.
 export const CANVAS_MAX = isIOS ? 16e6 : 40e6;
+// a canvas written as a JPEG / PNG → its bytes (null: not possible). Chrome writes a picture only when it has a spare moment. On a phone,
+// right after a tap beside a live camera, that moment – and any timer – can be seconds away, and “Keep” stood still: there it is written
+// at once, within the tap. (Safari writes it in the background without such a wait; a computer has time.)
+export async function bytesOf(c, mime, q) {
+  if (isTouch && !isIOS) try { const u = c.toDataURL(mime, q), s = atob(u.slice(u.indexOf(',') + 1)), a = new Uint8Array(s.length); for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); if (a.length > 100) return a; } catch { }
+  const b = await new Promise((res) => { try { c.toBlob(res, mime, q); } catch { res(null); } });
+  return b ? new Uint8Array(await b.arrayBuffer()) : null;
+}
 export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 export const capScale = (w, h, scale, max = CANVAS_MAX) => (w * h * scale * scale > max ? Math.sqrt(max / (w * h)) * 0.998 : scale); // 0.998: rounding up the pixel size must not tip it over
 // Older browsers: minimal fallbacks for APIs the app relies on.
