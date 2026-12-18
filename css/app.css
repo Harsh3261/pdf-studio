@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.2.0');
+@import url('fonts.css?v=3.3.0');
 :root {
   /* PDF Studio — champagne foil on damson (3.2.0). The app is a black with wine in it; one material carries the light: a champagne
      foil for the name, the main action and the edge of what is chosen, stamped on wine-dark satin. (Every text ≥ 4.5:1) */
@@ -371,6 +371,11 @@ body.dragover .drop-sheet { box-shadow: inset 0 0 0 2px #ecd8b8; }
 .inl-ed.inl-dock { position: fixed; left: 8px; right: 8px; width: auto !important; z-index: 40; padding: 10px 12px; font-size: 17px; line-height: 1.4; white-space: pre-wrap; overflow-y: auto; border-radius: 12px; outline: 0; border: 1.5px solid var(--accent); background: #ffffff; color: #1a1a1a; color-scheme: light; box-shadow: 0 6px 24px rgba(0,0,0,.28); transform: none; text-indent: 0; text-align: left; }
 .inl-ed { position: absolute; z-index: 6; margin: 0; padding: 0; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; background: rgba(var(--accent-rgb), .06); resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; caret-color: var(--accent); font-synthesis: none; }
 @media (pointer: coarse) { .inl-ed { font-size: inherit; } }
+/* words in several looks: cursor and choice drawn where the letters are */
+.inl-ed.styled:not(.inl-dock) { caret-color: transparent !important; } .inl-ed.styled:not(.inl-dock)::selection { background: transparent; color: transparent; }
+.inl-own { position: absolute; z-index: 7; width: 0; height: 0; pointer-events: none; transform-origin: 0 0; } .own-sel { position: absolute; background: rgba(64, 132, 236, .38); mix-blend-mode: multiply; border-radius: 1px; }
+.own-caret { position: absolute; width: 2px; animation: own-blink 1.06s steps(1) infinite; } @keyframes own-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .own-caret { animation: none; } }
 
 /* save screen */
 .name-row { display: flex; align-items: center; gap: 6px; }

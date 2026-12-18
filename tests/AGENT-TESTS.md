@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Saturday**. Last section:
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.2.0** | **1.9.0** |
+| Version under test | **3.3.0** | **1.10.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Black with champagne foil | Carbon with copper |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -28,7 +28,7 @@ One block per failure, nothing for passes except the totals at the end:
 
 ```
 ID:        S-04
-App:       Studio 3.2.0
+App:       Studio 3.3.0
 Screen:    390 x 844, touch, Chrome 14x / Safari 26
 Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
 Steps:     1... 2... 3...
@@ -132,6 +132,8 @@ Use a real camera if you have one. Otherwise: Scan document → the small pictur
 | ID | Do this | Must be true |
 |---|---|---|
 | T-01 | Text PDF: Edit text, change one word, save, reopen | The new word is there, same font and size. Searching for the old word finds nothing |
+| T-01b | A line with two fonts, two sizes or a coloured word in it: Edit text, type at the end, save, reopen | Every part keeps its own font, size and colour |
+| T-01c | While typing, choose one word, then pick another font, then another size in the bar | Only that word changes. The word stays chosen and the text stays open. Undo brings it back |
 | T-02 | Make a line much longer | The text below moves or the line wraps. Nothing overlaps |
 | T-03 | Phone: Add text | **B, I and U can be seen** next to the font menu without scrolling |
 | T-04 | Any colour row | The custom colour button has a **rainbow ring** and cannot be mistaken for black. It opens the colour chooser |
@@ -241,7 +243,7 @@ Try to break it. Anything that loses work is severity 1.
 
 No agent can do these for you, because they need your phone's real camera.
 
-1. Close both apps fully and open them again. The versions should be **3.2.0** and **1.9.0**.
+1. Close both apps fully and open them again. The versions should be **3.3.0** and **1.10.0**.
 2. Scan a page on **Original**. Does it look like what you saw in the camera?
 3. Scan the **same white page on a white table** three times. Count how often it finds the page.
 4. Scan a card on the carpet. Is the carpet gone?

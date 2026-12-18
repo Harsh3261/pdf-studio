@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as ScanInk from './scanink.js?v=3.2.0';
-import * as Symbols from './symbols.js?v=3.2.0';
-import * as Flow from './flow.js?v=3.2.0';
-import { pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.2.0';
-import { S, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.2.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.2.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.2.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.2.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.2.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.2.0';
-import * as Basics from './basics.js?v=3.2.0';
-import * as Recent from './recent.js?v=3.2.0';
-import * as Ocr from './ocr.js?v=3.2.0';
-import * as DocFonts from './docfonts.js?v=3.2.0';
-import * as UserFonts from './userfonts.js?v=3.2.0';
-import * as Marks from './marks.js?v=3.2.0';
-import * as DocInfo from './docinfo.js?v=3.2.0';
-import { icon } from './icons.js?v=3.2.0';
-import * as Remote from './remote.js?v=3.2.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.2.0';
-import { startScan, adjustPage } from './scan.js?v=3.2.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.2.0';
+import * as ScanInk from './scanink.js?v=3.3.0';
+import * as Symbols from './symbols.js?v=3.3.0';
+import * as Flow from './flow.js?v=3.3.0';
+import { pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.3.0';
+import { S, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.3.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.3.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.3.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.3.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.3.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.3.0';
+import * as Basics from './basics.js?v=3.3.0';
+import * as Recent from './recent.js?v=3.3.0';
+import * as Ocr from './ocr.js?v=3.3.0';
+import * as DocFonts from './docfonts.js?v=3.3.0';
+import * as UserFonts from './userfonts.js?v=3.3.0';
+import * as Marks from './marks.js?v=3.3.0';
+import * as DocInfo from './docinfo.js?v=3.3.0';
+import { icon } from './icons.js?v=3.3.0';
+import * as Remote from './remote.js?v=3.3.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.3.0';
+import { startScan, adjustPage } from './scan.js?v=3.3.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.3.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -57,7 +57,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=3.2.0').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=3.3.0').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -71,19 +71,19 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=3.2.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=3.2.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=3.3.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=3.3.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
-    case 'compare': return import('./compare.js?v=3.2.0').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
+    case 'compare': return import('./compare.js?v=3.3.0').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
     case 'headfoot': return Marks.openHeaderFooter();
     case 'control': return Marks.openControl();
     case 'bookmarks': return DocInfo.openBookmarks();
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
-    case 'pdfa': return import('./pdfa.js?v=3.2.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=3.2.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=3.3.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=3.3.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -154,13 +154,15 @@ export function styleChosen(k, v, live) {
   const t = findObj(inl.key, inl.o.id); if (!t) return false;
   // a colour dragged in the chooser: one undo step for the whole drag, not one per colour (2.44.4)
   const now = Date.now(); if (!live || !(now - (inl.liveAt || 0) < 1500)) checkpoint(); inl.liveAt = live ? now : 0; // (one undo step for a whole session in the chooser, settled values and all, 2.44.6)
-  if (k !== 'c') v = !styleAll(t, a, z, k);
+  if (k === 'f') { if (v === t.family) v = null; } else if (k === 'z') { v = +(v / t.size).toFixed(4); if (Math.abs(v - 1) < 0.004) v = null; } else if (k !== 'c') v = !styleAll(t, a, z, k);
   styleRange(t, a, z, k, k === 'c' && v === t.color && !t.spans?.some(x => x.c) ? null : v);
   fitText(t); inl.place(); emit('objs', inl.key);
   try { if (!live && document.activeElement?.tagName !== 'INPUT') { inl.ta.focus({ preventScroll: true }); inl.ta.setSelectionRange(a, z); } } catch { } // (not for a colour from the chooser: the focus moving pushed the iPhone's chooser away, 2.44.6)
   inl.sel = [a, z]; inl.styleSel = [a, z]; inl.restep = true; inl.styledAt = inl.ta.value; inl.unstyled = null; if (document.activeElement === inl.ta) inl.hold = 0;
   return true;
 }
+// the font or size of the words chosen: { v } (v null: more than one among them), or null when nothing is chosen
+export const chosenFace = (k) => { if (!inl) return null; const [a, z] = inl.sel || []; if (!(z > a)) return null; const t = findObj(inl.key, inl.o.id); if (!t) return null; const v = styleValue(t, a, z, k); return { v: v === null ? null : k === 'f' ? v || t.family : +((v || 1) * t.size).toFixed(2) }; };
 export const chosenStyle = (k) => { if (!inl) return null; const [a, z] = inl.sel || []; if (!(z > a)) return null; const t = findObj(inl.key, inl.o.id); return t ? styleAll(t, a, z, k) : null; };
 export const refocusTyping = (styled) => { if (!inl) return; if (styled) { inl.styledAt = inl.ta.value; inl.unstyled = null; } if (document.activeElement !== inl.ta && document.activeElement?.tagName !== 'INPUT') try { inl.ta.focus({ preventScroll: true }); } catch { } if (document.activeElement === inl.ta) inl.hold = 0; }; // (the style is set: Escape or a tap away closes as usual)
 // undo / redo a style change from inside the box: finish it, step the app's history, open it again at the same choice
@@ -331,6 +333,42 @@ export function openDescEditor(o, pv) {
   const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
   renderProps();
 }
+// Words in several looks (3.3.0): the typing box under them has one font, so its own cursor and choice stood beside the letters. They are
+// drawn here where the letters are, and a click or tap finds the letter under it.
+function richPlaces(t) { // for each place in the text: its line, x and size (points, from the box's corner)
+  const R = layoutRich(t), drops = lineDrops(t, R), W = frame(t.rect, t.rot || 0).W, text = t.text || '', at = new Array(text.length + 1).fill(null); let p = 0;
+  R.forEach((L, i) => {
+    const gaps = L.segs.reduce((n, s) => n + (s.t.match(/\s+/g) || []).length, 0), jw = t.align === 'justify' && !L.end && gaps ? (W - 1 - (!i && t.indent ? t.indent : 0) - L.w) / gaps : 0;
+    let x = t.align === 'center' ? Math.max(0, (W - L.w) / 2) : !i && t.indent ? t.indent : 0; const str = L.segs.map(s => s.t).join('');
+    if (str) { const q = text.indexOf(str, p); if (q >= 0) { for (let k = p; k < q; k++) at[k] ??= i && at[p - 1] ? { ...at[p - 1] } : { i, x, y: drops[i], s: t.size }; p = q; } }
+    for (const s of L.segs) { const f = segFace(t, s), up = scriptShift(s, t.size * (s.z || 1)); let run = ''; for (const ch of s.t) { at[p] = { i, x: x + measure(run, f) + (jw > 0 ? jw * (run.match(/\s+/g) || []).length : 0), y: drops[i], s: f.size, up }; run += ch; p += ch.length; } x += measure(s.t, f) + (jw > 0 ? jw * (s.t.match(/\s+/g) || []).length : 0); at[p] = { i, x, y: drops[i], s: f.size, up }; }
+    if (!str) at[p] ??= { i, x, y: drops[i], s: t.size };
+    if (text[p] === '\n') p++;
+  });
+  let last = at.find(Boolean) || { i: 0, x: 0, y: 0, s: t.size }; for (let k = 0; k < at.length; k++) { if (at[k]) last = at[k]; else at[k] = { ...last }; } return at;
+}
+function ownCaret(ta, key, o) {
+  const box = el('div', { class: 'inl-own', 'aria-hidden': 'true' }); let sig = '';
+  const cur = () => { const t = findObj(key, o.id); return t?.spans?.length && ta.isConnected ? t : null; };
+  const draw = () => {
+    if (!ta.isConnected) { box.remove(); return false; }
+    const t = cur(); ta.classList.toggle('styled', !!t); if (!t) { box.remove(); sig = ''; return true; }
+    const a = ta.selectionStart, z = ta.selectionEnd, on = document.activeElement === ta || z > a, s = [a, z, on, ta.style.left, ta.style.top, V.zoom, t.text, t.size, JSON.stringify(t.spans)].join('|'); if (s === sig) return true; sig = s;
+    if (!box.isConnected) ta.after(box); box.replaceChildren(); const at = richPlaces(t), Z = V.zoom, top = (c) => (c.y + ASC * t.size - (c.up || 0) - c.s * 0.86) * Z, high = (c) => c.s * 1.12 * Z;
+    Object.assign(box.style, { left: ta.style.left, top: ta.style.top, transform: ta.style.transform.replace(/translateY\([^)]*\)/, '') });
+    if (z > a) { let k = a; while (k < z) { const c0 = at[k]; let e = k, big = c0; while (e < z && at[e].i === c0.i) { if (at[e].s > big.s) big = at[e]; e++; } const c1 = e === z && at[z].i === c0.i ? at[z] : at[e - 1], w = Math.max(2, (c1.x - c0.x) * Z + (e === z && at[z].i === c0.i ? 0 : 4)); box.append(el('div', { class: 'own-sel', style: `left:${c0.x * Z}px;top:${top(big)}px;width:${w}px;height:${high(big)}px` })); k = Math.max(e, k + 1); } }
+    else if (on) { const c = at[a]; box.append(el('div', { class: 'own-caret', style: `left:${c.x * Z - 1}px;top:${top(c)}px;height:${high(c)}px;background:${t.color}` })); }
+    return true;
+  };
+  const tick = () => { if (draw()) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  const index = (e) => { const t = cur(); if (!t || (t.rot || 0) || (parseFloat((ta.style.transform.match(/rotate\(([-\d.]+)/) || [])[1]) || 0)) return null; const r = ta.parentElement.getBoundingClientRect(), x = (e.clientX - r.left - parseFloat(ta.style.left)) / V.zoom, y = (e.clientY - r.top - parseFloat(ta.style.top)) / V.zoom, at = richPlaces(t); let best = 0, bd = Infinity; at.forEach((c, k) => { const mid = c.y + t.size * 0.5, d = Math.abs(y - mid) * 4 + Math.abs(x - c.x); if (d < bd - 1e-6) { bd = d; best = k; } }); return best; };
+  // a mouse: press, drag, Shift+click – by our own places; a finger: a tap places the cursor, holding to choose words stays the phone's
+  let from = null;
+  ta.addEventListener('mousedown', (e) => { if (e.button || e.detail > 1 || !cur()) return; const k = index(e); if (k == null) return; e.preventDefault(); ta.focus({ preventScroll: true }); from = e.shiftKey ? ta.selectionStart : k; ta.setSelectionRange(Math.min(from, k), Math.max(from, k)); });
+  const move = (e) => { if (from == null) return; if (!ta.isConnected) { off(); return; } const k = index(e); if (k != null) ta.setSelectionRange(Math.min(from, k), Math.max(from, k), k < from ? 'backward' : 'forward'); }, up = () => { if (from != null) { from = null; ta.dispatchEvent(new Event('select')); } if (!ta.isConnected) off(); }, off = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
+  document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+  ta.addEventListener('dblclick', (e) => { if (!cur()) return; const k = index(e); if (k == null) return; const v = ta.value; let a = k, z = k; while (a > 0 && /[\p{L}\p{N}_'’-]/u.test(v[a - 1])) a--; while (z < v.length && /[\p{L}\p{N}_'’-]/u.test(v[z])) z++; if (z > a) { ta.setSelectionRange(a, z); ta.dispatchEvent(new Event('select')); } });
+}
 export function openText(o, pv, isNew) {
   commitInline(); closeSheet(true);
   // text carried on from the page before (2.43.0): it is edited where it comes from
@@ -340,6 +378,10 @@ export function openText(o, pv, isNew) {
     const L = pv.lines?.find(l => l.id === o.lineId), P = L && Flow.paragraphFor(pv, L);
     if (P) { const d = o.flowDy || 0, ids = new Set(P.lines.map(l => l.id)); checkpoint(); pv.entry.objs = pv.entry.objs.filter(z => !(z.moved && ids.has(z.lineId))); return editParagraph(pv, P, d); }
     o.moved = false; // now an edit of its own, where it was moved to
+    if (L && o.text === o.orig && !(o.rot || 0)) { // the PDF's fonts may have come since it was moved (3.3.0)
+      const m = lineObject(pv, L).o; if (m.family !== o.family || JSON.stringify(m.spans) !== JSON.stringify(o.spans)) { Object.assign(o, { family: m.family, bold: m.bold, italic: m.italic, srcFont: m.srcFont }); setSpans(o, m.spans); fitText(o); }
+      spansLater(pv, [L], o);
+    }
     if (L && !o.wrapW) { const cw = Flow.cellOf(pv.entry, L); if (cw) { o.wrapW = +cw.toFixed(2); o.cell = true; } } // (a table's cell: wraps in its column)
   }
   if (o.description) return openDescEditor(o, pv);
@@ -430,6 +472,7 @@ export function openText(o, pv, isNew) {
   };
   for (const ev of ['select', 'keyup', 'pointerup', 'mouseup', 'touchend', 'input']) ta.addEventListener(ev, () => setTimeout(keepSel, 0));
   document.addEventListener('selectionchange', keepSel); setTimeout(() => { if (inl?.ta === ta) inl.unsel = () => document.removeEventListener('selectionchange', keepSel); }, 0);
+  if (!docked) ownCaret(ta, key, o);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ta.blur(); setTimeout(() => { if (inl?.ta === ta) commitInline(); if (!document.activeElement?.classList?.contains('inl-ed')) select(null, null); }, 30); } }); // Escape ends editing and lets go of the text – one press (2.43.10: a second was needed for the bar)
   // Tab / Shift+Tab in a table's cell: the next / the cell before opens (row by row), as in a spreadsheet (2.42.0)
   ta.addEventListener('keydown', (e) => {
@@ -503,9 +546,12 @@ export function warmFonts(pv, lines) {
   const co = pv.meta?.page?.commonObjs; if (!co || !pv.entry.src) return;
   const seen = new Set();
   for (const L of lines) {
-    if (L.ocr || seen.has(L.fontName)) continue; seen.add(L.fontName);
-    let fi = null; try { if (co.has(L.fontName)) fi = co.get(L.fontName); } catch { }
-    if (fi?.data) DocFonts.familyFor(fi, pv.entry.src, identifyFont(fi.name || '', fi, L.styleFamily || ''));
+    if (L.ocr) continue;
+    for (const fn of new Set([L.fontName, ...(L.items || []).map(i => i.fontName).filter(Boolean)])) { // (every font in the line: a line can mix them)
+      if (seen.has(fn)) continue; seen.add(fn);
+      let fi = null; try { if (co.has(fn)) fi = co.get(fn); } catch { }
+      if (fi?.data) DocFonts.familyFor(fi, pv.entry.src, identifyFont(fi.name || '', fi, L.styleFamily || ''));
+    }
   }
 }
 // Edit an existing line: cover it and retype with a matched standard font.
@@ -537,6 +583,7 @@ export function lineObject(pv, L) {
     let mid = null; try { const v = effView(e, pv.meta); mid = (v[0] + v[2]) / 2; if (Math.abs((L.x + L.x + L.w) / 2 - mid) > (v[2] - v[0]) * 0.02 || L.x - v[0] < (v[2] - v[0]) * 0.12) mid = null; } catch { }
     o.place = mid != null ? 'center' : 'start';
   }
+  setSpans(o, spansOf(pv, [L], o.text.trim() === o.text ? o.text : null, o)); // (3.3.0: here, so a line moved, carried on or replaced keeps its looks too)
   const { W, H } = textBoxSize(o); o.rect = rectFromAnchor(ax, ay, W, H, rot);
   if (o.place) fitText(o);
   if (L.tilt && !rot) o.tilt = L.tilt; // (a crooked scan's slant, 2.46.5)
@@ -545,27 +592,60 @@ export function lineObject(pv, L) {
 }
 // A paragraph of the PDF as one wrapping text: its lines' words, its line spacing, alignment and first-line indent; the
 // cover hides all its lines. Left unchanged it draws nothing (isInert). d: already moved down by an edit above.
-// The look of each word as the PDF has it (bold, italic: from each piece's own font) → spans for the text, or null when
-// the whole text has one look. texts: how the lines are joined (a paragraph: by spaces, a hyphen at a break dropped).
-function spansOf(pv, lines, text) {
-  const co = pv.meta?.page?.commonObjs, memo = new Map();
-  const look = (fn) => { if (memo.has(fn)) return memo.get(fn); let fi = null; try { if (co?.has(fn)) fi = co.get(fn); } catch { } const id = identifyFont(fi?.name || '', fi || {}, ''); const r = { b: !!id.bold, i: !!id.italic }; memo.set(fn, r); return r; };
-  const parts = []; // [{t, b, i}]
+// The look of each word as the PDF has it → spans for the text, or null when the whole text has one look: bold and italic, and (3.3.0)
+// its own font, size and colour where the line mixes them. o: the box it is for (its font and size are the line's main ones).
+function spansOf(pv, lines, text, o) {
+  const e = pv.entry, co = pv.meta?.page?.commonObjs, memo = new Map(), base = o?.family, plainDoc = base && FAMILIES[base]?.doc;
+  const faceOf = (fn) => { if (memo.has(fn)) return memo.get(fn); let fi = null; try { if (co?.has(fn)) fi = co.get(fn); } catch { } const id = identifyFont(fi?.name || '', fi || {}, ''), own = e.hiddenText ? null : DocFonts.ready(fi, e.src); const r = { id, own }; memo.set(fn, r); return r; };
+  const look = (fn, str) => {
+    const { id, own } = faceOf(fn), b = !!id.bold, i = !!id.italic;
+    if (own && own === base) return { b: false, i: false }; // the box's own font, as it is
+    if (own && DocFonts.covers(own, str)) return { b, i, f: own };
+    return { b, i, ...(base && !plainDoc && id.family !== base && id.kind !== 'unknown' ? { f: id.family } : {}) };
+  };
+  const rgb = (c) => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)), chroma = (v) => Math.max(...v) - Math.min(...v);
+  const strips = new Map(), strip = (L) => { if (!strips.has(L)) { let q = null; try { const cv = pv.canvas, k = cv.width / pv.vp.width, r = pv.vpRect(L.rect).map(v => v * k), x0 = Math.max(0, Math.floor(r[0]) - 3), y0 = Math.max(0, Math.floor(r[1]) - 3), w = Math.min(cv.width, Math.ceil(r[2]) + 3) - x0, h = Math.min(cv.height, Math.ceil(r[3]) + 3) - y0; if (w > 4 && h > 4) q = { d: cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, w, h).data, x0, w, h, k }; if (q && chroma(rgb(o.ink0)) < 60) { let seen = 0; for (let i = 0; i < q.d.length && seen < 8; i += 4) { const a = q.d[i], b = q.d[i + 1], c = q.d[i + 2]; if (Math.max(a, b, c) - Math.min(a, b, c) > 60) seen++; } if (seen < 8) q = null; } } catch { } strips.set(L, q); } return strips.get(L); }; // (the line read from the page once, its words cut from it)
+  const inkAt = (L, it) => { const q = strip(L); if (!q) return null; const r = pv.vpRect([it.x, L.rect[1], it.x + it.w, L.rect[3]]).map(v => v * q.k), a = Math.max(0, Math.round(r[0]) - q.x0 - 2), w = Math.min(q.w, Math.round(r[2]) - q.x0 + 2) - a; if (w < 5) return null; const out = new Uint8ClampedArray(w * q.h * 4); for (let y = 0; y < q.h; y++) out.set(q.d.subarray((y * q.w + a) * 4, (y * q.w + a + w) * 4), y * w * 4); return colorsIn(out, w, q.h).ink; };
+  const tint = (L, it) => { // a word in another colour than the line's: told only when it clearly is (thin letters look paler than they are)
+    if (!o?.ink0 || L.angle || L.ocr || !/[\p{L}\p{N}]{2}/u.test(it.str) || !(it.w > 0)) return undefined;
+    try { const s = inkAt(L, it); if (!s) return undefined; const a = rgb(s), z = rgb(o.ink0), d = Math.hypot(a[0] - z[0], a[1] - z[1], a[2] - z[2]); return d > 80 && (Math.abs(chroma(a) - chroma(z)) > 60 || chroma(a) > 60 && chroma(z) > 60) ? s : undefined; } catch { return undefined; }
+  };
+  const several = lines.some(L => new Set((L.items || []).filter(it => it.str.trim()).map(it => it.fontName + '|' + Math.round((it.size || 0) * 4))).size > 1 || (L.items || []).filter(it => it.str.trim()).length > 1);
+  const parts = [], KEYS = ['b', 'i', 'sup', 'sub', 'f', 'z', 'c'], main = o?.size || lines[0].size;
   lines.forEach((L, k) => {
     const pieces = []; let prev = { b: false, i: false };
-    for (const it of L.order || L.items || [{ str: L.str, fontName: L.fontName }]) { const st = it.str.trim() ? look(it.fontName || L.fontName) : prev; prev = st; pieces.push({ t: it.str, ...st, sup: !!it.sup, sub: !!it.sub }); }
+    const its = L.order || L.items || [{ str: L.str, fontName: L.fontName }], styles = its.map(it => {
+      if (!it.str.trim()) return null; const st = { ...look(it.fontName || L.fontName, it.str) }, q = (it.size || L.size) / main;
+      if (!it.sup && !it.sub && Math.abs(q - 1) > 0.04) st.z = +q.toFixed(3); if (several) { const c = tint(L, it); if (c) st.c = c; } return st; });
+    for (const [n, it] of its.entries()) {
+      let st = styles[n] || prev; // (the space between two looks: of the one whose space is as wide)
+      if (!styles[n] && o && it.w > 0 && it.str.length === 1 && n && styles[n + 1]) { const off = (x) => Math.abs(measure(' ', segFace(o, x)) - it.w); if (off(styles[n + 1]) < off(prev) - 0.05) st = styles[n + 1]; }
+      prev = st; pieces.push({ t: it.str, ...st, sup: !!it.sup, sub: !!it.sub });
+    }
     // trimmed as the paragraph's words are
-    let s0 = pieces.map(x => x.t).join(''), lead = s0.length - s0.trimStart().length, tail = s0.length - s0.trimEnd().length;
-    const chars = []; for (const pc of pieces) for (const ch of pc.t) chars.push({ t: ch, b: pc.b, i: pc.i, sup: pc.sup, sub: pc.sub });
-    let cs = chars.slice(lead, chars.length - tail);
-    if (k) { const last = parts[parts.length - 1]; if (last && last.t === '-' && /[a-z]/.test(parts[parts.length - 2]?.t || '') && /^[a-z]/.test(cs[0]?.t || '')) parts.pop(); else parts.push({ t: ' ', b: (parts[parts.length - 1] || {}).b, i: (parts[parts.length - 1] || {}).i }); }
+    const s0 = pieces.map(x => x.t).join(''), lead = s0.length - s0.trimStart().length, tail = s0.length - s0.trimEnd().length;
+    const chars = []; for (const pc of pieces) for (const ch of pc.t) chars.push({ ...pc, t: ch });
+    const cs = chars.slice(lead, chars.length - tail);
+    if (k) { const last = parts[parts.length - 1]; if (last && last.t === '-' && /[a-z]/.test(parts[parts.length - 2]?.t || '') && /^[a-z]/.test(cs[0]?.t || '')) parts.pop(); else parts.push({ ...(parts[parts.length - 1] || {}), t: ' ', sup: false, sub: false }); }
     parts.push(...cs);
   });
   if (parts.map(x => x.t).join('') !== text) return null;
-  const same = (a, b) => !!a.b === !!b.b && !!a.i === !!b.i && !!a.sup === !!b.sup && !!a.sub === !!b.sub;
+  const same = (a, b) => KEYS.every(q => (a[q] || null) === (b[q] || null));
   if (parts.every(x => same(x, parts[0]))) return null;
-  const sp = []; for (const x of parts) { const l = sp[sp.length - 1]; if (l && same(l, x)) l.t += x.t; else sp.push({ t: x.t, ...(x.b ? { b: true } : {}), ...(x.i ? { i: true } : {}), ...(x.sup ? { sup: true } : x.sub ? { sub: true } : {}) }); }
+  const sp = []; for (const x of parts) { const l = sp[sp.length - 1]; if (l && same(l, x)) l.t += x.t; else { const z = { t: x.t }; for (const q of KEYS) if (x[q]) z[q] = x[q]; sp.push(z); } }
   return sp;
+}
+const setSpans = (o, sp) => { if (sp) o.spans = sp; else delete o.spans; const z = Math.max(1, ...(sp || []).map(x => x.z || 1)); if (z > 1) o.z0 = z; else delete o.z0; };
+// a font of the line was still being prepared: its words take it when it is there, if nothing was changed meanwhile
+function spansLater(pv, lines, o, done) {
+  const e = pv.entry, co = pv.meta?.page?.commonObjs; if (!co || e.hiddenText || lines.some(l => l.ocr)) return;
+  const fis = [...new Set(lines.flatMap(L => [L.fontName, ...(L.items || []).map(i => i.fontName)]).filter(Boolean))].map(fn => { try { return co.has(fn) ? co.get(fn) : null; } catch { return null; } }).filter(fi => fi?.data && !DocFonts.ready(fi, e.src));
+  const faces = [...new Set((o.spans || []).map(s => s.f).filter(Boolean).concat(o.family))].filter(f => FAMILIES[f]?.doc).flatMap(f => cssFont({ family: f }).family.split('", "')).map(n => `12px "${n}"`).filter(f => { try { return !document.fonts.check(f); } catch { return false; } }); // (the widths of its spaces are read with them)
+  if (!fis.length && !(o.spans && (faces.length || document.fonts.status === 'loading'))) return; const was = JSON.stringify(o.spans || null);
+  Promise.all([...fis.map(fi => DocFonts.familyFor(fi, e.src, identifyFont(fi.name || '', fi, ''))), ...faces.map(f => document.fonts.load(f).catch(() => 0))]).then(() => document.fonts.ready).then(() => setTimeout(() => { // (after the line's main font has been set)
+    if (!S.pages.includes(e) || !e.objs.includes(o) || o.text !== o.orig || JSON.stringify(o.spans || null) !== was) return;
+    const sp = spansOf(pv, lines, o.text, o); if (JSON.stringify(sp) === was) return; const inert = o.look0 === lookOf(o); setSpans(o, sp); if (inert) o.look0 = lookOf(o); done?.(); fitText(o); inl?.place?.(); emit('objs', e.key); renderProps();
+  }, 30)).catch(() => { });
 }
 // the room to the right of an edited line before it would run off the page: to the right edge of the lines that start
 // where it starts (its column) when there is one, else to a right margin as wide as its left one; never less than the
@@ -621,7 +701,7 @@ function editParagraph(pv, P, d = 0) {
   const made = lineObject(pv, { ...L0, str: P.text }); const o = made.o;
   Object.assign(o, { text: P.text, orig: P.text, lineIds: P.lines.map(l => l.id), para: { n: P.lines.length }, lead: +P.lead.toFixed(3), align: P.align, wrapW: +P.width.toFixed(2), place: null });
   if (P.indent) o.indent = +P.indent.toFixed(2); else delete o.indent;
-  { const sp = spansOf(pv, P.lines, P.text); if (sp) o.spans = sp; } // bold / italic words keep their look
+  setSpans(o, spansOf(pv, P.lines, P.text, o)); // its words keep their look
   // justified, or left-aligned lines that happen to end close together? Justified lines are wider than their words
   // set with plain spaces (the gaps were stretched)
   // (measured in the font once it is loaded: before that the browser measures in a stand-in font)
@@ -650,6 +730,7 @@ function editParagraph(pv, P, d = 0) {
   addObj(e, o);
   openText(o, pv, true);
   matchScan(pv, o, P.lines);
+  spansLater(pv, P.lines, o);
   made.later?.then((k) => { if (!k || o.family !== made.family || !DocFonts.covers(k, o.text)) return; const was = o.look0 === lookOf(o); o.family = k; o.bold = o.italic = false; if (was) { o.wrapW = +P.width.toFixed(2); fitParaWrap(pv, o, P.lines.length); o.look0 = lookOf(o); } fitText(o); inl?.place?.(); emit('objs', e.key); renderProps(); });
   toast(o.srcFont.note);
 }
@@ -687,10 +768,10 @@ export function editLine(pv, L) {
   const { o, later, fi, family, id } = lineObject(pv, L);
   // a table's cell (2.42.0): wraps within its column; its row grows and the rows below move down, as a grid
   { const cw = Flow.cellOf(e, L); if (cw && !(o.rot || 0)) { o.wrapW = +cw.toFixed(2); o.cell = true; } }
-  { const sp = spansOf(pv, [L], o.text.trim() === o.text ? o.text : null); if (sp) { o.spans = sp; fitText(o); } } // bold / italic words keep their look
   addObj(e, o);
   openText(o, pv, true);
   matchScan(pv, o, [L]);
+  spansLater(pv, [L], o);
   // the PDF's font was still being prepared when the line was tapped: switch to it as soon as it is ready
   // (only if the font was not changed meanwhile), so the line still ends up in the document's own font
   later?.then((k) => {
@@ -1366,8 +1447,8 @@ function openFindReplace() {
         }
         const nextTxt = o.text.replace(re, () => REP.with);
         if (nextTxt !== o.text) {
+          if (o.spans?.length) { re.lastIndex = 0; let t = o.text, sp = o.spans; for (const m of [...t.matchAll(re)].reverse()) sp = spansReplaced(sp, m.index, m.index + m[0].length, REP.with); o.spans = sp; } // (each word keeps its look, 3.3.0)
           o.text = nextTxt;
-          if (o.spans?.length) delete o.spans;
           fitText(o);
           keys.add(h.key);
           total += h.n;
@@ -1618,7 +1699,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Word file…');
   try {
-    const W = await import('./word.js?v=3.2.0');
+    const W = await import('./word.js?v=3.3.0');
     const d = await W.pdfToDocx(await somePages(r, ask.idx), { plain: !ask.keep, onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const meta = d.pages ? `${d.pages} page${d.pages === 1 ? '' : 's'}${d.pageSize ? ' · ' + d.pageSize : ''}.` : '';
@@ -1633,7 +1714,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=3.2.0');
+    const X = await import('./toexcel.js?v=3.3.0');
     const d = await X.pdfToXlsx(await somePages(r, ask.idx), { numbers: ask.idx.map(i => i + 1), onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1688,7 +1769,7 @@ export async function offerUnlock(src, direct) {
 export async function unlockSource(src) {
   busy('Unlocking on this device…');
   try {
-    const { decryptPdf } = await import('./qpdf.js?v=3.2.0');
+    const { decryptPdf } = await import('./qpdf.js?v=3.3.0');
     const bytes = await decryptPdf(src.bytes, src.pw);
     await replaceSourceBytes(src, bytes);
     emit('all');
@@ -1748,7 +1829,7 @@ export function openSave(opts = {}) {
       let lockNote = opts._sanitize ? ' · sanitized' : '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=3.2.0');
+        const P = await import('./pdfa.js?v=3.3.0');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
@@ -1764,7 +1845,7 @@ export function openSave(opts = {}) {
       if (protOn()) {
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
-        try { const { protectPdf } = await import('./qpdf.js?v=3.2.0'); pr = await protectPdf(r.bytes, prot); }
+        try { const { protectPdf } = await import('./qpdf.js?v=3.3.0'); pr = await protectPdf(r.bytes, prot); }
         catch (pe) { if (my !== building) return; status.textContent = 'Could not add the protection: ' + pe.message; status.className = 'save-status err'; return; }
         if (my !== building) return;
         r.bytes = pr.bytes;

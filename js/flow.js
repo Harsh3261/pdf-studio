@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, textLines, pageMeta, effView, srcById } from './state.js?v=3.2.0';
-import { padRect, uid, PL } from './lib.js?v=3.2.0';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.3.0';
+import { padRect, uid, PL } from './lib.js?v=3.3.0';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -110,7 +110,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.2.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.3.0');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -274,6 +274,7 @@ export function deltaOf(o) {
   if (o.text === o.orig && !o.para) return 0;
   if (o.para && o.look0 === lookOf(o)) return 0; // (as it was: nothing moves, whatever a font still loading measures)
   const n = (o.pulledCover && !o.text) ? 0 : Math.max(1, layoutLines(o).length);
+  if (n && o.spans?.some(z => z.z > 1)) return lineDrops(o).at(-1) - (n0 - 1) * lineH(o); // (a line with larger words in it takes more room)
   return (n - n0) * lineH(o);
 }
 const xover = (a, b) => {
@@ -605,9 +606,9 @@ export async function reconcile(pv) {
       if (o.type !== 'textedit' || o.moved || o.pinned || (o.rot || 0)) continue;
       let fit = null;
       if (carry && o.rect[1] < ctx.floor - 0.5) {
-        const n = (o.spans ? layoutRich(o).length : layoutLines(o).length), lh = lineH(o);
-        const k = Math.max(0, Math.min(n, Math.floor((o.rect[3] - ctx.floor) / lh + 0.05)));
-        if (k < n) { fit = k; tails.push({ o, k, top: o.rect[3] - k * lh }); }
+        const dr = o.spans ? lineDrops(o) : null, n = dr ? dr.length : layoutLines(o).length, lh = lineH(o), room = o.rect[3] - ctx.floor;
+        const k = dr ? (j => j < 0 ? n : j)(dr.findIndex(d => d + lh > room + lh * 0.05)) : Math.max(0, Math.min(n, Math.floor(room / lh + 0.05)));
+        if (k < n) { fit = k; tails.push({ o, k, top: o.rect[3] - (dr ? (k ? dr[k - 1] + lh : 0) : k * lh) }); }
       }
       if ((o.fit ?? null) !== fit) { if (fit == null) delete o.fit; else o.fit = fit; changed = true; }
     }
@@ -799,10 +800,10 @@ async function carryTo(pv, e, next, c1, items) {
         if (!nonEmpty) continue;
         // its bold, italic and coloured words go with it (2.43.6: they came over in the main style)
         let tailSpans = null;
-        if (rich) { tailSpans = []; rich.slice(it.k).forEach((l, n, all) => { for (const z of l.segs) tailSpans.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}), ...(z.sup ? { sup: true } : z.sub ? { sub: true } : {}) }); if (n < all.length - 1) { const z = l.segs.at(-1) || {}; tailSpans.push({ t: t.wrapW && !l.end ? ' ' : '\n', ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}) }); } }); }
-        const h = rest.length * lh + 2;
+        if (rich) { tailSpans = []; rich.slice(it.k).forEach((l, n, all) => { for (const z of l.segs) tailSpans.push({ t: z.t, ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}), ...(z.sup ? { sup: true } : z.sub ? { sub: true } : {}), ...(z.f ? { f: z.f } : {}), ...(z.z ? { z: z.z } : {}) }); if (n < all.length - 1) { const z = l.segs.at(-1) || {}; tailSpans.push({ t: t.wrapW && !l.end ? ' ' : '\n', ...(z.b ? { b: true } : {}), ...(z.i ? { i: true } : {}), ...(z.c ? { c: z.c } : {}) }); } }); }
+        const dr = rich ? lineDrops(t, rich) : null, high = dr ? dr.at(-1) - dr[it.k] + lh : rest.length * lh, h = high + 2;
         o = { type: 'text', text: tailSpans ? tailSpans.map(z => z.t).join('') : rest.join(t.wrapW ? ' ' : '\n'), ...(tailSpans ? { spans: tailSpans } : {}), family: t.family, size: t.size, color: t.color, bold: !!t.bold, italic: !!t.italic, rot: 0, ...(t.wrapW ? { wrapW: t.wrapW } : {}), ...(t.lead ? { lead: t.lead } : {}), align: t.align, rect: [t.rect[0], cur - h, t.rect[2], cur] };
-        prevBottom = it.top - rest.length * lh; o.nLines = nonEmpty;
+        prevBottom = it.top - high; if (t.z0) o.z0 = t.z0; o.nLines = nonEmpty;
       }
       cur = o.rect[1];
       o.id = uid(); made.push(o);
