@@ -3,11 +3,11 @@
 // pages are paired even when pages were added or removed, and each pair is overlaid: only in the older version red,
 // only in the newer one blue, unchanged grey. A comparison report (PDF) can be saved, and the changes can be added to
 // this document as comments. Nothing leaves the phone.
-import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=3.1.5';
-import { S, linesFromContent, charOffsets, checkpoint, emit } from './state.js?v=3.1.5';
-import { toast, modal, deliverFile } from './ui.js?v=3.1.5';
-import { icon } from './icons.js?v=3.1.5';
-import * as Remote from './remote.js?v=3.1.5';
+import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=3.1.6';
+import { S, linesFromContent, lineSpans, checkpoint, emit } from './state.js?v=3.1.6';
+import { toast, modal, deliverFile } from './ui.js?v=3.1.6';
+import { icon } from './icons.js?v=3.1.6';
+import * as Remote from './remote.js?v=3.1.6';
 
 export const RED = [214, 40, 40], BLUE = [31, 95, 214];
 const MAX_PAGES = 400;
@@ -18,10 +18,10 @@ const norm = (s) => s.normalize('NFKC').replace(/[‘’‚′]/g, "'").replace(
 export function wordsOf(lines, p, lineBase = 0) {
   const out = [];
   lines.forEach((L, li) => {
-    const off = L.angle === 0 ? charOffsets(L) : null;
+    const off = L.angle === 0;
     for (const m of L.str.matchAll(/\S+/g)) {
       const a = m.index, b = a + m[0].length;
-      const box = off ? [off[a], L.rect[1], off[Math.min(b, off.length - 1)], L.rect[3]] : L.rect.slice();
+      const sp = off && lineSpans(L, a, b), box = sp?.length ? [sp[0][0], L.rect[1], sp.at(-1)[1], L.rect[3]] : L.rect.slice();
       out.push({ t: norm(m[0]), s: m[0], p, boxes: [box], line: lineBase + li });
     }
   });
@@ -310,12 +310,16 @@ export async function openCompare(build) {
     el('div', { class: 'lbl', text: 'The file you choose is' }), seg,
     el('button', { type: 'button', class: 'btn primary wide', 'data-act': 'cmp-choose', html: icon('compare') + '<span>Choose the other PDF</span>', onclick: () => input.click() }),
     el('button', { type: 'button', class: 'btn wide', 'data-act': 'cmp-link', html: icon('link') + '<span>Or open from Link / Drive</span>', onclick: () => {
-      Remote.openRemoteSheet({ title: 'Compare PDF from Link / Drive', accept: 'pdf', multiple: false, onFiles: (fs) => { if (fs[0]) { file = fs[0]; $('#modalActions .primary')?.click(); } } });
+      $('#modalActions button')?.click(); // (this window away first: the Link / Drive sheet opened behind it, out of reach)
+      Remote.openRemoteSheet({ title: 'Compare PDF from Link / Drive', accept: 'pdf', multiple: false, onFiles: (fs) => { if (fs[0]) compareWith(fs[0], role, build); }, onBack: () => openCompare(build) });
     } }), input);
   input.addEventListener('change', () => { file = input.files[0] || null; input.value = ''; if (file) $('#modalActions .primary')?.click(); });
   const r = await modal('Compare versions', body, [{ label: 'Cancel', value: null }, { label: 'Compare', primary: true, value: 'go' }]);
   if (r !== 'go') return;
   if (!file) { toast('Choose the other PDF first (Compare → Choose the other PDF).', true); return; }
+  await compareWith(file, role, build);
+}
+async function compareWith(file, role, build) {
   if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast(`${file.name} isn’t a PDF.`, true); return; }
   const mine = await build({ skipRedactConfirm: false, compress: null }); if (!mine) return;
   const other = new Uint8Array(await file.arrayBuffer());
@@ -397,7 +401,8 @@ function showResults(ui) {
   };
   prev.onclick = () => go(-1); next.onclick = () => go(1);
   let drawing = 0;
-  const draw = async (flash = -1) => {
+  const draw = (...a) => drawNow(...a).catch(e => { if (st === R) throw e; }); // (closed while a page was being drawn: nothing to say)
+  const drawNow = async (flash = -1) => {
     const my = ++drawing, p = R.pairs[R.cur];
     const ks = visible(), pos = ks.indexOf(R.cur);
     label.textContent = pageName(p) + (ks.length ? `  ·  ${pos + 1} of ${ks.length}` : '');
@@ -537,7 +542,7 @@ async function saveReport() {
   try {
     const bytes = await reportBytes(R, (i, n) => { if (say) say.textContent = `Making the report… page ${i + 1} of ${n}`; });
     if (say) say.textContent = was;
-    (await import('./panels.js?v=3.1.5')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
+    (await import('./panels.js?v=3.1.6')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
   } catch (e) { if (say) say.textContent = was; toast('The report could not be made: ' + (e.message || e), true); }
   finally { if (btn) btn.disabled = false; }
 }

@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.5';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.5';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.5';
-import { icon } from './icons.js?v=3.1.5';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.5';
-import { scrollToPage } from './viewer.js?v=3.1.5';
-import * as Live from './livescan.js?v=3.1.5';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.6';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.6';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.6';
+import { icon } from './icons.js?v=3.1.6';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.6';
+import { scrollToPage } from './viewer.js?v=3.1.6';
+import * as Live from './livescan.js?v=3.1.6';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -35,16 +35,25 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
   return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
 }
 // Find the document: the largest bright region (paper vs. background), its hull, the best quadrilateral. null = not found.
-export function detectQuad(img, faint = true) { // faint: also look for a hardly visible outline (slower)
+export function detectQuad(img, faint = true, min = 0.12) { // faint: also look for a hardly visible outline (slower)
   const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 2), t = otsu(g);
   // first split: paper vs. background; if that lumps a light table in with the page, split again among the bright pixels
-  const q1 = quadAt(g, w, h, t); if (q1) return q1;
+  const q1 = quadAt(g, w, h, t, min); if (q1) return q1;
   const bright = g.filter(v => v > t);
-  if (bright.length >= 100) { const t2 = otsu(bright); if (t2 > t + 8) { const q2 = quadAt(g, w, h, t2); if (q2) return q2; } }
+  if (bright.length >= 100) { const t2 = otsu(bright); if (t2 > t + 8) { const q2 = quadAt(g, w, h, t2, min); if (q2) return q2; } }
   // a page or card about as light as what it lies on (a red card on a grey desk, 2.44.9): how far each pixel's colour is
   // from the colour around the frame's edge
-  const q = quadByColour(img) || quadByTint(img); if (q || !faint) return q;
+  const q = quadByColour(img, min) || quadByTint(img, min); if (q || !faint) return q;
   const f = quadByEdges(img); if (f) f.faint = true; return f;
+}
+// an ID card (3.1.6): held further away it fills far less of the picture than a page does – looked for down to a fiftieth of it, and
+// then taken only when it has a card's shape (85.6 × 54 mm, some slant allowed)
+export const MIN_CARD = 0.02;
+export function detectCard(img, faint = true) {
+  const big = detectQuad(img, false); if (big) return big;
+  const q = detectQuad(img, false, MIN_CARD);
+  if (q) { const s = q.map((p, i) => Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1])), near = (a, b) => Math.min(a, b) / Math.max(a, b) > 0.72, r = (s[0] + s[2]) / (s[1] + s[3]), long = Math.max(r, 1 / r); if (near(s[0], s[2]) && near(s[1], s[3]) && long > 1.25 && long < 2.05) return q; }
+  return faint ? detectQuad(img, true) : null;
 }
 // a white page on a white desk (3.1.4): nothing to tell them apart by brightness or tint, but the page's outline is still there –
 // a hair of shadow, a faint step. Straight faint lines are gathered over the whole picture (each edge point votes for its line), and
@@ -109,7 +118,7 @@ export function quadByEdges(img) {
 }
 // a card on something rough and just as light (an ID card on carpet, 3.1.4): brightness says nothing there – its grain drowns the
 // edge – but the tint does: how far each spot's colour, brightness left out, is from the colour around the frame's edge
-function quadByTint(img) {
+function quadByTint(img, min) {
   const w = img.width, h = img.height, d = img.data, n = w * h, U = new Float32Array(n), V = new Float32Array(n);
   for (let i = 0, k = 0; i < n; i++, k += 4) { const y = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; U[i] = d[k + 2] - y; V[i] = d[k] - y; }
   const r = Math.max(2, Math.round(Math.max(w, h) / 130)), u = boxBlur(U, w, h, r), v = boxBlur(V, w, h, r), us = [], vs = [];
@@ -118,10 +127,10 @@ function quadByTint(img) {
   const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; }, mu = med(us), mv = med(vs), g = new Uint8ClampedArray(n);
   for (let i = 0; i < n; i++) g[i] = Math.min(255, 5 * Math.hypot(u[i] - mu, v[i] - mv));
   const t = otsu(g); if (t < 25) return null;
-  for (const th of [t, t * 0.75, t * 0.55]) { const q = quadAt(g, w, h, th); if (q) return q; }
+  for (const th of [t, t * 0.75, t * 0.55]) { const q = quadAt(g, w, h, th, min); if (q) return q; }
   return null;
 }
-function quadByColour(img) {
+function quadByColour(img, min) {
   const w = img.width, h = img.height, d = img.data, rs = [], gs = [], bs = [];
   for (let x = 0; x < w; x += 2) for (const y of [0, 1, h - 2, h - 1]) { const k = (y * w + x) * 4; rs.push(d[k]); gs.push(d[k + 1]); bs.push(d[k + 2]); }
   for (let y = 0; y < h; y += 2) for (const x of [0, 1, w - 2, w - 1]) { const k = (y * w + x) * 4; rs.push(d[k]); gs.push(d[k + 1]); bs.push(d[k + 2]); }
@@ -131,10 +140,10 @@ function quadByColour(img) {
   const g = boxBlur(dist, w, h, 2), t = otsu(g); if (t < 25) return null; // (nothing stands out from the background)
   // (the split may fall inside the thing – between a card's colour and its white print: then anything clearly unlike
   //  the background counts)
-  for (const th of [t, 60, 35]) { const q = quadAt(g, w, h, th); if (q) return q; }
+  for (const th of [t, 60, 35]) { const q = quadAt(g, w, h, th, min); if (q) return q; }
   return null;
 }
-function quadAt(g, w, h, t) {
+function quadAt(g, w, h, t, min = 0.12) {
   const mask = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) mask[i] = g[i] > t ? 1 : 0;
   const lab = new Int32Array(w * h), stack = []; let best = null;
   for (let i = 0; i < mask.length; i++) {
@@ -150,9 +159,9 @@ function quadAt(g, w, h, t) {
     const cx = cxs / n / w - 0.5, cy = cys / n / h - 0.5, score = n * (1 - Math.min(0.8, Math.hypot(cx, cy))) * (edge > (w + h) * 1.2 ? 0.3 : 1);
     if (!best || score > best.score) best = { score, n, border };
   }
-  if (!best || best.n < w * h * 0.12) return null;
+  if (!best || best.n < w * h * min) return null;
   const q = bestQuad(hull(best.border)); if (!q) return null;
-  const a = area(q); if (a < w * h * 0.12 || a > w * h * 0.995) return null;
+  const a = area(q); if (a < w * h * min || a > w * h * 0.995) return null;
   // a page is a solid bright shape (its text makes holes, which count as page); scattered bright bits are not
   const outside = new Uint8Array(w * h), st2 = [];
   for (let x = 0; x < w; x++) for (const y of [0, h - 1]) { const i = y * w + x; if (!mask[i] && !outside[i]) { outside[i] = 1; st2.push(i); } }
@@ -688,7 +697,7 @@ async function loadPhoto(file) {
 }
 const inset = (w, h) => [[w * 0.03, h * 0.03], [w * 0.97, h * 0.03], [w * 0.97, h * 0.97], [w * 0.03, h * 0.97]];
 function autoQuad() {
-  let q = detectQuad(st.small); st.found = !!q;
+  let q = scanKind.k === 'id' ? detectCard(st.small) : detectQuad(st.small); st.found = !!q;
   if (!q) return inset(st.full.width, st.full.height);
   if (scanKind.k === 'book') q = spreadQuad(st.small, q); // (an open book: both pages)
   const m = refineQuad(st.mid, q.map(([x, y]) => [x / st.ks * st.km, y / st.ks * st.km]));
@@ -704,6 +713,11 @@ export async function scanFiles(files) {
 }
 // Live camera (traces the page on the video, captures by itself) where the browser allows it; otherwise the phone's camera app.
 export function startScan() { if (Live.liveSupported()) Live.openLive(); else $('#fileScan').click(); }
+// four corners that could be a page's: none inside the others, no sides crossing, not a sliver (3.1.6: crossed ones were straightened
+// into a torn triangle here, though the camera's own step already refused them)
+export const pageLike = (q, W, H) => { let sg = 0; for (let i = 0; i < 4; i++) { const z = cross(q[i], q[(i + 1) % 4], q[(i + 2) % 4]); if (Math.abs(z) < 1e-9 || sg && Math.sign(z) !== sg) return false; sg = Math.sign(z); } return area(q) > 0.01 * W * H; };
+// the sheet closed with a card's front kept: it is still there – its back, or the front alone
+const putAway = (silent) => { if (!silent && scanKind.front) setTimeout(() => { if (scanKind.front && !Live.liveOpen?.()) frontKept(); }, 0); };
 function cropStage() {
   openSheet('Scan · edges', (b) => {
     const W = st.full.width, H = st.full.height;
@@ -711,7 +725,9 @@ function cropStage() {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'scan-ovl'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none');
     const poly = document.createElementNS(svg.namespaceURI, 'polygon'); poly.setAttribute('class', 'scan-poly'); svg.append(poly);
     const handles = st.quad.map((_, i) => { const c = document.createElementNS(svg.namespaceURI, 'circle'); c.setAttribute('class', 'scan-h'); c.dataset.i = i; svg.append(c); return c; });
-    const draw = () => { poly.setAttribute('points', st.quad.map(p => p.join(',')).join(' ')); const r = Math.max(W, H) * 0.028; handles.forEach((c, i) => { c.setAttribute('cx', st.quad[i][0]); c.setAttribute('cy', st.quad[i][1]); c.setAttribute('r', r); }); };
+    const draw = () => { poly.setAttribute('points', st.quad.map(p => p.join(',')).join(' ')); const r = Math.max(W, H) * 0.028; handles.forEach((c, i) => { c.setAttribute('cx', st.quad[i][0]); c.setAttribute('cy', st.quad[i][1]); c.setAttribute('r', r); });
+      const bad = !pageLike(st.quad, W, H); next.classList.toggle('off', bad); next.setAttribute('aria-disabled', String(bad)); svg.classList.toggle('bad', bad); };
+    const next = el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-next', html: '<span>Straighten</span>' + icon('right'), onclick: () => { if (!pageLike(st.quad, W, H)) { toast('Those corners don’t make a page – move them onto the page’s corners.', true); return; } lookStage(); } });
     let drag = null;
     svg.addEventListener('pointerdown', (e) => { const t = e.target.closest?.('.scan-h'); const r = svg.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width * W, py = (e.clientY - r.top) / r.height * H;
       let i = t ? +t.dataset.i : -1; if (i < 0) { let bd = Infinity; st.quad.forEach((q, k) => { const dd = Math.hypot(q[0] - px, q[1] - py); if (dd < bd) { bd = dd; i = k; } }); if (bd > Math.max(W, H) * 0.12) return; }
@@ -725,8 +741,8 @@ function cropStage() {
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', 'data-act': 'redetect', text: 'Detect again', onclick: () => { st.quad = autoQuad(); draw(); toast(st.found ? 'Page found.' : 'No clear page edge – set the corners by hand.', !st.found); } }),
         el('button', { type: 'button', class: 'btn small', 'data-act': 'whole', text: 'Whole photo', onclick: () => { st.quad = [[0, 0], [W, 0], [W, H], [0, H]]; draw(); } })),
-      el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-next', html: '<span>Straighten</span>' + icon('right'), onclick: () => lookStage() })));
-  }, { kind: 'scan' });
+      el('div', { class: 'save-actions' }, next));
+  }, { kind: 'scan', onClose: putAway });
 }
 let flat = null; // straightened full-size ImageData
 // A scan holds ~100 MB of pixels (photo, copies for finding edges, straightened page): hand it all back when done.
@@ -750,7 +766,7 @@ function lookStage() {
           el('button', { type: 'button', class: 'btn big', 'data-act': 'scan-back', html: icon('left') + '<span>Edges</span>', onclick: () => cropStage() }),
           el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-add', html: icon('check') + `<span>${scanKind.k === 'book' ? 'Add 2 pages' : scanKind.k === 'id' && !scanKind.front ? 'Keep the front' : 'Add page'}</span>`, onclick: () => addPage() })));
       show();
-    }, { kind: 'scan' });
+    }, { kind: 'scan', onClose: putAway });
   }, 30);
 }
 // Clean a straightened page and add it to the open PDF (a new Scan.pdf when nothing is open). → { n, key, url }
@@ -772,7 +788,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.1.5'), St = await import('./state.js?v=3.1.5');
+  const Ocr = await import('./ocr.js?v=3.1.6'), St = await import('./state.js?v=3.1.6');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -781,7 +797,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.1.5'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.1.6'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -886,7 +902,7 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.1.5');
+  const { cornerEditor } = await import('./corners.js?v=3.1.6');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -950,6 +966,18 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   if (look) { const at = framed.then(f => { const e = S.pages.find(x => x.key === key); if (f && e?.look) e.look.frame = f; }); framing.set(key, at); at.finally(() => framing.delete(key)); }
   return { n, key, url, asset: id, framed };
 }
+// an ID card's front, kept until its back is there
+function frontKept() {
+  const only = async () => { const f = scanKind.front, frame = scanKind.frame; scanKind.front = scanKind.frame = null; closeSheet(true); if (f) { const k = scanKind.k; scanKind.k = 'doc'; try { await pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { frame }); } finally { scanKind.k = k; } toast('The front added as a page.'); } };
+  openSheet('Front of the card kept', (b) => {
+    b.append(el('p', { class: 'hint', text: 'Now turn the card over and scan its back – both sides go on one page, at the card’s true size.' }),
+      el('div', { class: 'save-actions' },
+        el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-back-side', html: icon('image') + '<span>Scan the back</span>', onclick: () => { closeSheet(true); startScan(); } }),
+        el('button', { type: 'button', class: 'btn big wide', 'data-act': 'scan-front-only', text: 'Use the front only', onclick: only })));
+  }, { kind: 'scan-done', compact: true, onClose: (silent) => { if (!silent) only(); } }); // (closed: the front is not lost)
+}
+// the file window closed without a photo: the same choice again
+export function pickCancelled() { if (scanKind.front && !Live.liveOpen?.()) frontKept(); }
 const framing = new Map(); // page → its whole picture still being written
 async function addPage() {
   busy('Cleaning up the page…');
@@ -958,12 +986,7 @@ async function addPage() {
     const got = await addScanned(flat, st.mode, st.contrast, st.sharpen, { frame: { canvas: st.canvas, quad: st.quad, turn: 0 } });
     { const hold = st.canvas; st.canvas = null; releaseScan(); Promise.resolve(got.framed || got.pages[0]?.framed).finally(() => freeCanvas(hold)); }
     if (got.front) { // an ID card's front: kept until its back is scanned
-      openSheet('Front of the card kept', (b) => {
-        b.append(el('p', { class: 'hint', text: 'Now turn the card over and scan its back – both sides go on one page, at the card’s true size.' }),
-          el('div', { class: 'save-actions' },
-            el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-back-side', html: icon('image') + '<span>Scan the back</span>', onclick: () => { closeSheet(); startScan(); } }),
-            el('button', { type: 'button', class: 'btn big wide', 'data-act': 'scan-front-only', text: 'Use the front only', onclick: async () => { const f = scanKind.front, frame = scanKind.frame; scanKind.front = scanKind.frame = null; closeSheet(); if (f) { const k = scanKind.k; scanKind.k = 'doc'; try { await pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { frame }); } finally { scanKind.k = k; } toast('The front added as a page.'); } } })));
-      }, { kind: 'scan-done', compact: true });
+      frontKept();
       return;
     }
     readScans(); // (its words read in the background: searchable when saved)
@@ -1089,7 +1112,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.1.5').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.1.6').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

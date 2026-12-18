@@ -2,11 +2,11 @@
 // Korean and more – written into the PDF as it looks on screen (1.7.1). HarfBuzz (the shaper browsers use) joins the letters
 // and places the marks; the Noto Sans file with the letters is embedded with only the glyphs used. Every glyph carries the
 // letters it stands for, so the text can be searched and copied. Loaded only when a text needs it.
-import { PL } from './lib.js?v=3.1.5';
-import { filesFor, eastOrder } from './scriptfonts.js?v=3.1.5';
+import { PL } from './lib.js?v=3.1.6';
+import { filesFor, eastOrder } from './scriptfonts.js?v=3.1.6';
 const { PDFHexString, PDFFont, PDFPage } = PL;
 let hbP = null;
-const harfbuzz = () => hbP ??= import('../vendor/harfbuzz/index.mjs?v=3.1.5').catch(e => { hbP = null; throw e; });
+const harfbuzz = () => hbP ??= import('../vendor/harfbuzz/index.mjs?v=3.1.6').catch(e => { hbP = null; throw e; });
 // letters set in a script font before the text's own fonts are asked (their drawings of these are partial, or none)
 export const isScript = (cp) => (cp >= 0x530 && cp < 0x1d00) || (cp >= 0x2e80 && cp < 0xe000) || (cp >= 0xf900 && cp < 0xfe00) || (cp >= 0xfe30 && cp <= 0xffef) || (cp >= 0x20000 && cp < 0x32000);
 export const isEast = (cp) => cp >= 0x2e80 && !(cp >= 0xfb1d && cp < 0xff00); // (Chinese, Japanese, Korean: many small files)
@@ -152,7 +152,7 @@ PDFPage.prototype.drawText = function (text, o = {}) {
 // runs left to right, as on screen): words of a right-to-left stretch, and the numbers between them, go from right to left
 const MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' };
 export function visualOrder(runs) {
-  const parts = []; for (const r of runs) for (const t of RTL.test(r.text) ? [r.text] : r.text.split(/([\p{N}][\p{N}.,:/]*(?<=\p{N})|[^\p{L}\p{N}])/u)) if (t) parts.push({ ...r, text: t, d: RTL.test(t) ? 'R' : /\p{L}/u.test(t) ? 'L' : 'N' });
+  const parts = []; for (const r of runs) for (const t of RTL.test(r.text) ? [r.text] : r.text.split(/([\p{N}][\p{N}.,:/]*(?<=\p{N})|[^\p{L}\p{M}\p{N}\u200c\u200d])/u)) if (t) parts.push({ ...r, text: t, d: RTL.test(t) ? 'R' : /\p{L}/u.test(t) ? 'L' : 'N' });
   const out = [];
   for (let i = 0; i < parts.length;) {
     if (parts[i].d !== 'R') { out.push(parts[i++]); continue; }

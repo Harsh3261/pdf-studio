@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.1.5';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.1.6';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -306,7 +306,7 @@ export function newEntry(src, idx) { return { key: uid('p'), src, idx, rot: 0, c
 const metaCache = new Map();
 // The file was closed (or another one opened) while one of its pages was still being drawn or read: that work just stops.
 export class FileClosed extends Error { constructor() { super('That file was closed.'); this.name = 'AbortError'; this.closed = true; } }
-export const unlessClosed = (other) => (e) => { if (e?.closed) return other; throw e; };
+export const unlessClosed = (other) => (e) => { if (e?.closed || e?.name === 'RenderingCancelledException' || /transport destroyed|worker was destroyed/i.test(e?.message || '')) return other; throw e; }; // (the last two: the reader's own words for a file let go meanwhile)
 export async function pageMeta(entry) {
   if (!entry.src) { const [w, h] = [entry.blank.w, entry.blank.h]; return { view: [0, 0, w, h], rotate: 0, page: null }; }
   const k = entry.src + ':' + entry.idx;
@@ -364,6 +364,29 @@ export function textLines(entry) {
 }
 // the reader gives the micro sign as a Greek mu: put back, except inside Greek words (1.7.1 – a search for µ missed it)
 export const micro = (s) => s.includes('\u03bc') ? s.replace(/(?<!\p{Script=Greek})\u03bc(?!\p{Script=Greek})/gu, '\u00b5') : s;
+// Right-to-left words (Arabic, Hebrew) lie on the line from right to left: the pieces of a line in the order they are read,
+// the opposite of visualOrder() in shaper.js. The whole phrase is then found, copied and edited as it was typed (3.1.6).
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, FLIP = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' };
+export const isRTL = (s) => RTL.test(s);
+export function readOrder(items) {
+  const P = [];
+  for (const it of items) {
+    if (RTL.test(it.str)) { P.push({ ...it, d: 'R' }); continue; }
+    const bits = it.str.split(/(\p{N}[\p{N}.,:/]*(?<=\p{N})|[^\p{L}\p{M}\p{N}\u200c\u200d])/u).filter(Boolean), per = it.w / Math.max(1, it.str.length); let x = it.x;
+    for (const t of bits) { P.push({ ...it, str: t, x, w: t.length * per, d: /\p{L}/u.test(t) ? 'L' : /\p{N}/u.test(t) ? 'D' : 'N' }); x += t.length * per; }
+  }
+  const latin = P.some(p => p.d === 'L'), out = [];
+  for (let i = 0; i < P.length;) {
+    if (P[i].d === 'L') { out.push(P[i++]); continue; }
+    let end = i; while (end < P.length && P[end].d !== 'L') end++; // up to the next left-to-right word
+    let a = i, b = end - 1; while (a <= b && P[a].d !== 'R') a++; while (b >= a && P[b].d !== 'R') b--;
+    if (a > b) { out.push(...P.slice(i, end)); i = end; continue; }
+    if (!latin || i > 0) { let k = a; while (k > i && P[k - 1].d !== 'R' && !(latin && i === 0)) k--; while (k < a && P[k].d !== 'D' && !FLIP[P[k].str]) k++; a = k; } // (a number on their left was written after them; their bracket too)
+    const n = P.slice(a, b + 1); for (let j = b + 1; j < end && FLIP[P[j].str] && n.filter(p => p.str === FLIP[P[j].str]).length > n.filter(p => p.str === P[j].str).length; j++) { n.push(P[j]); b = j; }
+    out.push(...P.slice(i, a), ...n.reverse().map(p => p.d === 'N' && FLIP[p.str] ? { ...p, str: FLIP[p.str] } : p), ...P.slice(b + 1, end)); i = end;
+  }
+  return out;
+}
 // pdf.js text content → lines (also used by Compare for the other version's pages)
 export function linesFromContent(tc) {
   {
@@ -450,6 +473,7 @@ export function linesFromContent(tc) {
       lines.splice(i, 1);
     }
     for (const L of lines) {
+      if (L.angle === 0 && RTL.test(L.str)) { L.order = readOrder(L.items); L.str = L.order.map(i => i.str).join(''); }
       L.str = L.str.replace(/\s+$/, '');
       const a = L.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
       const up = L.size * Math.min(1, Math.max(0.6, L.asc)), dn = L.size * Math.min(0.4, Math.abs(L.desc || 0.2));
@@ -500,20 +524,36 @@ export function ocrLines(entry) {
 // Character x-offsets inside a horizontal line (proportional by measured glyph widths per item).
 export function charOffsets(L) {
   if (L._off) return L._off;
-  const off = []; // off[i] = x of char i start; off[len] = end
+  const off = []; // off[i] = x of char i start (its right side in a right-to-left word); off[len] = end
   const fam = /mono|courier/i.test(L.styleFamily) ? 'mono' : /serif|times|roman/i.test(L.styleFamily) && !/sans/i.test(L.styleFamily) ? 'serif' : 'sans';
-  for (const it of L.items) {
-    const total = measure(it.str, { family: fam, size: 10 }) || 1;
+  let last = null;
+  for (const it of L.order || L.items) {
+    last = it; const total = measure(it.str, { family: fam, size: 10 }) || 1, right = it.d === 'R' ? it.x + it.w : null;
     let acc = 0;
     for (const ch of it.str) {
-      off.push(it.x + it.w * (acc / total));
+      const at = () => right == null ? it.x + it.w * (acc / total) : right - it.w * Math.min(1, acc / total);
+      off.push(at());
       acc += measure(ch, { family: fam, size: 10 });
-      for (let k = 1; k < ch.length; k++) off.push(it.x + it.w * (acc / total)); // surrogate pairs keep index parity
+      for (let k = 1; k < ch.length; k++) off.push(at()); // surrogate pairs keep index parity
     }
   }
-  off.push(L.x + L.w);
+  off.push(L.order && last ? (last.d === 'R' ? last.x : last.x + last.w) : L.x + L.w);
   L._off = off;
   return off;
+}
+// where the characters a … b of a line lie: [[left, right], …], left to right (one piece, unless right-to-left words are in it)
+export function lineSpans(L, a, b) {
+  const off = charOffsets(L); b = Math.min(b, off.length - 1);
+  if (!L.order) return [[off[a], off[b]]];
+  const out = []; let at = 0;
+  for (const it of L.order) {
+    const s = Math.max(a, at), e = Math.min(b, at + it.str.length), end = it.d === 'R' ? it.x : it.x + it.w;
+    if (e > s) { const p = off[s], q = e === at + it.str.length ? end : off[e]; out.push([Math.min(p, q), Math.max(p, q)]); }
+    at += it.str.length;
+  }
+  out.sort((p, q) => p[0] - q[0]); const one = [];
+  for (const r of out) { const l = one.at(-1); if (l && r[0] - l[1] < L.size * 0.5) l[1] = Math.max(l[1], r[1]); else one.push(r); }
+  return one;
 }
 
 // Existing annotations (from the file) per page.

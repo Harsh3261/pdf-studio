@@ -1,8 +1,8 @@
 // Closing a file (or opening another) while its pages are still being drawn must not leave errors behind.
-import { createRequire } from 'module'; import fs from 'fs'; import path from 'path';
+import fs from 'fs'; import path from 'path';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || process.env.BASE || 'http://localhost:8080/';
-const PL = createRequire(import.meta.url)(path.join(import.meta.dirname, '../vendor/pdf-lib.esm.min.js')); const OUT = fs.mkdtempSync('/tmp/closing-');
+const PL = await import(process.env.PDFLIB || '/home/claude/deps/node_modules/pdf-lib/cjs/index.js').then(m => m.default || m); const OUT = fs.mkdtempSync('/tmp/closing-');
 let good = 0, bad = 0; const ok = (c, m) => { c ? good++ : bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 for (const n of [1, 2]) { const d = await PL.PDFDocument.create(), f = await d.embedFont('Helvetica'); for (let i = 0; i < 40; i++) { const g = d.addPage([612, 792]); for (let y = 40; y < 760; y += 12) g.drawText(`File ${n} page ${i + 1} line ${y} some text to draw`, { x: 50, y, size: 10, font: f }); } fs.writeFileSync(`${OUT}/${n}.pdf`, await d.save()); }
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });

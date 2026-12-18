@@ -1,8 +1,8 @@
 // Open or add files from direct URLs (PDF, Word, Excel, CSV, images) or Google Drive (OAuth 2.0 + Drive v3 API).
 // 100% client-side — no backend server; works with direct CORS URLs, ?url= deep links, and Google Drive.
-import { $, el, fmtBytes } from './lib.js?v=3.1.5';
-import { icon } from './icons.js?v=3.1.5';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.5';
+import { $, el, fmtBytes } from './lib.js?v=3.1.6';
+import { icon } from './icons.js?v=3.1.6';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.6';
 
 const GDRIVE_CID_KEY = 'pdfstudio.gdriveClientId';
 const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
@@ -278,7 +278,7 @@ export async function sampleFile(name) {
 }
 
 // ---------- Unified "From Link / Google Drive" Sheet ----------
-export function openRemoteSheet({ title = 'Add from Link or Google Drive', accept = 'all', multiple = true, onFiles } = {}) {
+export function openRemoteSheet({ title = 'Add from Link or Google Drive', accept = 'all', multiple = true, onFiles, onBack } = {}) {
   let tab = 'link'; // 'link' | 'drive'
   openSheet(title, (b) => {
     const seg = el('div', { class: 'seg', role: 'tablist', style: 'margin-bottom:10px' },
@@ -437,5 +437,5 @@ export function openRemoteSheet({ title = 'Add from Link or Google Drive', accep
     };
 
     renderLinkPane();
-  }, { kind: 'remote' });
+  }, { kind: 'remote', onClose: (silent) => { if (!silent) onBack?.(); } }); // (put away without a file: back to where it was opened from)
 }

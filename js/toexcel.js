@@ -2,10 +2,10 @@
 // pieces of a line set apart (table cells, label … value) go into columns found from where the page's multi-part
 // rows line up – so tables land cell for cell. Numbers become real numbers (1,250.50 → 1250.5; (3.20) → −3.2;
 // 12.5 % → 12.5; $1,200 → 1200), bold lines stay bold. Pictures, drawings and colours are not carried over.
-import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=3.1.5';
-import { linesFromContent } from './state.js?v=3.1.5';
-import { identifyFont } from './fontid.js?v=3.1.5';
-import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=3.1.5';
+import { pdfjsLib, PDFJS_OPTS } from './lib.js?v=3.1.6';
+import { linesFromContent, readOrder } from './state.js?v=3.1.6';
+import { identifyFont } from './fontid.js?v=3.1.6';
+import { makeXlsx, S_BOLD, decStyle } from './xlsx.js?v=3.1.6';
 
 // a cell's text → a number when it is one
 // alone: the only piece on its line (not a table cell) – a number in brackets there is a reference dimension on a drawing,
@@ -49,8 +49,9 @@ function splitLine(L) {
     if (cur && (gap > L.size * 1.2 || numSplit)) cur = null;
     if (!cur) { cur = { str: '', x0: it.x, x1: it.x, fontName: it.fontName || L.fontName, size: it.size || L.size }; parts.push(cur); }
     if (cur.str && it.x - end > L.size * 0.15 && !/\s$/.test(cur.str)) cur.str += ' ';
-    cur.str += it.str; end = it.x + it.w; cur.x1 = end;
+    cur.str += it.str; end = it.x + it.w; cur.x1 = end; (cur.its ??= []).push(it);
   }
+  if (L.order) for (const p of parts) p.str = readOrder(p.its.flatMap((it, k) => k && it.x - (p.its[k - 1].x + p.its[k - 1].w) > L.size * 0.15 ? [{ str: ' ', x: it.x, w: 0 }, it] : [it])).map(i => i.str).join('').replace(/ {2,}/g, ' '); // (Arabic, Hebrew: as they are read)
   // dual-unit engineering dimensions: "10.87 (.428)" → two positive numeric cells (10.87 and .428, not accounting negative)
   for (let i = parts.length - 1; i >= 0; i--) {
     const pt = parts[i], raw = pt.str.trim();
