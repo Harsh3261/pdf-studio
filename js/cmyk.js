@@ -5,8 +5,8 @@
 // ICC-based with 4 components, Indexed over CMYK), Separation and DeviceN colours whose alternate is CMYK (their tint
 // transform worked out for each tint used), CMYK pictures (Flate / uncompressed, and JPEG). Anything else in CMYK is
 // left as it is – PDF/A then still says why it cannot be made.
-import { PL } from './lib.js?v=3.1.1';
-import { ops as parseOps } from './textstrip.js?v=3.1.1';
+import { PL } from './lib.js?v=3.1.2';
+import { ops as parseOps } from './textstrip.js?v=3.1.2';
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 export function cmykToRgb(c, m, y, k) {

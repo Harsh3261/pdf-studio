@@ -1,22 +1,32 @@
-// Desktop collapsible sidebar: lazy Page Thumbnails + interactive Bookmarks outline.
-import { S, onChange } from './state.js?v=3.1.1';
-import { V } from './viewer.js?v=3.1.1';
-import { $, el } from './lib.js?v=3.1.1';
-import { toast } from './ui.js?v=3.1.1';
-import { icon } from './icons.js?v=3.1.1';
-import { thumb } from './panels.js?v=3.1.1';
-import * as DocInfo from './docinfo.js?v=3.1.1';
+// All pages at a glance + the bookmarks: a panel that drops from the top on a phone, and sits at the side or along the top on
+// a computer (remembered).
+import { S, onChange } from './state.js?v=3.1.2';
+import { V } from './viewer.js?v=3.1.2';
+import { $, el } from './lib.js?v=3.1.2';
+import { toast } from './ui.js?v=3.1.2';
+import { icon } from './icons.js?v=3.1.2';
+import { thumb } from './panels.js?v=3.1.2';
+import * as DocInfo from './docinfo.js?v=3.1.2';
 
 let isOpen = false;
 let tab = 'pages'; // 'pages' | 'bookmarks'
 let io = null;
 let scrollFn = null;
+const phone = matchMedia('(max-width: 899px)'), DOCK = 'pdfstudio.pagesOnTop';
+let onTop = false; try { onTop = localStorage.getItem(DOCK) === '1'; } catch { }
+function dock() {
+  const b = $('#sbDock'), label = onTop ? 'Move the pages to the side' : 'Move the pages to the top';
+  $('#sidebar').classList.toggle('top', onTop); $('#main').classList.toggle('sb-top', onTop);
+  if (b) { b.innerHTML = icon('sidebar'); b.classList.toggle('turn', !onTop); b.title = label; b.setAttribute('aria-label', label); }
+}
 
 export function initSidebar({ scrollToPage }) {
   scrollFn = scrollToPage;
   const btn = $('#btnSidebar'), closeB = $('#sbClose');
   if (!btn || !$('#sidebar')) return;
-  btn.innerHTML = icon('sidebar');
+  const face = () => { btn.innerHTML = icon(phone.matches ? 'grid' : 'sidebar'); }; face(); phone.addEventListener('change', () => { face(); if (isOpen) renderSidebar(); }); dock();
+  const db = $('#sbDock'); if (db) db.onclick = () => { onTop = !onTop; try { localStorage.setItem(DOCK, onTop ? '1' : '0'); } catch { } dock(); renderSidebar(); };
+  $('#scroller').addEventListener('pointerdown', () => { if (isOpen && phone.matches) toggleSidebar(false); }, true); // (a tap on the page puts it away)
   if (closeB) closeB.innerHTML = icon('close');
   btn.onclick = () => toggleSidebar();
   if (closeB) closeB.onclick = () => toggleSidebar(false);
@@ -62,13 +72,14 @@ export function highlightSidebarPage(pi) {
     n.classList.toggle('cur', cur);
     if (cur) active = n;
   });
-  if (active) active.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
 }
 
 export async function renderSidebar() {
   const body = $('#sbBody'); if (!body || !isOpen) return;
   if (io) { io.disconnect(); io = null; }
   body.replaceChildren();
+  { const c = $('#sbCount'), n = S.pages.length; if (c) c.textContent = n ? `${n} page${n > 1 ? 's' : ''}` : ''; }
   if (!S.pages.length) return;
 
   if (tab === 'pages') {
@@ -87,7 +98,7 @@ export async function renderSidebar() {
           }
         }).catch(() => {});
       }
-    }, { root: body, rootMargin: '240px 0px' });
+    }, { root: body, rootMargin: '240px' });
 
     S.pages.forEach((e, i) => {
       const btn = el('button', {
@@ -99,7 +110,7 @@ export async function renderSidebar() {
         onclick: () => {
           scrollFn?.(i);
           highlightSidebarPage(i);
-          if (matchMedia('(max-width: 899px)').matches) toggleSidebar(false);
+          if (phone.matches) toggleSidebar(false);
         }
       },
         el('div', { class: 'sb-img' }, el('span', { class: 'sb-ph', text: String(i + 1) })),
@@ -146,7 +157,7 @@ export async function renderSidebar() {
             if (bm.url) { DocInfo.followLink(null, { url: bm.url }); return; }
             if (i < 0) { toast('This bookmark has no page in this document.', true); return; }
             DocInfo.goTo(bm.target, false);
-            if (matchMedia('(max-width: 899px)').matches) toggleSidebar(false);
+            if (phone.matches) toggleSidebar(false);
           }
         },
           el('span', { class: 'bm-t', text: bm.title }),

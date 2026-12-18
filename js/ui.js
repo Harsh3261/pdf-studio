@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, shareFile, download, fmtBytes } from './lib.js?v=3.1.1';
-import { icon } from './icons.js?v=3.1.1';
+import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.1.2';
+import { icon } from './icons.js?v=3.1.2';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -178,18 +178,26 @@ export function range(label, min, max, step, value, oninput, fmt = (v) => v) {
 // what the app can truly say after a download: it handed the file to the browser. The browser does not tell the page
 // whether the file reached the disk (it can be blocked or dropped), so the message says "sent", not "downloaded" (2.39.7)
 export const sentMsg = (name, size) => `Sent to your browser's downloads: ${name}${size != null ? ` (${fmtBytes(size)})` : ''}.`;
-export async function deliverFile(bytes, name, mime = 'application/pdf', note = '', { ask = false } = {}) { // ask: always offer it with its own button
+export async function deliverFile(bytes, name, mime = 'application/pdf', note = '', { ask = false, files = null, what = 'files' } = {}) { // files: what the ZIP holds, also offered one by one on a phone
+  // ask: always offer it with its own button
   const size = bytes instanceof Blob ? bytes.size : bytes.length;
   // a computer: download straight away while the tap that asked for it still counts. After a long job (a PDF/A copy, a
   // comparison…) the browser may block or quietly drop a download nobody clicked for, so the file is offered with its
   // own Download button instead (2.39.3).
   const fresh = navigator.userActivation ? navigator.userActivation.isActive : false;
   if (!ask && !(isIOS || (isTouch && canShareFiles())) && fresh) { download(bytes, name, mime); toast(sentMsg(name, size)); return 'download'; }
-  const body = el('div', {}, el('div', { class: 'ready-name', text: name }), el('div', { class: 'ready-size', text: fmtBytes(size) + (note ? ' · ' + note : '') }),
-    el('p', { class: 'ready-tip', text: isIOS ? 'Tap “Save to Files”, then choose “Save to Files” (or Mail, AirDrop…) in the share sheet.' : canShareFiles() && isTouch ? 'Choose where to save or send it.' : 'Click Download to save it.' }));
+  const many = files && isTouch ? shareMany(files, files[0].mime || 'application/pdf') : null, shares = canShareThis(bytes, name, mime);
+  const body = el('div', {}, el('div', { class: 'ready-name', text: many ? `${files.length} ${what}` : name }), el('div', { class: 'ready-size', text: fmtBytes(size) + (note && !many ? ' · ' + note : '') }),
+    el('p', { class: 'ready-tip', text: many ? `“Save” puts the separate ${what} in the folder you pick. “One ZIP” packs them into a single file${isIOS ? ' – open it once: each tap in Files unpacks another copy' : ''}.` : isIOS ? 'Tap “Save to Files”, then choose “Save to Files” (or Mail, AirDrop…) in the share sheet.' : shares && isTouch ? 'Choose where to save or send it.' : 'Click Download to save it.' }));
   const acts = [];
-  if (canShareFiles()) acts.push({ label: isIOS ? 'Save to Files…' : 'Save / Share…', primary: isIOS || isTouch, value: () => { shareFile(bytes, name, mime).then(() => toast('Saved.')).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); }); return 'share'; } });
-  acts.push({ label: 'Download', primary: !canShareFiles() || !isTouch, value: () => { download(bytes, name, mime); toast(sentMsg(name, size)); return 'download'; } });
+  const sent = (p) => p.then(() => toast('Saved.')).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); });
+  if (many) {
+    acts.push({ label: 'One ZIP', value: () => { if (shares) sent(shareFile(bytes, name, mime)); else { download(bytes, name, mime); toast(sentMsg(name, size)); } return 'zip'; } });
+    acts.push({ label: `Save ${files.length} ${what}…`, primary: true, value: () => { sent(many()); return 'share'; } });
+  } else {
+    if (shares) acts.push({ label: isIOS ? 'Save to Files…' : 'Save / Share…', primary: isIOS || isTouch, value: () => { sent(shareFile(bytes, name, mime)); return 'share'; } });
+    acts.push({ label: 'Download', primary: !shares || !isTouch, value: () => { download(bytes, name, mime); toast(sentMsg(name, size)); return 'download'; } });
+  }
   acts.unshift({ label: 'Close', value: null });
-  return modal('Your file is ready', body, acts);
+  return modal(many ? 'Your files are ready' : 'Your file is ready', body, acts);
 }

@@ -61,6 +61,7 @@ const P = {
   word: 'M6.5 3.5h8l4 4v13a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1z M8.5 10.5l1.4 6.5 2.1-4.8 2.1 4.8 1.4-6.5',
   excel: 'M4.5 4.5h15v15h-15z M4.5 9.5h15 M4.5 14.5h15 M10 4.5v15',
   down: 'M6.5 9.5 12 15l5.5-5.5',
+  up: 'M6.5 14.5 12 9l5.5 5.5',
   bookmark: 'M6.5 4.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16L12 16l-5.5 4.5z',
   print: 'M7 9V4h10v5 M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2 M7 14h10v6H7z',
   headfoot: 'M5.5 3.5h13v17h-13z M8.5 6.8h7 M8.5 17.2h7 M9 11h6 M9 13.5h4',
@@ -87,5 +88,5 @@ const P = {
   sidebar: 'M4 4.5h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z M9.5 4.5v15',
 };
 export function icon(name) {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] || P.info}"/></svg>`;
+  return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] || P.info}"/></svg>`;
 }

@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.1.1');
+@import url('fonts.css?v=3.1.2');
 :root {
   /* PDF Studio — black lacquer and champagne foil. The whole app is quiet black; one material carries the light: a champagne foil
      for the name, the main action and the edge of what is chosen. (Every text ≥ 4.5:1) */
@@ -293,7 +293,7 @@ mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
 
 /* home: a lacquered box with the name stamped in foil, beside the tools as a plain list */
 #empty { justify-content: flex-start; align-items: stretch; padding: 22px 18px 14px; }
-.home { width: min(1120px, 100%); margin: 0 auto; display: grid; gap: 30px; }
+.home { width: min(1120px, 100%); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; } /* (minmax 0: a long name in Recent is cut short instead of making the page wider than the screen) */
 .drop-sheet { position: relative; overflow: hidden; color: #f6f3ee; padding: 30px 24px 24px; border-radius: 4px; background: #181614 linear-gradient(128deg, #322d29 0%, #181614 27%, #0e0d0c 27.2%, #151312 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09), inset 0 1px 0 rgba(255, 255, 255, .16), 0 22px 50px rgba(0, 0, 0, .45); clip-path: polygon(0 0, calc(100% - 46px) 0, 100% 46px, 100% 100%, 0 100%); }
 .drop-sheet::after { content: ''; position: absolute; top: 0; right: 0; width: 46px; height: 46px; background: var(--foil); background-size: 340px 340px; background-position: var(--fx, 30%) 0; clip-path: polygon(0 0, 100% 100%, 0 100%); border-bottom-left-radius: 4px; }
 .home h1 { background: var(--foil); background-size: 230% 100%; background-position: var(--fx, 30%) 0; -webkit-background-clip: text; background-clip: text; color: #f3dfbd; -webkit-text-fill-color: transparent; }
@@ -338,7 +338,7 @@ body.dragover .drop-sheet { box-shadow: inset 0 0 0 2px #ecd8b8; }
 @media (max-width: 899px) { .drop-sheet .hint { display: none; } }
 @media (min-width: 900px) {
   #empty { padding: 44px 44px 16px; }
-  .home { grid-template-columns: minmax(360px, 410px) 1fr; column-gap: 64px; align-items: start; }
+  .home { grid-template-columns: minmax(360px, 410px) minmax(0, 1fr); column-gap: 64px; align-items: start; }
   .home-side { position: sticky; top: 44px; }
   .drop-sheet { min-height: 530px; display: flex; flex-direction: column; padding: 44px 34px 30px; }
   .home h1 { font-size: 112px; }
@@ -751,6 +751,14 @@ body.inl-open .ovl .sel-box, body.inl-open .ovl .handle-dot, body.inl-open .ovl 
 .batch-files li, .batch-prog li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line2); border-radius: 8px; font-size: 14px; }
 .batch-files li > span:first-child, .batch-prog li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .batch-prog li { grid-template-columns: minmax(0, 1fr) auto; }
+.batch-files .merge-row { grid-template-columns: 22px minmax(0, 1fr) auto auto auto; gap: 2px; padding: 6px 4px 6px 10px; min-height: 58px; }
+.batch-files li .hint { margin: 0 !important; }
+.merge-row .ib { width: 40px; height: 44px; }
+.merge-row .mn { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.merge-row .mt { display: grid; gap: 1px; padding-right: 6px; }
+.merge-row .mname { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.merge-row .msize, .merge-count { color: var(--muted); font-size: 13px; }
+.merge-count { margin-left: 4px; }
 .batch-st.ok { color: var(--ok); font-weight: 600; } .batch-st.bad { color: var(--danger); font-weight: 600; }
 .batch-jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; margin: 6px 0 10px; }
 .batch-job { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 10px; cursor: pointer; }
@@ -900,6 +908,27 @@ body.night-pages .page { filter: invert(.91) hue-rotate(180deg) contrast(.96); }
   #main.has-sb #banner { left: calc(232px + 50% - 116px); }
 }
 
+/* the same panel along the top: always on a phone (a grid of all pages that drops from the top bar), by choice on a computer (one row) */
+#sbDock.turn svg { transform: rotate(90deg); }
+.sb-count { margin-left: auto; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+@media (max-width: 899px) {
+  #sidebar { left: 0; right: 0; bottom: auto; width: auto; max-height: min(68%, 560px); border-right: 0; border-bottom: 1px solid var(--line2); border-radius: 0 0 16px 16px; box-shadow: 0 14px 34px var(--shade); }
+  .sb-tab { font-size: 14px; padding: 11px 10px 12px; }
+  #sbDock { display: none; } #sbClose { width: 44px; height: 44px; }
+  .sb-body { padding: 10px 10px 16px; overscroll-behavior: contain; }
+  .sb-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; align-items: end; }
+  .sb-thumb { padding: 5px; gap: 5px; } .sb-img { width: 100%; min-height: 96px; }
+}
+@media (min-width: 900px) {
+  #sidebar:not(.top) .sb-count { display: none; }  #sidebar:not(.top) .sb-head { gap: 0; padding: 6px 4px 0 6px; } #sidebar:not(.top) .sb-tabs { gap: 0; margin-right: auto; }
+  #sidebar.top { left: 0; right: 0; bottom: auto; width: auto; height: 204px; border-right: 0; border-bottom: 1px solid var(--line); box-shadow: 0 2px 14px var(--shade); }
+  #sidebar.top .sb-body { overflow: auto; padding: 8px 10px; }
+  #sidebar.top .sb-pages { flex-direction: row; width: max-content; gap: 4px; align-items: flex-end; }
+  #sidebar.top .sb-thumb { width: auto; padding: 5px 7px; gap: 4px; } #sidebar.top .sb-img { width: auto; min-width: 70px; height: 108px; min-height: 0; } #sidebar.top .sb-img img { max-height: 108px; width: auto; }
+  #main.has-sb.sb-top #scroller { left: 0; top: 204px; } #main.has-sb.sb-top #banner { left: 50%; top: 212px; }
+}
+@media (max-width: 520px) { body.has-doc #top { gap: 2px; padding-left: 6px; padding-right: 6px; } body.has-doc #top .ib { width: 36px; height: 44px; } body.has-doc #top .cmd-btn { min-width: 0; } }
+
 /* Scanner Tap-to-Focus Ring & Session Tray */
 .cam-focus-ring { position: absolute; width: 68px; height: 68px; margin: -34px 0 0 -34px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; z-index: 6; box-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.35); animation: camFocusPop .72s cubic-bezier(.22,.61,.36,1) forwards; }
 @keyframes camFocusPop { 0% { transform: scale(1.45); opacity: 0; } 22% { transform: scale(.94); opacity: 1; } 70% { transform: scale(1); opacity: 1; } 100% { transform: scale(.92); opacity: 0; } }
@@ -922,7 +951,6 @@ body.night-pages .page { filter: invert(.91) hue-rotate(180deg) contrast(.96); }
 @media (max-width: 600px) { .upd-toast { left: 12px; right: 12px; justify-content: space-between; bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px)); } }
 /* Mobile UI polish (v1.6.4): decluttered top bar, clean propbar without clipped prose hints, PWA safe-area */
 @media (max-width: 899px) {
-  #btnSidebar { display: none !important; }
   #tabs { padding-bottom: var(--safe-b); }
 }
 @media (max-width: 640px) {
