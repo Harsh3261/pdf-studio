@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.1.6';
-import { S, emit } from './state.js?v=3.1.6';
-import { toast } from './ui.js?v=3.1.6';
-import { cornerEditor, quadArea, convex } from './corners.js?v=3.1.6';
-import { icon } from './icons.js?v=3.1.6';
-import { showEmpty, updateChrome } from './app.js?v=3.1.6';
-import { scrollToPage } from './viewer.js?v=3.1.6';
-import { detectQuad, detectCard, MIN_CARD, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.1.6';
-import * as Ocr from './ocr.js?v=3.1.6';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.1.7';
+import { S, emit } from './state.js?v=3.1.7';
+import { toast } from './ui.js?v=3.1.7';
+import { cornerEditor, quadArea, convex } from './corners.js?v=3.1.7';
+import { icon } from './icons.js?v=3.1.7';
+import { showEmpty, updateChrome } from './app.js?v=3.1.7';
+import { scrollToPage } from './viewer.js?v=3.1.7';
+import { detectQuad, detectCard, MIN_CARD, refineQuad, refineCard, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.1.7';
+import * as Ocr from './ocr.js?v=3.1.7';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -426,7 +426,7 @@ async function capture(how, sig, warn) {
       if (q) { // corners to the pixel on a 1400-px copy, as for photos
         const m = document.createElement('canvas'), km = Math.min(1, 1400 / Math.max(W, H)); m.width = Math.round(W * km); m.height = Math.round(H * km);
         m.getContext('2d').drawImage(c.big, 0, 0, m.width, m.height); const mid = m.getContext('2d').getImageData(0, 0, m.width, m.height); freeCanvas(m);
-        try { q = orderQuad(refineQuad(mid, q.map(([x, y]) => [x * km, y * km])).map(([x, y]) => [x / km, y / km])); } catch { }
+        try { q = orderQuad((scanKind.k === 'id' ? refineCard : refineQuad)(mid, q.map(([x, y]) => [x * km, y * km])).map(([x, y]) => [x / km, y / km])); } catch { }
       } else q = [[0, 0], [W, 0], [W, H], [0, H]];
       c.lastQuad = q;
       const [ow, oh] = outSize(q, OUT_SIDE, W, H), { flat, angle } = straighten(full, q, ow, oh);

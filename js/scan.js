@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.6';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.6';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.6';
-import { icon } from './icons.js?v=3.1.6';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.6';
-import { scrollToPage } from './viewer.js?v=3.1.6';
-import * as Live from './livescan.js?v=3.1.6';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.7';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.7';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.7';
+import { icon } from './icons.js?v=3.1.7';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.7';
+import { scrollToPage } from './viewer.js?v=3.1.7';
+import * as Live from './livescan.js?v=3.1.7';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -49,11 +49,45 @@ export function detectQuad(img, faint = true, min = 0.12) { // faint: also look 
 // an ID card (3.1.6): held further away it fills far less of the picture than a page does – looked for down to a fiftieth of it, and
 // then taken only when it has a card's shape (85.6 × 54 mm, some slant allowed)
 export const MIN_CARD = 0.02;
+const cardShaped = (q) => { const s = q.map((p, i) => Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1])), near = (a, b) => Math.min(a, b) / Math.max(a, b) > 0.72, r = (s[0] + s[2]) / (s[1] + s[3]), long = Math.max(r, 1 / r); return near(s[0], s[2]) && near(s[1], s[3]) && long > 1.25 && long < 2.05; };
+const cardOff = (q) => { const s = q.map((p, i) => Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1])), r = (s[0] + s[2]) / (s[1] + s[3]); return Math.abs(Math.log(Math.max(r, 1 / r) / 1.585)) + 0.5 * (Math.abs(Math.log(s[0] / s[2])) + Math.abs(Math.log(s[1] / s[3]))); }; // (how far from a card's shape)
+// (by its tint first: a shadow lying across the card and the rug is the stronger edge in brightness, and was taken for the card – 3.1.7)
 export function detectCard(img, faint = true) {
-  const big = detectQuad(img, false); if (big) return big;
-  const q = detectQuad(img, false, MIN_CARD);
-  if (q) { const s = q.map((p, i) => Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1])), near = (a, b) => Math.min(a, b) / Math.max(a, b) > 0.72, r = (s[0] + s[2]) / (s[1] + s[3]), long = Math.max(r, 1 / r); if (near(s[0], s[2]) && near(s[1], s[3]) && long > 1.25 && long < 2.05) return q; }
-  return faint ? detectQuad(img, true) : null;
+  const seen = []; for (const even of [true, false]) { const q = quadByTint(img, MIN_CARD, even); if (q && cardShaped(q)) { if (cardOff(q) < 0.1) return q; seen.push(q); } }
+  { const q = detectQuad(img, false, MIN_CARD); if (q && cardShaped(q)) seen.push(q); }
+  const nearest = () => seen.reduce((b, q) => cardOff(q) < cardOff(b) - 0.03 ? q : b);
+  // (nothing yet, or something not quite a card – a part in the ground's own colour left out: its faint outline is looked for too)
+  if (faint && (!seen.length || cardOff(nearest()) > 0.11)) { const f = quadByEdges(img); if (f && cardShaped(f)) { f.faint = true; seen.push(f); } }
+  return seen.length ? nearest() : null; // (the one nearest a card's shape)
+}
+// A card's corners to the pixel (3.1.7). Brightness misleads on a rough rug with a shadow over it: each side is laid where the colour
+// itself – brightness left out – changes from the card's to the ground's: of all lines near the side, the one that best parts the two.
+export function refineCard(img, q0) {
+  const q = orderQuad(q0), bright = refineQuad(img, q), plain = cardOff(bright) > cardOff(q) + 0.02 ? q : bright, w = img.width, h = img.height, d = img.data, side = (i) => Math.hypot(q[(i + 1) % 4][0] - q[i][0], q[(i + 1) % 4][1] - q[i][1]);
+  const R = Math.round(clamp(Math.max(side(0), side(1)) * 0.065, 8, 80)), N = 2 * R + 1, T = 72, mx = q.reduce((s, p) => s + p[0], 0) / 4, my = q.reduce((s, p) => s + p[1], 0) / 4, lines = [];
+  const med = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; };
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], L = side(i), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L; let nx = -ty, ny = tx; if (((a[0] + b[0]) / 2 - mx) * nx + ((a[1] + b[1]) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; }
+    const along = (t) => 0.09 + 0.82 * t / (T - 1), U = new Float32Array(T * N), W = new Float32Array(T * N), hw = Math.max(2, L * 0.82 / T / 2);
+    for (let t = 0; t < T; t++) for (let s = 0; s < N; s++) { // each spot averaged a little way along the side: the rug's grain goes, the edge stays
+      let r = 0, g = 0, bl = 0, n = 0; for (let e = -hw; e <= hw; e += 1.5) { const x = Math.round(a[0] + tx * (L * along(t) + e) + nx * (s - R)), y = Math.round(a[1] + ty * (L * along(t) + e) + ny * (s - R)); if (x < 0 || y < 0 || x >= w || y >= h) continue; const o = (y * w + x) * 4; r += d[o]; g += d[o + 1]; bl += d[o + 2]; n++; }
+      const sum = r + g + bl; if (n < 3 || sum < n * 45) { U[t * N + s] = NaN; continue; } U[t * N + s] = r / sum; W[t * N + s] = bl / sum;
+    }
+    const pick = (A, s0, s1) => { const v = []; for (let t = 0; t < T; t++) for (let s = s0; s < s1; s++) { const x = A[t * N + s]; if (!Number.isNaN(x) && !Number.isNaN(U[t * N + s])) v.push(x); } return v; };
+    const out = pick(U, Math.round(N * 0.82), N); if (out.length < T * 2) return plain; // (the card runs out of the picture there)
+    const gu = med(out), gw = med(pick(W, Math.round(N * 0.82), N)), far = (o) => Math.hypot(U[o] - gu, W[o] - gw), all = (s0, s1) => { const v = []; for (let t = 0; t < T; t++) for (let s = s0; s < s1; s++) { const x = far(t * N + s); if (!Number.isNaN(x)) v.push(x); } return v; };
+    const lo = med(all(Math.round(N * 0.82), N)), hi = med(all(0, Math.round(N * 0.22))); if (hi < 0.012 || hi < lo * 2.2) return plain; // (the same colour on both sides: the edge is left to brightness)
+    const th = (lo + hi) / 2, C = new Float32Array(T * (N + 1)); // C[t][k]: how well the first k steps are card and the rest ground
+    for (let t = 0; t < T; t++) { const v = (s) => { const x = far(t * N + s); return Number.isNaN(x) ? 0 : clamp((x - th) / (hi - lo), -0.5, 0.5); }; let c = 0; for (let s = 0; s < N; s++) c -= v(s); C[t * (N + 1)] = c; for (let s = 0; s < N; s++) C[t * (N + 1) + s + 1] = c += 2 * v(s); }
+    let best = null; const sc = (k0, k1) => { let m = 0; for (let t = 0; t < T; t++) { const k = clamp(k0 + (k1 - k0) * t / (T - 1), 0, N), f = Math.floor(k), o = t * (N + 1) + f; m += C[o] + (f < N ? (C[o + 1] - C[o]) * (k - f) : 0); } return m; };
+    const seek = (c0, c1, r, st) => { const K0 = c0, K1 = c1; for (let x = -r; x <= r; x += st) for (let y = -r; y <= r; y += st) { const k0 = K0 + x, k1 = K1 + y; if (k0 < 1 || k1 < 1 || k0 > N - 1 || k1 > N - 1) continue; const m = sc(k0, k1); if (!best || m > best.m) best = { m, k0, k1 }; } };
+    seek(N / 2, N / 2, N / 2, 3); if (!best) return plain; seek(best.k0, best.k1, 3, 1); seek(best.k0, best.k1, 1, 0.25);
+    if (best.m < T * N * 0.5 * 0.45) return plain; // (no clear parting)
+    const P = (t, k) => [a[0] + tx * L * along(t) + nx * (k - 0.5 - R), a[1] + ty * L * along(t) + ny * (k - 0.5 - R)]; lines.push([P(0, best.k0), P(T - 1, best.k1)]);
+  }
+  const res = [];
+  for (let i = 0; i < 4; i++) { const [a, b] = lines[(i + 3) % 4], [c, e] = lines[i], x1 = b[0] - a[0], y1 = b[1] - a[1], x2 = e[0] - c[0], y2 = e[1] - c[1], den = x1 * y2 - y1 * x2; if (Math.abs(den) < 1e-6) return plain; const k = ((c[0] - a[0]) * y2 - (c[1] - a[1]) * x2) / den; res.push([a[0] + x1 * k, a[1] + y1 * k]); }
+  return cardShaped(res) ? res : plain;
 }
 // a white page on a white desk (3.1.4): nothing to tell them apart by brightness or tint, but the page's outline is still there –
 // a hair of shadow, a faint step. Straight faint lines are gathered over the whole picture (each edge point votes for its line), and
@@ -118,9 +152,9 @@ export function quadByEdges(img) {
 }
 // a card on something rough and just as light (an ID card on carpet, 3.1.4): brightness says nothing there – its grain drowns the
 // edge – but the tint does: how far each spot's colour, brightness left out, is from the colour around the frame's edge
-function quadByTint(img, min) {
+function quadByTint(img, min, even) { // even: the light divided out (a shadow over half of it: the tint there is weaker, not another one)
   const w = img.width, h = img.height, d = img.data, n = w * h, U = new Float32Array(n), V = new Float32Array(n);
-  for (let i = 0, k = 0; i < n; i++, k += 4) { const y = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; U[i] = d[k + 2] - y; V[i] = d[k] - y; }
+  for (let i = 0, k = 0; i < n; i++, k += 4) { const y = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; const m = even ? 150 / Math.max(40, y) : 1; U[i] = (d[k + 2] - y) * m; V[i] = (d[k] - y) * m; }
   const r = Math.max(2, Math.round(Math.max(w, h) / 130)), u = boxBlur(U, w, h, r), v = boxBlur(V, w, h, r), us = [], vs = [];
   for (let x = 0; x < w; x += 2) for (const y of [1, h - 2]) { us.push(u[y * w + x]); vs.push(v[y * w + x]); }
   for (let y = 0; y < h; y += 2) for (const x of [1, w - 2]) { us.push(u[y * w + x]); vs.push(v[y * w + x]); }
@@ -700,7 +734,7 @@ function autoQuad() {
   let q = scanKind.k === 'id' ? detectCard(st.small) : detectQuad(st.small); st.found = !!q;
   if (!q) return inset(st.full.width, st.full.height);
   if (scanKind.k === 'book') q = spreadQuad(st.small, q); // (an open book: both pages)
-  const m = refineQuad(st.mid, q.map(([x, y]) => [x / st.ks * st.km, y / st.ks * st.km]));
+  const m = (scanKind.k === 'id' ? refineCard : refineQuad)(st.mid, q.map(([x, y]) => [x / st.ks * st.km, y / st.ks * st.km]));
   return m.map(([x, y]) => [x / st.km, y / st.km]);
 }
 export async function scanFiles(files) {
@@ -788,7 +822,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.1.6'), St = await import('./state.js?v=3.1.6');
+  const Ocr = await import('./ocr.js?v=3.1.7'), St = await import('./state.js?v=3.1.7');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -797,7 +831,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.1.6'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.1.7'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -902,7 +936,7 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.1.6');
+  const { cornerEditor } = await import('./corners.js?v=3.1.7');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -1070,7 +1104,8 @@ export function idPage(front, back) {
     const t = document.createElement('canvas'); t.width = img.width; t.height = img.height; t.getContext('2d').putImageData(img, 0, 0);
     const turn = img.height > img.width; // (a card photographed upright: laid on its long side)
     const iw = turn ? img.height : img.width, ih = turn ? img.width : img.height, w = cw, h = Math.round(cw * ih / iw), x = Math.round((W - w) / 2);
-    g.save(); if (turn) { g.translate(x + w / 2, top + h / 2); g.rotate(-Math.PI / 2); g.drawImage(t, -h / 2, -w / 2, h, w); } else g.drawImage(t, x, top, w, h); g.restore();
+    g.save(); g.beginPath(); { const r = cw * 3.18 / 85.6; if (g.roundRect) g.roundRect(x, top, w, h, r); else g.rect(x, top, w, h); } g.clip(); // (a card's corners are round: the table showed in them)
+    if (turn) { g.translate(x + w / 2, top + h / 2); g.rotate(-Math.PI / 2); g.drawImage(t, -h / 2, -w / 2, h, w); } else g.drawImage(t, x, top, w, h); g.restore();
     freeCanvas(t); return h;
   };
   const top = Math.round(1.25 * DPI), h1 = place(front, top); place(back, top + h1 + Math.round(0.5 * DPI));
@@ -1112,7 +1147,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.1.6').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.1.7').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
