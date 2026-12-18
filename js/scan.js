@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.3';
-import { S, emit, checkpoint } from './state.js?v=3.1.3';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.3';
-import { icon } from './icons.js?v=3.1.3';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.3';
-import { scrollToPage } from './viewer.js?v=3.1.3';
-import * as Live from './livescan.js?v=3.1.3';
+import { $, el, uid, clamp, freeCanvas, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.1.4';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.1.4';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.1.4';
+import { icon } from './icons.js?v=3.1.4';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.1.4';
+import { scrollToPage } from './viewer.js?v=3.1.4';
+import * as Live from './livescan.js?v=3.1.4';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -35,7 +35,7 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
   return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
 }
 // Find the document: the largest bright region (paper vs. background), its hull, the best quadrilateral. null = not found.
-export function detectQuad(img) {
+export function detectQuad(img, faint = true) { // faint: also look for a hardly visible outline (slower)
   const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 2), t = otsu(g);
   // first split: paper vs. background; if that lumps a light table in with the page, split again among the bright pixels
   const q1 = quadAt(g, w, h, t); if (q1) return q1;
@@ -43,7 +43,83 @@ export function detectQuad(img) {
   if (bright.length >= 100) { const t2 = otsu(bright); if (t2 > t + 8) { const q2 = quadAt(g, w, h, t2); if (q2) return q2; } }
   // a page or card about as light as what it lies on (a red card on a grey desk, 2.44.9): how far each pixel's colour is
   // from the colour around the frame's edge
-  return quadByColour(img);
+  const q = quadByColour(img) || quadByTint(img); if (q || !faint) return q;
+  const f = quadByEdges(img); if (f) f.faint = true; return f;
+}
+// a white page on a white desk (3.1.4): nothing to tell them apart by brightness or tint, but the page's outline is still there –
+// a hair of shadow, a faint step. Straight faint lines are gathered over the whole picture (each edge point votes for its line), and
+// the four that meet as a page, are there along most of their length and stop at the corners are taken.
+export function quadByEdges(img) {
+  const w = img.width, h = img.height, g = boxBlur(boxBlur(gray(img), w, h, 1), w, h, 1), n = w * h, gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n), some = [];
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g[i + 1] - g[i - 1]) * 2 + g[i + 1 - w] - g[i - 1 - w] + g[i + 1 + w] - g[i - 1 + w], b = (g[i + w] - g[i - w]) * 2 + g[i + w - 1] - g[i - w - 1] + g[i + w + 1] - g[i - w + 1]; gx[i] = a / 4; gy[i] = b / 4; mag[i] = Math.hypot(a, b) / 4; if (!(i % 7)) some.push(mag[i]); }
+  some.sort((a, b) => a - b); const t = Math.max(0.9, some[some.length >> 1] * 2.2);
+  const NT = 120, off = Math.ceil(Math.hypot(w, h)), NR = off + 1, acc = new Float32Array(NT * NR), cs = [], sn = [], ori = new Int16Array(n).fill(-1); // (rho in steps of 2 px, −off…off)
+  for (let k = 0; k < NT; k++) { cs.push(Math.cos(k * Math.PI / NT)); sn.push(Math.sin(k * Math.PI / NT)); }
+  for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) {
+    const i = y * w + x, m = mag[i]; if (m < t) continue;
+    const ux = gx[i] / m, uy = gy[i] / m, j = Math.round(uy) * w + Math.round(ux); if (mag[i + j] > m || mag[i - j] >= m) continue; // (the ridge of the edge only)
+    let a = Math.atan2(uy, ux); if (a < 0) a += Math.PI; const k0 = Math.round(a / Math.PI * NT) % NT; ori[i] = k0;
+    const v = Math.min(1, m / (t * 2.5)) * 0.5 + 0.5; for (let d = -2; d <= 2; d++) { const k = (k0 + d + NT) % NT, r = Math.round((x * cs[k] + y * sn[k] + off) / 2); acc[k * NR + r] += v; }
+  }
+  const at = (k, r) => r < 0 || r >= NR ? 0 : acc[k * NR + r], need = Math.min(w, h) * 0.16, peaks = [];
+  for (let k = 0; k < NT; k++) for (let r = 1; r < NR - 1; r++) { const v = at(k, r) + 0.5 * (at(k, r - 1) + at(k, r + 1)); if (v > need) peaks.push([v, k, r * 2 - off]); }
+  peaks.sort((a, b) => b[0] - a[0]); const L = [], share = [0, 0]; // (up to 14 lines near level and 14 near upright: rows of text must not crowd the sides out)
+  for (const [v, k, r] of peaks) { const up = k < NT / 4 || k >= NT * 3 / 4 ? 1 : 0; if (share[up] >= 14) continue; if (L.some(q => { let dk = Math.abs(q.k - k), rr = r; if (dk > NT / 2) { dk = NT - dk; rr = -r; } return dk <= 5 && Math.abs(q.r - rr) < 9; })) continue; L.push({ v, k, r, c: cs[k], s: sn[k] }); share[up]++; }
+  if (L.length < 4) return null;
+  // each line laid exactly through its own edge points (a degree off runs several pixels astray along a side)
+  const ep = []; for (let i = 0; i < n; i++) if (ori[i] >= 0) ep.push(i);
+  for (const l of L) for (let it = 0; it < 2; it++) {
+    let m = 0, sx = 0, sy = 0; const on = []; for (const i of ep) { const x = i % w, y = (i - x) / w; if (Math.abs(x * l.c + y * l.s - l.r) > (it ? 2 : 4)) continue; let dk = Math.abs(ori[i] - l.k); if (dk > NT / 2) dk = NT - dk; if (dk > 5) continue; on.push(x, y); m++; sx += x; sy += y; }
+    if (m < 12) break; sx /= m; sy /= m; let xx = 0, yy = 0, xy = 0; for (let q = 0; q < on.length; q += 2) { const a = on[q] - sx, b = on[q + 1] - sy; xx += a * a; yy += b * b; xy += a * b; }
+    const th = 0.5 * Math.atan2(2 * xy, xx - yy) + Math.PI / 2; let c = Math.cos(th), s = Math.sin(th); if (c * l.c + s * l.s < 0) { c = -c; s = -s; } if (c * l.c + s * l.s < 0.985) break; l.c = c; l.s = s; l.r = sx * c + sy * s;
+  }
+  const meet = (a, b) => { const d = a.c * b.s - a.s * b.c; return Math.abs(d) < 0.5 ? null : [(a.r * b.s - b.r * a.s) / d, (a.c * b.r - b.c * a.r) / d]; };
+  const hitAt = (l, x, y) => { for (let d = -2; d <= 2; d++) { const X = Math.round(x + l.c * d), Y = Math.round(y + l.s * d); if (X < 3 || Y < 3 || X > w - 4 || Y > h - 4) continue; const o = ori[Y * w + X]; if (o < 0) continue; let dk = Math.abs(o - l.k); if (dk > NT / 2) dk = NT - dk; if (dk <= 10) return 1; } return 0; };
+  const inside = (p) => p[0] > -w * 0.01 && p[1] > -h * 0.01 && p[0] < w * 1.01 && p[1] < h * 1.01;
+  // how much of a side is there between two corners, and how much of the line goes on past them
+  const memo = new Map(), side = (l, li, a, b) => { const key = li + '|' + (a[0] | 0) + ',' + (a[1] | 0) + '|' + (b[0] | 0) + ',' + (b[1] | 0); let m = memo.get(key); if (m) return m; const len = Math.hypot(b[0] - a[0], b[1] - a[1]), N = Math.max(12, Math.min(60, Math.round(len / 4))); let s = 0, third = [0, 0, 0]; for (let i = 0; i < N; i++) { const f = (i + 0.5) / N, q = hitAt(l, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f); s += q; third[Math.floor(f * 3)] += q; }
+    let ex = 0, en = 0; for (const [p, q] of [[a, b], [b, a]]) for (let i = 2; i <= 9; i++) { const f = -i * 0.02 * 1.2, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) continue; en++; ex += hitAt(l, x, y); }
+    m = { s: s / N, low: Math.min(...third) / (N / 3), ex: en ? ex / en : 0 }; memo.set(key, m); return m; };
+  const par = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { let dk = Math.abs(L[i].k - L[j].k), r2 = L[j].r; if (dk > NT / 2) { dk = NT - dk; r2 = -r2; } if (dk <= 16 && Math.abs(L[i].r - r2) > Math.min(w, h) * 0.22) par.push([i, j]); }
+  let best = null;
+  for (let p = 0; p < par.length; p++) for (let q = p + 1; q < par.length; q++) {
+    const [a, b] = par[p], [c, d] = par[q]; if (a === c || a === d || b === c || b === d) continue;
+    let dk = Math.abs(L[a].k - L[c].k); if (dk > NT / 2) dk = NT - dk; if (dk < NT * 0.36) continue; // (the two pairs cross at 65° or more)
+    const P = [meet(L[a], L[c]), meet(L[a], L[d]), meet(L[b], L[d]), meet(L[b], L[c])]; if (P.some(x => !x || !inside(x))) continue;
+    const ar = area(P) / (w * h); if (ar < 0.14 || ar > 0.97) continue; if (best && ar * 1.0 <= best.score) continue;
+    const S = [side(L[a], a, P[0], P[1]), side(L[d], d, P[1], P[2]), side(L[b], b, P[2], P[3]), side(L[c], c, P[3], P[0])];
+    const lo = Math.min(...S.map(x => x.s)), mean = S.reduce((x, y) => x + y.s, 0) / 4, ex = S.reduce((x, y) => x + y.ex, 0) / 4; if (lo < 0.5 || mean < 0.66 || Math.min(...S.map(x => x.low)) < 0.25 || ex > 0.45) continue;
+    const score = ar * mean * (1 - 0.6 * ex); if (!best || score > best.score) best = { score, P, mean, ex };
+  }
+  // three sides seen, the fourth without any shadow (the light comes from there): it is where the two sides beside it stop
+  if (!best) for (const [a, b] of par) for (let c = 0; c < L.length; c++) {
+    if (c === a || c === b) continue; let dk = Math.abs(L[a].k - L[c].k); if (dk > NT / 2) dk = NT - dk; if (dk < NT * 0.36) continue;
+    const A = meet(L[a], L[c]), B = meet(L[b], L[c]); if (!A || !B || !inside(A) || !inside(B)) continue;
+    const base = side(L[c], c, A, B); if (base.s < 0.75 || base.low < 0.4 || base.ex > 0.35) continue;
+    const end = (l, p, dir) => { let last = 0, hits = 0, N = 0; for (let d = 4; d < off; d += 3) { const x = p[0] - l.s * dir * d, y = p[1] + l.c * dir * d; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) return null; if (hitAt(l, x, y)) { last = d; hits++; } N++; if (d - last > 30) break; } return last > Math.max(w, h) * 0.2 && hits / Math.max(1, last / 3) > 0.7 ? [p[0] - l.s * dir * last, p[1] + l.c * dir * last] : null; };
+    for (const dir of [1, -1]) {
+      const same = L[a].c * L[b].c + L[a].s * L[b].s >= 0 ? dir : -dir, E = end(L[a], A, dir), F = E && end(L[b], B, same); if (!F) continue;
+      const ux = F[0] - E[0], uy = F[1] - E[1], vx = B[0] - A[0], vy = B[1] - A[1], cosv = (ux * vx + uy * vy) / Math.hypot(ux, uy) / Math.hypot(vx, vy); if (cosv < 0.975) continue; // (the missing side runs about level with the one across from it)
+      const P = [A, B, F, E], ar = area(P) / (w * h); if (ar < 0.16 || ar > 0.95) continue; const score = ar * base.s * (1 - 0.6 * base.ex); if (!best || score > best.score) best = { score, P };
+    }
+  }
+  if (!best) return null;
+  const o = orderQuad(best.P); for (let i = 0; i < 4; i++) if (cross(o[i], o[(i + 1) % 4], o[(i + 2) % 4]) <= 0) return null;
+  return o;
+}
+// a card on something rough and just as light (an ID card on carpet, 3.1.4): brightness says nothing there – its grain drowns the
+// edge – but the tint does: how far each spot's colour, brightness left out, is from the colour around the frame's edge
+function quadByTint(img) {
+  const w = img.width, h = img.height, d = img.data, n = w * h, U = new Float32Array(n), V = new Float32Array(n);
+  for (let i = 0, k = 0; i < n; i++, k += 4) { const y = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; U[i] = d[k + 2] - y; V[i] = d[k] - y; }
+  const r = Math.max(2, Math.round(Math.max(w, h) / 130)), u = boxBlur(U, w, h, r), v = boxBlur(V, w, h, r), us = [], vs = [];
+  for (let x = 0; x < w; x += 2) for (const y of [1, h - 2]) { us.push(u[y * w + x]); vs.push(v[y * w + x]); }
+  for (let y = 0; y < h; y += 2) for (const x of [1, w - 2]) { us.push(u[y * w + x]); vs.push(v[y * w + x]); }
+  const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; }, mu = med(us), mv = med(vs), g = new Uint8ClampedArray(n);
+  for (let i = 0; i < n; i++) g[i] = Math.min(255, 5 * Math.hypot(u[i] - mu, v[i] - mv));
+  const t = otsu(g); if (t < 25) return null;
+  for (const th of [t, t * 0.75, t * 0.55]) { const q = quadAt(g, w, h, th); if (q) return q; }
+  return null;
 }
 function quadByColour(img) {
   const w = img.width, h = img.height, d = img.data, rs = [], gs = [], bs = [];
@@ -105,6 +181,34 @@ function quadAt(g, w, h, t) {
 // printed near the edge gives a stronger step, but it lies inside the paper's border and steps the other way at its top.
 // (A page darker than what it lies on falls back to the strongest step either way.)
 export function refineQuad(img, q, why) {
+  const out = refineStrong(img, q, why); return out === q ? refineFaint(img, q) : out;
+}
+// the same for an outline too faint for that (a white page on white): along each side the picture is averaged a little way along the
+// edge, which brings the step out of the grain; the strongest step from page to shadow is the edge
+function refineFaint(img, q) {
+  const w = img.width, h = img.height, g = gray(img), R = Math.max(8, Math.round(Math.max(w, h) / 90)), lines = [], mx = q.reduce((s, p) => s + p[0], 0) / 4, my = q.reduce((s, p) => s + p[1], 0) / 4;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L; let nx = -ty, ny = tx; if (((a[0] + b[0]) / 2 - mx) * nx + ((a[1] + b[1]) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; }
+    let pts = [];
+    for (let k = 0; k < 44; k++) {
+      const f = 0.04 + 0.92 * k / 43, px = a[0] + (b[0] - a[0]) * f, py = a[1] + (b[1] - a[1]) * f, prof = [];
+      for (let s = -R - 3; s <= R + 3; s++) { let v = 0, n = 0; for (let t = -9; t <= 9; t += 1.5) { const x = Math.round(px + nx * s + tx * t), y = Math.round(py + ny * s + ty * t); if (x < 0 || y < 0 || x >= w || y >= h) continue; v += g[y * w + x]; n++; } prof.push(n > 6 ? v / n : NaN); }
+      let bv = 0.8, bs = null; for (let j = 3; j < prof.length - 3; j++) { const d = (prof[j - 1] + prof[j - 2] + prof[j - 3] - prof[j + 1] - prof[j + 2] - prof[j + 3]) / 3; if (d > bv) { bv = d; bs = j - R - 3; } }
+      if (bs != null) pts.push([px + nx * bs, py + ny * bs]);
+    }
+    if (pts.length < 14) return q;
+    let fit = null;
+    for (let it = 0; it < 5; it++) {
+      const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length; let xx = 0, yy = 0, xy = 0; for (const [x, y] of pts) { xx += (x - cx) ** 2; yy += (y - cy) ** 2; xy += (x - cx) * (y - cy); }
+      const ang = 0.5 * Math.atan2(2 * xy, xx - yy); fit = { p: [cx, cy], d: [Math.cos(ang), Math.sin(ang)] };
+      const off = pts.map((p) => Math.abs((p[0] - cx) * -fit.d[1] + (p[1] - cy) * fit.d[0])), lim = Math.max(1.2, [...off].sort((m, n) => m - n)[off.length >> 1] * 2.2), keep = pts.filter((_, j) => off[j] <= lim); if (keep.length === pts.length || keep.length < 10) break; pts = keep;
+    }
+    lines.push(fit);
+  }
+  const out = []; for (let i = 0; i < 4; i++) { const u = lines[(i + 3) % 4], v = lines[i], den = u.d[0] * v.d[1] - u.d[1] * v.d[0]; if (Math.abs(den) < 0.2) return q; const t = ((v.p[0] - u.p[0]) * v.d[1] - (v.p[1] - u.p[1]) * v.d[0]) / den, c = [u.p[0] + u.d[0] * t, u.p[1] + u.d[1] * t]; if (Math.hypot(c[0] - q[i][0], c[1] - q[i][1]) > R * 2.2) return q; out.push(c); }
+  return out;
+}
+function refineStrong(img, q, why) {
   const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 1), R = Math.hypot(w, h) * 0.02;
   const at = (x, y) => { const xi = clamp(Math.round(x), 0, w - 1), yi = clamp(Math.round(y), 0, h - 1); return g[yi * w + xi]; };
   const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
@@ -463,11 +567,14 @@ export const MODES = [['autocolor', 'Auto'], ['auto', 'Bright white'], ['color',
 export const ADJ0 = { brightness: 0, contrast: 0, shadows: 0, highlights: 0, saturation: 0, warmth: 0, sharpness: 0 };
 export const ADJ_SLIDERS = [['brightness', 'Brightness', -1, 1], ['contrast', 'Contrast', -1, 1], ['shadows', 'Shadows', -1, 1], ['highlights', 'Highlights', -1, 1], ['saturation', 'Colour', -1, 1], ['warmth', 'Warmth', -1, 1], ['sharpness', 'Sharpness', 0, 1]];
 export const neutralAdj = (a) => !a || ADJ_SLIDERS.every(([k]) => !a[k]);
-const loadAdj = () => { try { const a = JSON.parse(localStorage.getItem('pdfstudio.scanAdj') || 'null'); return a ? { ...ADJ0, ...a } : { ...ADJ0 }; } catch { return { ...ADJ0 }; } };
+// the sliders belong to the photo they were moved for: each new photo starts with none (3.1.4: they were kept and laid over every
+// photo after it, even with Original – pictures came out dull for no reason to be seen)
+try { localStorage.removeItem('pdfstudio.scanAdj'); } catch { }
+export const cleanAdj = () => { Object.assign(prefs.adj, ADJ0); };
 // the default for everyone: Auto (colour kept) – once, a page look remembered from before 2.44.0 is moved to it (the old
 // default whitened colours); after that, the last choice is kept (Settings › Default scan filter, or any preset chosen)
-export const prefs = { mode: (() => { try { let m = localStorage.getItem('pdfstudio.scanMode'); if (!localStorage.getItem('pdfstudio.scanMode2')) { localStorage.setItem('pdfstudio.scanMode2', '1'); if (!m || m === 'auto') { m = 'autocolor'; localStorage.setItem('pdfstudio.scanMode', m); } } return MODES.some(([k]) => k === m) ? m : 'autocolor'; } catch { return 'autocolor'; } })(), contrast: 0.5, sharpen: 0.5, adj: loadAdj() };
-export function rememberLook() { try { localStorage.setItem('pdfstudio.scanMode', prefs.mode); localStorage.setItem('pdfstudio.scanAdj', JSON.stringify(prefs.adj)); } catch { } }
+export const prefs = { mode: (() => { try { let m = localStorage.getItem('pdfstudio.scanMode'); if (!localStorage.getItem('pdfstudio.scanMode2')) { localStorage.setItem('pdfstudio.scanMode2', '1'); if (!m || m === 'auto') { m = 'autocolor'; localStorage.setItem('pdfstudio.scanMode', m); } } return MODES.some(([k]) => k === m) ? m : 'autocolor'; } catch { return 'autocolor'; } })(), contrast: 0.5, sharpen: 0.5, adj: { ...ADJ0 } };
+export function rememberLook() { try { localStorage.setItem('pdfstudio.scanMode', prefs.mode); } catch { } }
 // a preset: one of the clean-ups, with its own touch
 export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   const adj = opts.adj === undefined ? prefs.adj : opts.adj;
@@ -512,13 +619,15 @@ export function finish(img, a) {
 export function lookControls({ change, before, chip = 'cam-chip', look = prefs }) {
   const box = el('div', { class: 'look', role: 'group', 'aria-label': 'Look of the page' });
   const modes = el('div', { class: 'cam-modes look-modes', role: 'group', 'aria-label': 'Preset' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: chip, 'data-mode': k, 'aria-pressed': String(look.mode === k), text: l, onclick: () => {
-    look.mode = k; if (look === prefs) rememberLook(); modes.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === k))); syncBw(); change(); } })));
+    look.mode = k; if (k === 'original') { Object.assign(look.adj, ADJ0); for (const x in sl) { sl[x].r.value = 0; sl[x].show(); } moved(); } // (Original: the photo as taken, nothing on top)
+    if (look === prefs) rememberLook(); modes.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === k))); syncBw(); change(); } })));
   const fade = () => { modes.classList.toggle('more-l', modes.scrollLeft > 4); modes.classList.toggle('more-r', modes.scrollLeft + modes.clientWidth < modes.scrollWidth - 4); }; // (more to the side: the edge fades)
   modes.addEventListener('scroll', fade, { passive: true }); if (window.ResizeObserver) new ResizeObserver(fade).observe(modes);
   const sl = {};
+  const moved = () => { box.classList.toggle('adjusted', !neutralAdj(look.adj)); }; // (a dot on Adjust while any slider is off zero)
   const panel = el('div', { class: 'look-adj', hidden: '' }, ...ADJ_SLIDERS.map(([k, label, lo, hi]) => {
     const out = el('output', { class: 'look-val' }); const r = el('input', { type: 'range', min: lo * 100, max: hi * 100, step: 1, value: Math.round((look.adj[k] || 0) * 100), 'aria-label': label, 'data-adj': k });
-    const show = () => { const v = +r.value; out.textContent = v > 0 && lo < 0 ? '+' + v : String(v); };
+    const show = () => { const v = +r.value; out.textContent = v > 0 && lo < 0 ? '+' + v : String(v); moved(); };
     let t; r.addEventListener('input', () => { look.adj[k] = +r.value / 100; show(); clearTimeout(t); t = setTimeout(() => { if (look === prefs) rememberLook(); change(); }, 60); });
     r.addEventListener('dblclick', () => { r.value = 0; look.adj[k] = 0; show(); if (look === prefs) rememberLook(); change(); }); // (a double tap puts one back)
     show(); sl[k] = { r, show };
@@ -588,7 +697,7 @@ function autoQuad() {
 export async function scanFiles(files) {
   const f = [...files].find(x => x.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(x.name)); if (!f) return;
   busy('Finding the page…');
-  try { releaseScan(); const p = await loadPhoto(f); st = { ...p, ...prefs }; st.quad = autoQuad(); }
+  try { releaseScan(); const p = await loadPhoto(f); if (!scanKind.front) cleanAdj(); st = { ...p, ...prefs }; st.quad = autoQuad(); }
   catch (e) { toast(`That photo could not be read${/heic|heif/i.test(f.name) ? ' – pick it from Photos so the phone converts it' : ''}.`, true); return; }
   finally { busy(null); }
   cropStage();
@@ -663,7 +772,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.1.3'), St = await import('./state.js?v=3.1.3');
+  const Ocr = await import('./ocr.js?v=3.1.4'), St = await import('./state.js?v=3.1.4');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -672,7 +781,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.1.3'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.1.4'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -689,14 +798,17 @@ export async function adjustPage(e) {
   if (!srcImg) { toast('The page’s picture could not be read on this device.', true); return; }
   const look = { mode: e.look?.mode || (e.scan ? 'autocolor' : 'original'), contrast: e.look?.contrast ?? 0.5, sharpen: e.look?.sharpen ?? 0.5, adj: { ...ADJ0, ...(e.look?.adj || {}) } };
   const n = S.pages.indexOf(e) + 1;
-  const pk = Math.min(1, 900 / Math.max(srcImg.width, srcImg.height));
-  const small = (() => { const a = document.createElement('canvas'); a.width = srcImg.width; a.height = srcImg.height; a.getContext('2d').putImageData(srcImg, 0, 0); const b = document.createElement('canvas'); b.width = Math.round(srcImg.width * pk); b.height = Math.round(srcImg.height * pk); const g = b.getContext('2d', { willReadFrequently: true }); g.drawImage(a, 0, 0, b.width, b.height); const out = g.getImageData(0, 0, b.width, b.height); freeCanvas(a); freeCanvas(b); return out; })();
+  let geom = null, pk = 1, small = null; const shrink = () => { pk = Math.min(1, 900 / Math.max(srcImg.width, srcImg.height)); small = (() => { const a = document.createElement('canvas'); a.width = srcImg.width; a.height = srcImg.height; a.getContext('2d').putImageData(srcImg, 0, 0); const b = document.createElement('canvas'); b.width = Math.round(srcImg.width * pk); b.height = Math.round(srcImg.height * pk); const g = b.getContext('2d', { willReadFrequently: true }); g.drawImage(a, 0, 0, b.width, b.height); const out = g.getImageData(0, 0, b.width, b.height); freeCanvas(a); freeCanvas(b); return out; })(); }; shrink();
   openSheet(`Adjust page ${n}`, (b) => {
     const prev = el('canvas', { class: 'scan-prev', 'data-scan': 'adjust-prev' }); prev.width = small.width; prev.height = small.height;
     let t; const show = () => { clearTimeout(t); t = setTimeout(() => { try { prev.getContext('2d').putImageData(enhance(small, look.mode, look.contrast, look.sharpen, { adj: look.adj }), 0, 0); } catch { } }, 30); };
     const ctl = lookControls({ change: show, before: (on) => { clearTimeout(t); if (on) prev.getContext('2d').putImageData(small, 0, 0); else show(); }, chip: 'tg', look });
     const others = S.pages.filter(p => p !== e && p.look?.src);
-    b.append(el('div', { class: 'scan-box' }, prev), el('p', { class: 'hint', text: e.look?.src ? 'Changed from the page’s picture as it was taken – nothing is lost, and it can be changed again.' : 'Changed from the page’s picture as it is now.' }), ctl,
+    const edgeB = el('button', { type: 'button', class: 'btn', 'data-act': 'look-edges', html: icon('crop') + '<span>Corners</span>', title: 'Move the page’s corners and straighten it again', onclick: async () => {
+      let r = null; try { r = await editEdges(e); } catch (er) { toast('The page could not be straightened: ' + (er.message || er), true); } if (!r) return;
+      if (geom?.frame.canvas && geom.frame.canvas !== r.frame.canvas) freeCanvas(geom.frame.canvas); geom = r; srcImg = r.flat; shrink(); prev.width = small.width; prev.height = small.height; show(); toast('Straightened from your corners – tap Apply to keep it.');
+    } });
+    b.append(el('div', { class: 'scan-box' }, prev), el('p', { class: 'hint', text: e.look?.src ? 'Changed from the page’s picture as it was taken – nothing is lost, and it can be changed again.' : 'Changed from the page’s picture as it is now.' }), el('div', { class: 'row' }, edgeB), ctl,
       el('div', { class: 'save-actions' },
         others.length ? el('button', { type: 'button', class: 'btn big', 'data-act': 'look-all', text: `Apply to all ${others.length + 1} scanned pages`, onclick: () => apply([e, ...others]) }) : null,
         el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'look-apply', html: icon('check') + '<span>Apply</span>', onclick: () => apply([e]) })));
@@ -709,6 +821,7 @@ export async function adjustPage(e) {
       checkpoint();
       for (const p of pages) {
         const bo = p.objs.find(o => o.base && o.type === 'image'); if (!bo) continue;
+        if (p === e && geom) { await applyEdges(e, geom, { mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: { ...look.adj } }); geom = null; done++; continue; }
         const img = p === e ? srcImg : await imageOf(p.look?.src || bo.asset).catch(() => null); if (!img) { failed++; continue; }
         const make = (scale) => { try { return enhance(img, look.mode, look.contrast, look.sharpen, { adj: look.adj, scale }); } catch (er) { if (scale > 1 && er instanceof RangeError) return null; throw er; } };
         const res = (look.mode === 'bw' ? make(2) : null) || make(1);
@@ -752,8 +865,60 @@ export async function reapplyFilterToPages(entries, mode, qOverride) {
   if (done) { emit('pages'); S.dirty = true; updateChrome(); }
   return done;
 }
-export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true } = {}) {
+// ---------- the whole picture a page was cut from (3.1.4) ----------
+// kept with the page while the app is open, so its corners can be moved again at any time (Adjust scan, or the pages taken in the
+// camera). Not written into the saved file. Together at most about 90 MB: then the oldest are let go.
+async function keepFrame(f) {
+  if (!f) return null; if (f.id) return f;
+  try {
+    const blob = await new Promise(r => f.canvas.toBlob(r, 'image/jpeg', 0.86)); if (!blob) return null;
+    const id = uid('a'); S.assets.set(id, { id, blob, url: URL.createObjectURL(blob), mime: 'image/jpeg', w: f.canvas.width, h: f.canvas.height, frame: true });
+    const all = [...S.assets.values()].filter(a => a.frame); let sum = all.reduce((n, a) => n + a.blob.size, 0); while (sum > 90e6 && all.length > 1) { const a = all.shift(); sum -= a.blob.size; URL.revokeObjectURL(a.url); S.assets.delete(a.id); }
+    return { id, quad: f.quad.map(p => p.slice()), turn: f.turn || 0 };
+  } catch { return null; }
+}
+// the corners of a page already added, moved by hand: on the whole picture it was cut from where that is still here, else on the page's
+// own picture. → { flat, frame } or null (cancelled)
+export async function editEdges(e, host) {
+  const base = e?.objs?.find(o => o.base && o.type === 'image'); if (!base) return null;
+  let f = e.look?.frame && S.assets.get(e.look.frame.id) ? e.look.frame : null, img = null;
+  busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
+  if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
+  const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
+  const { cornerEditor } = await import('./corners.js?v=3.1.4');
+  const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
+  return new Promise((res, rej) => {
+    let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
+    const ed = cornerEditor(own || host, { canvas: c, quad: f ? f.quad : [[0, 0], [W, 0], [W, H], [0, H]],
+      closed: () => { window.removeEventListener('keydown', esc, true); own?.remove(); setTimeout(() => { if (!set) { freeCanvas(c); res(null); } }, 0); },
+      done: (q) => { set = true; busy('Straightening…'); setTimeout(() => { try {
+        const [ow, oh] = outSize(q, OUT_SIDE, W, H); let { flat } = straighten(img, q, ow, oh); for (let k = 0; k < (f?.turn || 0); k++) flat = turnImage(flat, 1);
+        // (no whole picture: the page's own picture is now the whole one)
+        res({ flat, frame: { ...(f ? { id: f.id } : { canvas: c }), quad: q, turn: f?.turn || 0 } });
+      } catch (er) { rej(er); } finally { busy(null); } }, 20); } });
+  });
+}
+// a page cut anew: its picture, its size, and its words (read again)
+export async function applyEdges(e, r, look = null) {
+  const bo = e.objs.find(o => o.base && o.type === 'image'), L = look || { mode: e.look?.mode || (e.scan ? 'autocolor' : 'original'), contrast: e.look?.contrast ?? 0.5, sharpen: e.look?.sharpen ?? 0.5, adj: { ...ADJ0, ...(e.look?.adj || {}) } }, bw = L.mode === 'bw';
+  busy('Applying…');
+  try {
+    const out = (bw ? (() => { try { return enhance(r.flat, L.mode, L.contrast, L.sharpen, { adj: L.adj, scale: 2 }); } catch { return null; } })() : null) || enhance(r.flat, L.mode, L.contrast, L.sharpen, { adj: L.adj });
+    const enc = await encodeImg(out, bw ? 'image/png' : 'image/jpeg', OUT_Q), src = await encodeImg(r.flat, 'image/jpeg', 0.92), frame = await keepFrame(r.frame); if (!enc || !src) throw new Error('this device ran out of memory for the picture');
+    if (r.frame.canvas) freeCanvas(r.frame.canvas);
+    checkpoint();
+    const id = uid('a'), sid = uid('a'); S.assets.set(id, { id, ...enc, ...(bw ? { bw: true } : {}) }); S.assets.set(sid, { id: sid, ...src, source: true });
+    const B = e.blank, whole = B && bo.rect[0] < 2 && bo.rect[1] < 2 && bo.rect[2] > B.w - 2 && bo.rect[3] > B.h - 2;
+    if (whole) { const [pw, ph] = pageFor(r.flat.width, r.flat.height), kx = pw / B.w, ky = ph / B.h; for (const o of e.objs) if (o !== bo && o.rect) o.rect = [o.rect[0] * kx, o.rect[1] * ky, o.rect[2] * kx, o.rect[3] * ky]; e.blank = { ...B, w: pw, h: ph }; bo.rect = [0, 0, pw, ph]; }
+    else { const [x0, y0, x1, y1] = bo.rect, k = Math.min((x1 - x0) / r.flat.width, (y1 - y0) / r.flat.height), w = r.flat.width * k, h = r.flat.height * k; bo.rect = [(x0 + x1 - w) / 2, (y0 + y1 - h) / 2, (x0 + x1 + w) / 2, (y0 + y1 + h) / 2]; }
+    bo.asset = id; e.look = { ...(e.look || {}), src: sid, ...L, adj: { ...L.adj }, frame }; if (!frame) delete e.look.frame;
+    if (e.ocr || e.ocrTried) { delete e.ocr; delete e.ocrTried; setTimeout(() => readScans(), 600); }
+    resetCaches(); emit('pages'); S.dirty = true; updateChrome();
+  } finally { busy(null); }
+}
+export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true, frame = null } = {}) {
   const pre = arguments[4] && arguments[4].enhanced;
+  const framed = keepFrame(frame); // (written while the page is cleaned, not after)
   // the page picture → PNG / JPEG. Black & white is made at up to twice the photo's resolution; if this device has
   // not the memory for that (the picture cannot be made, or the browser cannot encode it), it is made again at the
   // photo's own resolution instead of failing (2.40.1)
@@ -773,7 +938,7 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
   // the straightened picture, as taken, kept with the page: its look can be changed later from it, nothing lost (2.43.7)
   let look = null;
-  try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; } } catch { }
+  try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; const fr = await framed; if (fr) look.frame = fr; } } catch { }
   const [pw, ph] = pageFor(cw, ch);
   const fresh = !S.pages.length;
   if (fresh) startDoc('Scan.pdf'); else checkpoint();
@@ -787,14 +952,14 @@ async function addPage() {
   busy('Cleaning up the page…');
   try {
     await new Promise(r => setTimeout(r, 20));
-    const got = await addScanned(flat, st.mode, st.contrast, st.sharpen);
+    const got = await addScanned(flat, st.mode, st.contrast, st.sharpen, { frame: { canvas: st.canvas, quad: st.quad, turn: 0 } });
     releaseScan();
     if (got.front) { // an ID card's front: kept until its back is scanned
       openSheet('Front of the card kept', (b) => {
         b.append(el('p', { class: 'hint', text: 'Now turn the card over and scan its back – both sides go on one page, at the card’s true size.' }),
           el('div', { class: 'save-actions' },
             el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-back-side', html: icon('image') + '<span>Scan the back</span>', onclick: () => { closeSheet(); startScan(); } }),
-            el('button', { type: 'button', class: 'btn big wide', 'data-act': 'scan-front-only', text: 'Use the front only', onclick: async () => { const f = scanKind.front; scanKind.front = null; closeSheet(); if (f) { const k = scanKind.k; scanKind.k = 'doc'; try { await pushScanPage(f, st.mode, st.contrast, st.sharpen); } finally { scanKind.k = k; } toast('The front added as a page.'); } } })));
+            el('button', { type: 'button', class: 'btn big wide', 'data-act': 'scan-front-only', text: 'Use the front only', onclick: async () => { const f = scanKind.front, frame = scanKind.frame; scanKind.front = scanKind.frame = null; closeSheet(); if (f) { const k = scanKind.k; scanKind.k = 'doc'; try { await pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { frame }); } finally { scanKind.k = k; } toast('The front added as a page.'); } } })));
       }, { kind: 'scan-done', compact: true });
       return;
     }
@@ -846,11 +1011,11 @@ async function dims(bytes, mime) { try { const b = await createImageBitmap(new B
 // front, then the back – both put on one Letter page at the card's true size (85.6 × 54 mm), so a print at 100 % is a
 // true-size copy. Chosen for this visit only (every new visit starts on Document).
 export const KINDS = [['doc', 'Document'], ['book', 'Book'], ['id', 'ID card']];
-export const scanKind = { k: 'doc', front: null };
+export const scanKind = { k: 'doc', front: null, frame: null };
 export function kindControls(onchange, chip = 'cam-chip') {
   const row = el('div', { class: 'scan-kinds', role: 'group', 'aria-label': 'What you are scanning' });
   const mark = () => { for (const b of row.children) b.setAttribute('aria-pressed', String(b.dataset.kind === scanKind.k)); };
-  for (const [k, l] of KINDS) row.append(el('button', { type: 'button', class: chip, 'data-kind': k, text: l, onclick: () => { scanKind.k = k; scanKind.front = null; mark(); onchange?.(k); } }));
+  for (const [k, l] of KINDS) row.append(el('button', { type: 'button', class: chip, 'data-kind': k, text: l, onclick: () => { scanKind.k = k; scanKind.front = scanKind.frame = null; mark(); onchange?.(k); } }));
   mark(); return row;
 }
 // the fold of an open book: the darkest narrow band of columns in the middle third (the shadow of the gutter); a spread
@@ -889,13 +1054,13 @@ export function idPage(front, back) {
 // front was taken (kept until its back comes) }
 export async function addScanned(flat, mode, contrast, sharpen, opts = {}) {
   if (scanKind.k === 'book') {
-    const [a, b] = splitSpread(flat), o = { ...opts, enhanced: null };
+    const [a, b] = splitSpread(flat), o = { ...opts, enhanced: null, frame: null };
     return { pages: [await pushScanPage(a, mode, contrast, sharpen, o), await pushScanPage(b, mode, contrast, sharpen, o)] };
   }
   if (scanKind.k === 'id') {
-    if (!scanKind.front) { scanKind.front = flat; return { pages: [], front: true }; }
-    const page = idPage(scanKind.front, flat); scanKind.front = null;
-    return { pages: [await pushScanPage(page, mode, contrast, sharpen, { ...opts, enhanced: null })], card: true };
+    if (!scanKind.front) { scanKind.front = flat; scanKind.frame = await keepFrame(opts.frame); return { pages: [], front: true }; }
+    const page = idPage(scanKind.front, flat); scanKind.front = scanKind.frame = null; // (both sides on one page: their corners are set in the check step)
+    return { pages: [await pushScanPage(page, mode, contrast, sharpen, { ...opts, enhanced: null, frame: null })], card: true };
   }
   return { pages: [await pushScanPage(flat, mode, contrast, sharpen, opts)] };
 }
@@ -921,7 +1086,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.1.3').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.1.4').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.1.3');
+@import url('fonts.css?v=3.1.4');
 :root {
   /* PDF Studio — black lacquer and champagne foil. The whole app is quiet black; one material carries the light: a champagne foil
      for the name, the main action and the edge of what is chosen. (Every text ≥ 4.5:1) */
@@ -178,7 +178,8 @@ body.dragover #scroller { box-shadow: inset 0 0 0 4px var(--hl); }
 .sw[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
 .sw.none { background: repeating-linear-gradient(45deg, #fff 0 4px, #e66 4px 6px); }
 input[type="color"].sw { -webkit-appearance: none; appearance: none; overflow: hidden; }
-input[type="color"].sw::-webkit-color-swatch-wrapper { padding: 0; } input[type="color"].sw::-webkit-color-swatch { border: 0; border-radius: 50%; }
+input[type="color"].sw { border: 3px solid transparent; background: linear-gradient(var(--panel), var(--panel)) padding-box, conic-gradient(#ff5f5f, #ffc14d, #6edc6e, #4dc8ff, #8a7bff, #ff6ad5, #ff5f5f) border-box; } /* (a ring of all colours: pick any) */
+input[type="color"].sw::-webkit-color-swatch-wrapper { padding: 1.5px; } input[type="color"].sw::-webkit-color-swatch { border: 0; border-radius: 50%; }
 input[type="range"] { width: 96px; accent-color: var(--accent); flex: none; }
 .num { width: 58px; height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); padding: 0 6px; font-family: var(--mono); font-size: 13px; flex: none; }
 .sel { height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); padding: 0 6px; font-size: 13px; max-width: 190px; flex: none; }
@@ -794,6 +795,7 @@ body.inl-docked #toast { top: auto !important; bottom: calc(var(--safe-b, 0px) +
 .look-modes { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .look-tools { gap: 6px; flex-wrap: wrap; }
 .look-adj { display: grid; gap: 4px; padding: 6px 2px; }
+.look.adjusted [data-act="look-adjust"]::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
 .look-row { display: grid; grid-template-columns: 84px 1fr 38px; align-items: center; gap: 8px; font-size: 13px; }
 .look-row input[type=range] { width: 100%; min-height: 28px; }
 .look-val { text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
@@ -928,6 +930,21 @@ body.night-pages .page { filter: invert(.91) hue-rotate(180deg) contrast(.96); }
   #main.has-sb.sb-top #scroller { left: 0; top: 204px; } #main.has-sb.sb-top #banner { left: 50%; top: 212px; }
 }
 @media (max-width: 520px) { body.has-doc #top { gap: 2px; padding-left: 6px; padding-right: 6px; } body.has-doc #top .ib { width: 36px; height: 44px; } body.has-doc #top .cmd-btn { min-width: 0; } }
+
+@media (max-width: 899px) { #propbar .sel { max-width: 96px; } } /* (B, I and U in view on a phone) */
+/* the pages taken, on the camera screen */
+.cam-strip { display: flex; gap: 7px; overflow-x: auto; padding: 4px 2px; scrollbar-width: none; justify-content: safe center; } .cam-strip::-webkit-scrollbar { display: none; }
+.cam-mini { position: relative; flex: none; width: 44px; height: 52px; padding: 0; border: 1.5px solid rgba(255, 255, 255, .5); border-radius: 7px; overflow: hidden; background: #1c1c20; cursor: pointer; }
+.cam-mini img { width: 100%; height: 100%; object-fit: cover; display: block; } .cam-mini span { position: absolute; right: 2px; bottom: 2px; min-width: 15px; padding: 0 4px; border-radius: 8px; background: rgba(0, 0, 0, .72); color: #fff; font: 600 10.5px/15px var(--ui); text-align: center; }
+.cam-mini[aria-current="true"] { border-color: var(--cam-on, #ecd8b8); box-shadow: 0 0 0 2px var(--cam-on, #ecd8b8); }
+.cam-view { position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 12px) 0 calc(env(safe-area-inset-bottom, 0px) + 14px); background: #08080a; }
+.cam-view > .cam-strip { padding: 4px 12px; flex: none; }
+.cam-reel { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: 0; } .cam-reel::-webkit-scrollbar { display: none; }
+.cam-reel-page { flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: grid; place-items: center; padding: 0 12px; min-width: 0; } .cam-reel-page img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; box-shadow: 0 8px 30px rgba(0, 0, 0, .6); -webkit-user-drag: none; }
+.cam-reel-page { grid-template-rows: minmax(0, 1fr); } .cam-tray-img { cursor: pointer; }
+.corner-screen { position: fixed; inset: 0; z-index: 430; background: #08080a; }
+@media (max-height: 640px) { .cam-bottom > .cam-strip { display: none; } }
+@media (min-height: 641px) { .cam-strip:not([hidden]) ~ .cam-main .cam-thumb { display: none; } .cam-strip:not([hidden]) ~ .cam-main .cam-done { background: var(--cam-on, #ecd8b8); color: #15110c; border-color: transparent; } }
 
 /* Scanner Tap-to-Focus Ring & Session Tray */
 .cam-focus-ring { position: absolute; width: 68px; height: 68px; margin: -34px 0 0 -34px; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none; z-index: 6; box-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.35); animation: camFocusPop .72s cubic-bezier(.22,.61,.36,1) forwards; }

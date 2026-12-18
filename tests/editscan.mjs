@@ -77,7 +77,7 @@ async function run(mobile, how) {
   const sNew = await find('M16 passed'), sOld = await find('slight wear'), sOther = await find('micrometers');
   ok(/^1 (of 1 )?match/.test(sNew) && /^No matches$/.test(sOld) && /^1 (of 1 )?match/.test(sOther), `${tag} in-app search after the edit: new text “${sNew}”, old text “${sOld}”, untouched line “${sOther}”`);
   const chk = sh('qpdf', ['--check', f]).stdout, rend = sh('pdftoppm', ['-r', '30', '-png', f, `${OUT}/r`]);
-  ok(/No syntax or stream encoding errors/.test(chk) && !(rend.stderr || '').trim(), `${tag} saved file is clean`);
+  ok(/No syntax or stream encoding errors/.test(chk) && !(rend.stderr || '').trim(), `${tag} saved file is clean${/No syntax/.test(chk) ? '' : ' – qpdf: ' + String(chk).slice(0, 200)}${(rend.stderr || '').trim() ? ' – ' + rend.stderr.slice(0, 200) : ''}`);
   await p.click('#btnUndo'); await p.waitForTimeout(300); await p.click('#btnUndo'); await p.waitForTimeout(300);
   const left = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit').length);
   ok(left === 0, `${tag} Undo takes the edit off`);

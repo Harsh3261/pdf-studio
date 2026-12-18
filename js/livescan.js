@@ -2,14 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.1.3';
-import { S, emit } from './state.js?v=3.1.3';
-import { toast } from './ui.js?v=3.1.3';
-import { icon } from './icons.js?v=3.1.3';
-import { showEmpty, updateChrome } from './app.js?v=3.1.3';
-import { scrollToPage } from './viewer.js?v=3.1.3';
-import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.1.3';
-import * as Ocr from './ocr.js?v=3.1.3';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.1.4';
+import { S, emit } from './state.js?v=3.1.4';
+import { toast } from './ui.js?v=3.1.4';
+import { cornerEditor, quadArea, convex } from './corners.js?v=3.1.4';
+import { icon } from './icons.js?v=3.1.4';
+import { showEmpty, updateChrome } from './app.js?v=3.1.4';
+import { scrollToPage } from './viewer.js?v=3.1.4';
+import { detectQuad, refineQuad, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.1.4';
+import * as Ocr from './ocr.js?v=3.1.4';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -29,8 +30,6 @@ export function liveState() { // for the tests
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const maxMove = (p, q) => Math.max(...p.map((c, i) => dist(c, q[i])));
-const quadArea = (q) => { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; };
-const convex = (q) => { let sg = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4], z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); if (Math.abs(z) < 1e-6) return false; const s = Math.sign(z); if (sg && s !== sg) return false; sg = s; } return true; };
 // a small, light-independent fingerprint of what is on the page (32×40, mean 0 / spread 1) to tell pages apart
 function signature(img, q) {
   const w = warp(img, q, 32, 40), d = w.data, g = new Float32Array(32 * 40);
@@ -60,7 +59,8 @@ export async function openLive(opts = {}) {
   svgEl('circle', { cx: 40, cy: 40, r: 36, class: 'cam-ring-bg' }, ring); const arc = svgEl('circle', { cx: 40, cy: 40, r: 36, class: 'cam-ring-fg', 'stroke-dasharray': '0 999' }, ring);
   const shot = el('button', { type: 'button', class: 'cam-shot', 'data-act': 'cam-shot', 'aria-label': 'Capture this page' }, ring, el('span', { class: 'cam-shot-in' }));
   const autoB = el('button', { type: 'button', class: 'cam-pill', 'data-act': 'cam-auto', 'aria-pressed': 'true', title: 'Auto capture', html: `<span class="cam-pill-dot"></span><span>Auto</span>` });
-  const thumb = el('button', { type: 'button', class: 'cam-thumb empty', 'data-act': 'cam-done-thumb', 'aria-label': 'Finish scanning' }, el('img', { alt: '' }), el('span', { class: 'cam-count', text: '0' }));
+  const thumb = el('button', { type: 'button', class: 'cam-thumb empty', 'data-act': 'cam-done-thumb', 'aria-label': 'See the pages taken' }, el('img', { alt: '' }), el('span', { class: 'cam-count', text: '0' }));
+  const strip = el('div', { class: 'cam-strip', role: 'group', 'aria-label': 'Pages taken', hidden: '' }); // (3.1.4: small pictures of the pages taken – a tap shows one large)
   const doneB = el('button', { type: 'button', class: 'cam-done', 'data-act': 'cam-done', text: 'Done' });
   const retake = el('button', { type: 'button', class: 'cam-chip', 'data-act': 'cam-retake', hidden: '', html: icon('undo') + '<span>Retake</span>' });
   const modeLabel = (k) => (MODES.find(([m]) => m === k)?.[1] || 'Auto').replace(' (white page)', '');
@@ -88,6 +88,7 @@ export async function openLive(opts = {}) {
       el('div', { class: 'cam-top-acts' }, flashB, photo ? null : gridB, photo ? null : reviewB, photo ? null : autoB)),
     hintEl, errBox,
     el('div', { class: 'cam-bottom' },
+      strip,
       photo ? null : filterDrawer,
       el('div', { class: 'cam-row cam-zoomrow' }, zoomRow, photo ? null : filterBtn, retake),
       photo ? null : el('div', { class: 'cam-row cam-kindrow' }, kindControls((k) => cam?.hint(k === 'book' ? 'Book: both facing pages in the frame – they become two pages' : k === 'id' ? 'ID card: the front first, then the back – both on one page, true size' : 'Document: one page per photo', 3000))),
@@ -96,7 +97,7 @@ export async function openLive(opts = {}) {
         shot,
         el('div', { class: 'cam-side cam-side-r' }, thumb, doneB))));
   document.body.append(root);
-  cam = { root, video, svg, poly, dots, hintEl, arc, shot, autoB, thumb, doneB, retake, errBox, auto: !photo, photo, review: photo || reviewPref(), pending: null, pages: [], hist: [], shown: null, raw: null, cost: 0, lastSig: null, lastQuad: null, busy: false, timer: 0, vw: 0, vh: 0 };
+  cam = { root, video, svg, poly, dots, hintEl, arc, shot, autoB, thumb, strip, doneB, retake, errBox, auto: !photo, photo, review: photo || reviewPref(), pending: null, pages: [], hist: [], shown: null, raw: null, cost: 0, lastSig: null, lastQuad: null, busy: false, timer: 0, vw: 0, vh: 0 };
   if (photo) { root.classList.add('photo'); shot.setAttribute('aria-label', 'Take the photo'); retake.remove(); }
   const c = cam;
   // (hold: a message to be read – what Book / ID card mean – stays a few seconds before the live status takes over, 2.45.6)
@@ -110,7 +111,7 @@ export async function openLive(opts = {}) {
   autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.querySelector('span:last-child').textContent = c.auto ? 'Auto' : 'Manual'; c.hist = []; c.hintHold = 0; c.hint(c.auto ? 'Auto capture on — hold over a page' : 'Manual capture — tap the shutter', 1600); };
   retake.onclick = () => retakeLast();
   reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = c.review ? 'Review' : 'Quick'; c.hint(c.review ? 'Review on — check each page after capture' : 'Quick scan — pages added automatically', 1600); };
-  doneB.onclick = () => closeLive(); thumb.onclick = () => { if (c.pages.length) openSessionTray(); };
+  doneB.onclick = () => closeLive(); thumb.onclick = () => { if (c.pages.length) openView(c.pages.length - 1); };
   c.zoom = 1;
   { const pts = new Map(); let pin = null, tapStart = null;
     stage.addEventListener('pointerdown', (e) => {
@@ -195,10 +196,10 @@ export function closeLive() {
   stopStream(); cam = null;
   if (c.pending?.url) URL.revokeObjectURL(c.pending.url); dropSrc(c.pending); c.pending = null;
   document.removeEventListener('keydown', c.onKey); document.removeEventListener('visibilitychange', c.onVis);
-  freeCanvas(c.det); freeCanvas(c.big); freeCanvas(c.shc);
+  freeCanvas(c.det); freeCanvas(c.seen); freeCanvas(c.big); freeCanvas(c.shc);
   c.root.remove();
   // an ID card's front with no back taken: added on its own, and said so (not lost)
-  if (scanKind.front && !c.photo) { const f = scanKind.front; scanKind.front = null; pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false }).then(() => toast('The card’s front was added as a page on its own – no back was taken.')).catch(e => toast('The card’s front could not be added: ' + (e.message || e), true)); }
+  if (scanKind.front && !c.photo) { const f = scanKind.front, frame = scanKind.frame; scanKind.front = scanKind.frame = null; pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, frame }).then(() => toast('The card’s front was added as a page on its own – no back was taken.')).catch(e => toast('The card’s front could not be added: ' + (e.message || e), true)); }
   const n = c.pages.length;
   if (n && !c.photo) setTimeout(() => readScans(), 900); // (the scanned pages' words read in the background, 2.45.0)
   if (n) { setTimeout(() => scrollToPage(S.pages.findIndex(e => e.key === c.pages[0].key)), 60); toast(`${n} page${n > 1 ? 's' : ''} scanned into ${S.fileName || 'the PDF'}. Save when you’re ready.`); setTimeout(() => Ocr.offerAfterScan(c.pages.map(p => p.key)), 400); }
@@ -261,13 +262,14 @@ function tick() {
   const t0 = performance.now();
   c.det ??= document.createElement('canvas');
   const [img, k] = frameTo(c.det, DETECT);
-  let q = null; try { q = detectQuad(img); } catch { q = null; }
+  // (the faint outline of a white page on white costs more to look for: on every third frame with nothing found, then on each while it is there)
+  const look = c.faint || (c.blank = (c.blank || 0) + 1) % 3 === 0; let q = null; try { q = detectQuad(img, look); } catch { q = null; } if (q) c.blank = 0; c.faint = q ? !!q.faint : c.faint && (c.faintMiss = (c.faintMiss || 0) + 1) < 3; if (q) c.faintMiss = 0;
   if (q) { q = orderQuad(q); if (!convex(q) || quadArea(q) < MIN_AREA * img.width * img.height) q = null; }
   if (q && scanKind.k === 'book') q = spreadQuad(img, q); // (an open book: both pages, not the one the fold's shadow edges)
   c.raw = q && q.map(([x, y]) => [x / k, y / k]);
   update(c.raw, q && img, q, performance.now());
-  c.cost = c.cost ? c.cost * 0.7 + (performance.now() - t0) * 0.3 : performance.now() - t0;
-  schedule();
+  const took = performance.now() - t0; if (q) c.cost = c.cost ? c.cost * 0.7 + took * 0.3 : took; // (how often it looks is set by the frames with a page: a search that found none must not slow the next ones)
+  schedule(q ? undefined : Math.max(50, Math.min(110, took * 0.7)));
 }
 function draw(q, state) {
   const c = cam;
@@ -363,6 +365,38 @@ async function stillPhoto(c) {
     return { blob, canvas: cv, W, H, map: ([x, y]) => [x * sc + ox, y * sc + oy] };
   } catch (e) { console.warn('photo from the camera:', e?.message || e); c.stillFails = (c.stillFails || 0) + 1; if (c.stillFails >= 2) c.noStill = true; return null; }
 }
+// ---------- the photo looks like the preview (3.1.4) ----------
+// A phone may take the photo darker or flatter than the live picture it was framed in (the light goes off for it, or it is meant
+// to be shown on an extra-bright screen): the page then came out dull. Its tones are brought to the preview's, never the other way.
+const QS = [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98];
+export function toneOf(img) {
+  const d = img.data, hist = new Uint32Array(256); let n = 0, sum = 0, ch = 0;
+  for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; hist[y | 0]++; n++; sum += y; ch += Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); }
+  const q = []; let a = 0, v = 0; for (const p of QS) { while (v < 255 && a + hist[v] < p * n) a += hist[v++]; q.push(v); }
+  return { q, mean: sum / n, chroma: ch / n };
+}
+// the curve that takes tones `a` to tones `b` (null: no need – the photo is as light and as lively already)
+export function toneCurve(a, b) {
+  const span = (t) => t.q[6] - t.q[0], darker = b.mean - a.mean > 6, flatter = span(a) < span(b) * 0.92 && b.mean - a.mean > -6, pale = a.chroma < b.chroma * 0.9 && b.mean - a.mean > -6;
+  if (!darker && !flatter && !pale) return null;
+  // one straight line through the tones (a bent curve left bands in soft colours), eased off near white
+  const n = QS.length, ma = a.q.reduce((x, y) => x + y) / n, mb = b.q.reduce((x, y) => x + y) / n; let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { sxy += (a.q[i] - ma) * (b.q[i] - mb); sxx += (a.q[i] - ma) ** 2; }
+  const k = Math.min(2.6, Math.max(1, sxx ? sxy / sxx : 1)), m = Math.max(-k * a.q[0] + 2, mb - k * ma), lut = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) { const y = k * v + m; lut[v] = y <= 236 ? y : 236 + 19 * (1 - Math.exp(-(y - 236) / 19)); }
+  return lut;
+}
+function asSeen(still, seen, c) {
+  const vw = c.video.videoWidth, vh = c.video.videoHeight, [x0, y0] = still.map([0, 0]), [x1, y1] = still.map([vw, vh]), k = 320 / Math.max(vw, vh), m = document.createElement('canvas'); m.width = Math.round(vw * k); m.height = Math.round(vh * k);
+  const g = m.getContext('2d', { willReadFrequently: true }), look = () => { g.drawImage(still.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, m.width, m.height); return toneOf(g.getImageData(0, 0, m.width, m.height)); };
+  try {
+    const t = look(); if (t.mean < seen.mean * 0.5) return 'video'; // (far darker – the light went off: the video is the better picture)
+    const lut = toneCurve(t, seen); if (!lut) return null;
+    const G = still.canvas.getContext('2d', { willReadFrequently: true }), im = G.getImageData(0, 0, still.W, still.H), d = im.data; for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } G.putImageData(im, 0, 0);
+    // the curve brings most of the colour back with it; what is still missing is added
+    const sat = Math.min(1.4, seen.chroma / Math.max(1, look().chroma)); if (sat > 1.06) { for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; d[i] = y + (d[i] - y) * sat; d[i + 1] = y + (d[i + 1] - y) * sat; d[i + 2] = y + (d[i + 2] - y) * sat; } G.putImageData(im, 0, 0); }
+    return 'matched';
+  } catch (e) { console.warn('tone', e); return null; } finally { freeCanvas(m); }
+}
 async function capture(how, sig, warn) {
   const c = cam; if (!c || c.busy || !c.stream || c.pending) return;
   c.busy = true; c.root.classList.add('flash'); setTimeout(() => c.root.classList.remove('flash'), 220);
@@ -373,7 +407,10 @@ async function capture(how, sig, warn) {
     await new Promise(r => setTimeout(r, how === 'hand' ? 220 : 30));
     // a real photo from the camera where the browser can take one (Safari from 18.4, Chrome): the whole sensor, about
     // 12 MP on an iPhone, not the 4K video the page is followed in – else the sharpest of a short burst of video frames
-    const still = await stillPhoto(c);
+    // what the preview shows right now: the photo is to look like it
+    let seen = null; try { seen = toneOf(frameTo(c.seen ??= document.createElement('canvas'), 320)[0]); } catch { }
+    let still = await stillPhoto(c);
+    if (still && seen) { c.tone = asSeen(still, seen, c); if (c.tone === 'video') { freeCanvas(still.canvas); still = null; } }
     let full, map = null;
     if (still) { freeCanvas(c.big); c.big = still.canvas; full = c.big.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, still.W, still.H); map = still.map; }
     else [full] = await sharpestFrame(how === 'hand' ? 6 : 4, 60, c.photo ? null : c.raw, c.photo ? 3000 : 4096);
@@ -392,12 +429,13 @@ async function capture(how, sig, warn) {
       } else q = [[0, 0], [W, 0], [W, H], [0, H]];
       c.lastQuad = q;
       const [ow, oh] = outSize(q, OUT_SIDE, W, H), { flat, angle } = straighten(full, q, ow, oh);
-      // the check step keeps the picture (long side ≤ 3600) so the corners can be moved and the page straightened again
+      // the picture is kept (long side ≤ 3600) so the corners can be moved and the page straightened again – in the check step, and later
       let src = null;
-      if (c.review) { const ks = Math.min(1, 3600 / Math.max(W, H)); src = document.createElement('canvas'); src.width = Math.round(W * ks); src.height = Math.round(H * ks); src.getContext('2d').drawImage(c.big, 0, 0, src.width, src.height); src = { canvas: src, k: ks, quad: q.map(([x, y]) => [x * ks, y * ks]) }; }
+      if (scanKind.k !== 'book') { const ks = Math.min(1, 3600 / Math.max(W, H)); src = document.createElement('canvas'); src.width = Math.round(W * ks); src.height = Math.round(H * ks); src.getContext('2d').drawImage(c.big, 0, 0, src.width, src.height); src = { canvas: src, k: ks, quad: q.map(([x, y]) => [x * ks, y * ks]) }; }
       freeCanvas(c.big); c.big = null;
       if (!cam) return;
       if (!sig && found) { const [img, k] = frameTo(c.det ??= document.createElement('canvas'), DETECT); sig = signature(img, q.map(([x, y]) => [x * k, y * k])); }
+      if (!scanKind.front) cleanAdj(); // (a new photo: no sliders from the one before – an ID card's two sides share theirs)
       c.pending = { flat, found, sig: sig || null, src, angle };
     }
     // a shutter tap while the page had a problem: say so too
@@ -411,14 +449,13 @@ async function capture(how, sig, warn) {
 }
 // add what was just captured (a scan page, or a photo for the report)
 async function keepPending(enhanced) {
-  const c = cam, p = c?.pending; if (!p) return; c.pending = null; dropSrc(p);
-  const got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced });
+  const c = cam, p = c?.pending; if (!p) return; c.pending = null;
+  let got; try { got = await addScanned(p.flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, enhanced, frame: p.src && { canvas: p.src.canvas, quad: p.src.quad, turn: p.turn || 0 } }); } finally { dropSrc(p); }
   c.lastSig = p.sig;
   if (got.front) { c.retake.hidden = false; c.hint('Front of the card kept – now turn it over and capture the back', 2500); navigator.vibrate?.(30); return; }
   const shotId = Date.now(); for (const x of got.pages) x.shot = shotId; // (Retake takes back the whole shot: a book's two pages)
   const r = got.pages.at(-1); c.pages.push(...got.pages);
-  c.thumb.classList.remove('empty'); c.thumb.querySelector('img').src = r.url; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length);
-  c.doneB.textContent = `Done (${c.pages.length})`; c.retake.hidden = false;
+  syncThumbBadge();
   c.hint(got.pages.length > 1 ? `Pages ${c.pages.length - 1} and ${c.pages.length} added (the two sides of the book)` : got.card ? `Page ${c.pages.length} added – both sides of the card` : `Page ${c.pages.length} added${p.found ? '' : ' (no page edge found – the whole picture was used)'}`, 2500);
   navigator.vibrate?.(30);
 }
@@ -517,51 +554,15 @@ const dropSrc = (p) => { if (p?.src) { freeCanvas(p.src.canvas); p.src = null; }
 export function openAdjust(box, rerender) {
   const c = cam, p = c?.pending; if (!p?.src || box.querySelector('.cam-adjust')) return;
   const S0 = p.src, W = S0.canvas.width, H = S0.canvas.height;
-  let q = S0.quad.map(pt => pt.slice());
-  const kd = Math.min(1, 1200 / Math.max(W, H)), view = el('canvas', { 'aria-label': 'The whole picture – drag the four corners onto the page corners' });
-  view.width = Math.round(W * kd); view.height = Math.round(H * kd); view.getContext('2d').drawImage(S0.canvas, 0, 0, view.width, view.height);
-  const svg = svgEl('svg', { class: 'cam-adj-svg', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' }), poly = svgEl('polygon', { class: 'cam-adj-poly' }, svg);
-  const stage = el('div', { class: 'cam-adj-stage' }, view, svg);
-  const names = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
-  const dots = q.map((_, i) => el('button', { type: 'button', class: 'cam-adj-dot', 'data-corner': i, 'aria-label': `Move the ${names[i]} corner` }));
-  stage.append(...dots);
-  const place = () => {
-    poly.setAttribute('points', q.map(([x, y]) => `${x},${y}`).join(' '));
-    dots.forEach((d, i) => { d.style.left = (q[i][0] / W * 100) + '%'; d.style.top = (q[i][1] / H * 100) + '%'; });
-    const bad = !(convex(q) && quadArea(q) > 0.02 * W * H); ok.classList.toggle('off', bad); ok.setAttribute('aria-disabled', String(bad));
-  };
-  const toImg = (e) => { const r = view.getBoundingClientRect(); return [Math.min(W, Math.max(0, (e.clientX - r.left) / r.width * W)), Math.min(H, Math.max(0, (e.clientY - r.top) / r.height * H))]; };
-  const lp = loupe(S0.canvas); // (the corner seen up close while it is dragged)
-  dots.forEach((d, i) => {
-    let drag = null;
-    const lens = (e) => lp.show(q[i][0], q[i][1], e.clientX, e.clientY, W / view.getBoundingClientRect().width);
-    d.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); try { d.setPointerCapture(e.pointerId); } catch { } const [x, y] = toImg(e); drag = { dx: q[i][0] - x, dy: q[i][1] - y }; d.classList.add('drag'); lens(e); });
-    d.addEventListener('pointermove', (e) => { if (!drag) return; const [x, y] = toImg(e); q[i] = [Math.min(W, Math.max(0, x + drag.dx)), Math.min(H, Math.max(0, y + drag.dy))]; place(); lens(e); });
-    const up = () => { drag = null; d.classList.remove('drag'); lp.hide(); }; d.addEventListener('pointerup', up); d.addEventListener('pointercancel', up);
-    d.addEventListener('keydown', (e) => { const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!m) return; e.preventDefault(); e.stopPropagation(); const st = (e.shiftKey ? 20 : 4) / kd; q[i] = [Math.min(W, Math.max(0, q[i][0] + m[0] * st)), Math.min(H, Math.max(0, q[i][1] + m[1] * st))]; place(); });
-  });
-  const close = () => { freeCanvas(view); pane.remove(); box.classList.remove('adjusting'); lp.remove(); };
-  const ok = el('button', { type: 'button', class: 'cam-keep', 'data-act': 'cam-adjust-apply', html: icon('check') + '<span>Straighten</span>', onclick: () => {
-    if (ok.classList.contains('off')) { toast('Those corners don’t make a page – move them onto the page’s corners.', true); return; }
-    try {
-      const img = S0.canvas.getContext('2d').getImageData(0, 0, W, H), qq = orderQuad(q.map(pt => pt.slice()));
-      const [ow, oh] = outSize(qq, OUT_SIDE, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
-      let ft = flat; for (let k = 0; k < (p.turn || 0); k++) ft = turnImage(ft, 1); // (a quarter turn chosen before stays)
-      p.flat = ft; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
-      close(); rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
-      box.querySelector('[data-act="cam-review-keep"]').focus({ preventScroll: true });
-    } catch (e) { toast('The page could not be straightened: ' + (e.message || e), true); }
+  box.classList.add('adjusting');
+  cornerEditor(box, { canvas: S0.canvas, quad: S0.quad, closed: () => box.classList.remove('adjusting'), done: (qq) => {
+    const img = S0.canvas.getContext('2d').getImageData(0, 0, W, H);
+    const [ow, oh] = outSize(qq, OUT_SIDE, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
+    let ft = flat; for (let k = 0; k < (p.turn || 0); k++) ft = turnImage(ft, 1); // (a quarter turn chosen before stays)
+    p.flat = ft; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
+    rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
+    box.querySelector('[data-act="cam-review-keep"]').focus({ preventScroll: true });
   } });
-  const pane = el('div', { class: 'cam-adjust', role: 'group', 'aria-label': 'Adjust the corners' },
-    el('div', { class: 'cam-review-top', text: 'Drag the corners onto the page’s corners' }), stage,
-    el('div', { class: 'cam-row cam-review-acts' },
-      el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-adjust-reset', text: 'Whole picture', onclick: () => { q = [[0, 0], [W, 0], [W, H], [0, H]]; place(); } }),
-      el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-adjust-cancel', text: 'Cancel', onclick: close }), ok));
-  box.classList.add('adjusting'); box.append(pane); place();
-  // keep the picture inside the pane at its own shape
-  const fit = () => { const r = pane.getBoundingClientRect(), avail = [r.width - 8, r.height - 150], s = Math.min(avail[0] / W, avail[1] / H); stage.style.width = Math.max(100, W * s) + 'px'; stage.style.height = Math.max(100, H * s) + 'px'; };
-  fit(); new ResizeObserver(fit).observe(pane);
-  dots[0].focus({ preventScroll: true });
 }
 async function reviewAct(what) {
   const c = cam; if (!c || !c.pending || c.busy) return;
@@ -583,7 +584,7 @@ async function reviewAct(what) {
 }
 function retakeLast() {
   const c = cam; if (!c || c.busy) return;
-  if (scanKind.front) { scanKind.front = null; c.lastSig = null; c.hist = []; c.retake.hidden = !c.pages.length; c.hint('The card’s front taken back – capture the front again', 2500); return; }
+  if (scanKind.front) { scanKind.front = scanKind.frame = null; c.lastSig = null; c.hist = []; c.retake.hidden = !c.pages.length; c.hint('The card’s front taken back – capture the front again', 2500); return; }
   if (!c.pages.length) return;
   const shot = c.pages.at(-1).shot;
   do {
@@ -593,9 +594,7 @@ function retakeLast() {
   if (!S.pages.length) { showEmpty(true); S.dirty = false; } else S.dirty = true;
   emit('pages'); updateChrome();
   c.lastSig = null; c.hist = []; // the page in view may be captured again
-  const last = c.pages.at(-1);
-  c.thumb.classList.toggle('empty', !last); if (last) { c.thumb.querySelector('img').src = S.assets.get(last.asset)?.url || ''; c.thumb.querySelector('.cam-count').textContent = String(c.pages.length); }
-  c.doneB.textContent = c.pages.length ? `Done (${c.pages.length})` : 'Done'; c.retake.hidden = !c.pages.length;
+  syncThumbBadge();
   c.hint('Last page removed – hold the page still to capture it again', 2500);
 }
 
@@ -618,19 +617,49 @@ function tapToFocus(clientX, clientY, stage) {
   } catch { }
 }
 
+// a page taken: its entry in the document, its picture now (after a filter, new corners…), and a small copy for the camera screen
+const entryOf = (p) => S.pages.find(e => e.key === p.key);
+const urlOf = (p) => { const bo = entryOf(p)?.objs?.find(o => o.base && o.type === 'image'); return (bo && S.assets.get(bo.asset)?.url) || S.assets.get(p.asset)?.url || p.url || ''; };
+async function miniOf(p) {
+  const url = urlOf(p); if (p.mini && p.miniOf === url) return p.mini;
+  const im = new Image(); im.src = url; await im.decode(); const k = 150 / Math.max(im.naturalWidth, im.naturalHeight), m = document.createElement('canvas'); m.width = Math.max(1, Math.round(im.naturalWidth * k)); m.height = Math.max(1, Math.round(im.naturalHeight * k));
+  const g = m.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, m.width, m.height); p.mini = m.toDataURL('image/jpeg', 0.8); p.miniOf = url; freeCanvas(m); im.src = ''; return p.mini;
+}
+const miniInto = (img, p) => { if (p.mini && p.miniOf === urlOf(p)) { img.src = p.mini; return; } miniOf(p).then(u => { img.src = u; }).catch(() => { }); };
 function syncThumbBadge() {
   const c = cam; if (!c) return;
   const last = c.pages.at(-1);
   c.thumb.classList.toggle('empty', !last);
-  if (last) {
-    const entry = S.pages.find(p => p.key === last.key);
-    const bo = entry?.objs?.find(o => o.base && o.type === 'image');
-    const url = (bo && S.assets.get(bo.asset)?.url) || S.assets.get(last.asset)?.url || last.url || '';
-    c.thumb.querySelector('img').src = url;
-    c.thumb.querySelector('.cam-count').textContent = String(c.pages.length);
-  }
+  if (last) { miniInto(c.thumb.querySelector('img'), last); c.thumb.querySelector('.cam-count').textContent = String(c.pages.length); c.thumb.setAttribute('aria-label', `See the ${c.pages.length === 1 ? 'page' : c.pages.length + ' pages'} taken`); }
+  c.strip.hidden = !last;
+  c.strip.replaceChildren(...c.pages.map((p, i) => { const im = el('img', { alt: '' }); miniInto(im, p); return el('button', { type: 'button', class: 'cam-mini', 'data-mini': i, 'aria-label': `See page ${i + 1}`, onclick: () => openView(i) }, im, el('span', { text: String(i + 1) })); }));
+  c.strip.scrollLeft = c.strip.scrollWidth;
   c.doneB.textContent = c.pages.length ? `Done (${c.pages.length})` : 'Done';
   c.retake.hidden = !c.pages.length;
+}
+// the pages taken, one large at a time (3.1.4): swipe or tap a small picture to go between them; new corners, delete, all pages; back to the camera
+function closeView() { const c = cam; if (!c?.viewBox) return; c.viewIo?.disconnect(); c.viewBox.remove(); c.viewBox = null; delete c.root.dataset.mode; c.hist = []; schedule(200); }
+function openView(at = 0) {
+  const c = cam; if (!c || !c.pages.length || c.busy || c.pending || c.viewBox) return;
+  clearTimeout(c.timer); c.timer = 0;
+  let cur = Math.min(at, c.pages.length - 1);
+  const top = el('div', { class: 'cam-review-top', role: 'status', 'aria-live': 'polite' }), reel = el('div', { class: 'cam-reel', tabindex: '0', 'aria-label': 'Pages taken – swipe to go between them' }), row = el('div', { class: 'cam-strip in-view', role: 'group', 'aria-label': 'Pages taken' });
+  const load = () => { [...reel.children].forEach((f, i) => { const im = f.firstChild, p = c.pages[i], big = Math.abs(i - cur) <= 1, want = big ? urlOf(p) : p.mini || ''; if (im.dataset.of !== want) { im.dataset.of = want; im.src = want; } }); }; // (the full pictures of this page and its neighbours only)
+  const mark = () => { top.textContent = `Page ${cur + 1} of ${c.pages.length}`; [...row.children].forEach((b, i) => { b.setAttribute('aria-current', String(i === cur)); if (i === cur) row.scrollTo({ left: b.offsetLeft - row.clientWidth / 2 + b.clientWidth / 2, behavior: 'smooth' }); }); load(); };
+  const go = (i, smooth) => { cur = Math.min(c.pages.length - 1, Math.max(0, i)); reel.scrollTo({ left: cur * reel.clientWidth, behavior: smooth ? 'smooth' : 'auto' }); mark(); };
+  const fill = () => {
+    reel.replaceChildren(...c.pages.map((p, i) => el('div', { class: 'cam-reel-page' }, el('img', { alt: `Page ${i + 1}`, draggable: 'false' }))));
+    row.replaceChildren(...c.pages.map((p, i) => { const im = el('img', { alt: '' }); miniInto(im, p); return el('button', { type: 'button', class: 'cam-mini', 'data-view': i, 'aria-label': `Page ${i + 1}`, onclick: () => go(i) }, im, el('span', { text: String(i + 1) })); }));
+  };
+  let t = 0; reel.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => { const i = Math.round(reel.scrollLeft / Math.max(1, reel.clientWidth)); if (i !== cur && c.pages[i]) { cur = i; mark(); } }, 60); }, { passive: true });
+  reel.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); go(cur + (e.key === 'ArrowRight' ? 1 : -1)); } });
+  const chip = (act, ic, label, fn) => el('button', { type: 'button', class: 'cam-chip big', 'data-act': act, html: icon(ic) + `<span>${label}</span>`, onclick: fn });
+  const edges = async () => { const p = c.pages[cur], e = entryOf(p); if (!e) return; try { const r = await editEdges(e, c.viewBox); if (!r || !cam) return; await applyEdges(e, r); } catch (er) { toast('The corners could not be changed: ' + (er.message || er), true); return; } const k = cur; syncThumbBadge(); fill(); go(k); };
+  const del = () => { const [p] = c.pages.splice(cur, 1), i = S.pages.findIndex(e => e.key === p.key); if (i >= 0) S.pages.splice(i, 1); if (!S.pages.length) { showEmpty(true); S.dirty = false; } else S.dirty = true; emit('pages'); updateChrome(); syncThumbBadge(); if (!c.pages.length) { closeView(); c.hint('Page deleted – show the next page', 2000); return; } fill(); go(Math.min(cur, c.pages.length - 1)); };
+  const box = el('div', { class: 'cam-view', role: 'dialog', 'aria-label': 'Pages taken' }, top, reel, row,
+    el('div', { class: 'cam-row cam-review-acts' }, c.photo ? null : chip('cam-view-edges', 'crop', 'Corners', edges), chip('cam-view-del', 'trash', 'Delete', del), chip('cam-view-all', 'grid', 'All', () => { closeView(); openSessionTray(); })),
+    el('div', { class: 'cam-row cam-review-acts' }, el('button', { type: 'button', class: 'cam-keep', 'data-act': 'cam-view-back', html: icon('scan') + '<span>Back to camera</span>', onclick: closeView })));
+  c.viewBox = box; c.root.dataset.mode = 'review'; c.root.append(box); fill(); go(cur); reel.focus({ preventScroll: true });
 }
 
 function closeSessionTray() {
@@ -678,7 +707,7 @@ function openSessionTray() {
       const bo = entry?.objs?.find(o => o.base && o.type === 'image');
       const url = (bo && S.assets.get(bo.asset)?.url) || S.assets.get(p.asset)?.url || p.url || '';
       const card = el('div', { class: 'cam-tray-card', 'data-tray-idx': String(idx) },
-        el('div', { class: 'cam-tray-img' },
+        el('div', { class: 'cam-tray-img', onclick: () => { closeSessionTray(); openView(idx); } },
           el('img', { src: url, alt: `Page ${idx + 1}` }),
           el('span', { class: 'cam-tray-num', text: String(idx + 1) })),
         el('div', { class: 'cam-tray-ctl' },
