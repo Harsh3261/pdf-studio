@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.1.5');
+@import url('fonts.css?v=3.1.6');
 :root {
   /* PDF Studio — black lacquer and champagne foil. The whole app is quiet black; one material carries the light: a champagne foil
      for the name, the main action and the edge of what is chosen. (Every text ≥ 4.5:1) */
@@ -745,6 +745,9 @@ body.sheet-open #scrub, body.sheet-open #scrubTip { display: none; }
 .cam-adj-dot.drag::after, .cam-adj-dot:focus-visible::after { inset: 6px; background: rgba(var(--accent-rgb), .55); }
 .cam-adjust .cam-review-acts { flex-wrap: wrap; }
 .cam-keep.off { opacity: .45; }
+.btn.off { opacity: .45; }
+.scan-ovl.bad .scan-poly { stroke: var(--danger); fill: none; }
+.hint.bad { color: var(--danger); }
 body.inl-open #banner { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility 0s .15s; }
 body.inl-open .ovl .sel-box, body.inl-open .ovl .handle-dot, body.inl-open .ovl .handle { opacity: 0; pointer-events: none; }
 /* Batch */

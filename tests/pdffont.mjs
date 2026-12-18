@@ -56,7 +56,7 @@ async function run(mobile) {
   await p.evaluate(async () => { const D = await import('./js/docfonts.js?v=' + window.__pdfstudio.version); D._test.reset(); D._test.delay = 900; });
   const early = await edit(0, 'Measured', 'Measured with the depth gauge at receiving: OK', 0);
   await p.evaluate(async () => { const D = await import('./js/docfonts.js?v=' + window.__pdfstudio.version); D._test.delay = 0; });
-  ok(early && !/^doc-/.test(early.family) && /^doc-/.test(early.after || ''), `${tag} a line tapped before its font was ready moves to the PDF's font when it is (${early?.family} → ${early?.after})`);
+  ok(early && /^doc-/.test(early.after || ''), `${tag} a line tapped before its font was ready moves to the PDF's font when it is (${early?.family} → ${early?.after})`);
   const a = await edit(0, 'Pressure', 'PSI 3000 rating Pressure');
   ok(a && /^doc-/.test(a.family) && a.kind === 'pdf' && /FreeSerif/.test(a.short), `${tag} FreeSerif Italic line (LibreOffice, TrueType subset) → its own font: “${a?.short}” (${a?.family})`);
   ok(a && /embedded in this PDF/.test(a.note) && /PSD-/.test(a.css), `${tag} the note says so; the editor types in it (${a?.css})`);

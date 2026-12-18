@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Saturday**. Last section:
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.1.5** | **1.7.6** |
+| Version under test | **3.1.6** | **1.7.7** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Black with champagne foil | Carbon with copper |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -28,7 +28,7 @@ One block per failure, nothing for passes except the totals at the end:
 
 ```
 ID:        S-04
-App:       Studio 3.1.5
+App:       Studio 3.1.6
 Screen:    390 x 844, touch, Chrome 14x / Safari 26
 Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
 Steps:     1... 2... 3...
@@ -87,10 +87,10 @@ Use a real camera if you have one. Otherwise: Scan document → the small pictur
 | S-20 | Adjust scan → Corners, then a different filter, then Apply | Both are applied together |
 | S-21 | Draw a highlight on a scanned page, then change its corners | The highlight is still there and the app does not crash |
 | S-22 | **Book**, two facing pages | Two separate pages, split at the fold |
-| S-23 | **ID card**, front then back | Both on one Letter page. Printed at 100%, the card is 85.6 mm wide |
+| S-23 | **ID card**, front then back | Both on one Letter page. Printed at 100%, the card is 85.6 mm wide. Also with the back from **Photos**, and with Photos closed without choosing: the front is never lost |
 | S-24 | **ID card**, front only, then Done | The front is kept as its own page, and you are told so |
 | S-25 | Say **No** to camera permission | A clear message and a way to pick a photo. No blank screen |
-| S-26 | Every filter once: Auto, Bright white, Colour pop, Whiteboard, Light text, Grayscale, Black & white, Original | Each looks different and stays readable. No white patches or black corners |
+| S-26 | Every filter once: Auto, Bright white, Colour pop, Whiteboard, Light text, Grayscale, Black & white, Original | Each stays readable. No white patches or black corners. Use a page with **colour** on it: on plain black text Auto, Bright white, Colour pop and Whiteboard look alike on purpose |
 | S-27 | Take 30 pages in one go | No crash, no slowdown past 2 seconds a page. It saves |
 | S-28 | Turn the phone sideways in the camera, the large view and Corners | Every button can still be reached |
 
@@ -151,7 +151,7 @@ Use a real camera if you have one. Otherwise: Scan document → the small pictur
 | C-03 | Form PDF: fill every field, save, reopen | Values kept, also in another reader |
 | C-04 | Sign with the finger and place it. Try all four page rotations | Upright and where you put it |
 | C-05 | Measure: set the scale from a known length, measure another | Within 1% |
-| C-06 | Compare two versions with one word changed | Exactly that word is listed |
+| C-06 | Compare two versions with one word changed | Exactly that word is listed. Also with the other file from **Link / Drive** |
 
 ## 8. Converting
 
@@ -173,7 +173,7 @@ Use a real camera if you have one. Otherwise: Scan document → the small pictur
 | V-03 | Delete balloon 4, add one at the end | Numbering has no gaps or doubles |
 | V-04 | Fill the ISIR table with one value out of tolerance | It is flagged. Work out pass or fail by hand for all 10 and compare |
 | V-05 | Save the ISIR, reopen | Balloons and table are still there and can be edited |
-| V-06 | Photo Report: 4 photos, marks and descriptions, Make PDF | As many per page as you chose (1 or 2), right order, text not cut off |
+| V-06 | Photo Report: 4 photos, marks and descriptions, Make PDF | As many per page as you chose (1 or 2), right order, text not cut off. Also with the photos added one at a time |
 | V-07 | Photo Report at 1280 px | The first and last buttons of the bar are fully visible |
 | V-08 | Each QA stamp once | Right words, readable after saving |
 
@@ -241,7 +241,7 @@ Try to break it. Anything that loses work is severity 1.
 
 No agent can do these for you, because they need your phone's real camera.
 
-1. Close both apps fully and open them again. The versions should be **3.1.5** and **1.7.6**.
+1. Close both apps fully and open them again. The versions should be **3.1.6** and **1.7.7**.
 2. Scan a page on **Original**. Does it look like what you saw in the camera?
 3. Scan the **same white page on a white table** three times. Count how often it finds the page.
 4. Scan a card on the carpet. Is the carpet gone?

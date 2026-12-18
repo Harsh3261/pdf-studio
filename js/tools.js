@@ -1,10 +1,10 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=3.1.5';
-import { S, unlessClosed, checkpoint, emit, textLines, charOffsets, effRot, textBoxSize } from './state.js?v=3.1.5';
-import { V, viewFor, redraw } from './viewer.js?v=3.1.5';
-import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=3.1.5';
-import * as SH from './shapes.js?v=3.1.5';
-import * as Measure from './measure.js?v=3.1.5';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=3.1.6';
+import { S, unlessClosed, checkpoint, emit, textLines, charOffsets, lineSpans, effRot, textBoxSize } from './state.js?v=3.1.6';
+import { V, viewFor, redraw } from './viewer.js?v=3.1.6';
+import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=3.1.6';
+import * as SH from './shapes.js?v=3.1.6';
+import * as Measure from './measure.js?v=3.1.6';
 
 export const DEFAULTS = {
   highlight: { color: '#ffd84d', opacity: 0.45 }, underline: { color: '#1f6bff', opacity: 1 }, strike: { color: '#e5383b', opacity: 1 },
@@ -495,7 +495,7 @@ async function sigFieldAt(pv, x, y) {
   const inside = (r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
   const f = pv.entry.objs.find(o => o.type === 'field' && o.sub === 'sig' && inside(o.rect));
   if (f) return f.rect;
-  const { pageAnnots } = await import('./state.js?v=3.1.5');
+  const { pageAnnots } = await import('./state.js?v=3.1.6');
   const a = (await pageAnnots(pv.entry)).find(a => a.fieldType === 'Sig' && inside(a.rect));
   return a ? a.rect : null;
 }
@@ -535,8 +535,8 @@ function markupQuads(d) {
     const off = charOffsets(L); const n = Math.min(off.length - 1, L.str.length);
     const c0 = li === a.li ? a.ci : 0, c1 = li === b.li ? b.ci : n;
     if (c1 <= c0) continue;
-    const x0 = off[c0], x1 = off[c1], y0 = L.rect[1], y1 = L.rect[3];
-    quads.push([x0, y1, x1, y1, x0, y0, x1, y0]);
+    const y0 = L.rect[1], y1 = L.rect[3];
+    for (const [x0, x1] of lineSpans(L, c0, c1)) quads.push([x0, y1, x1, y1, x0, y0, x1, y0]);
     texts.push(L.str.slice(c0, c1));
   }
   return { quads, text: texts.join('\n') };

@@ -52,7 +52,7 @@ const look = (p, i) => p.evaluate(async (i) => { const { S } = window.__pdfstudi
   ok(/Keep the front/.test(await p.textContent('#sheet [data-act="scan-add"]')), 'ID card: the first is the front ("Keep the front")');
   await p.click('#sheet [data-act="scan-add"]'); await p.waitForSelector('#sheet [data-act="scan-back-side"]', { timeout: 15000 });
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 2, '…kept, no page yet; asks for the back');
-  await p.click('#sheetClose'); // (on a phone "Scan the back" opens the camera; here the back comes from the library)
+  await p.click('#sheet [data-act="scan-back-side"]'); await p.waitForTimeout(700); await p.evaluate(() => { for (const id of ['#fileScan', '#fileScanPick']) document.querySelector(id).click = () => { }; }); await p.evaluate(() => document.querySelector('[data-act="cam-photos2"], [data-act="cam-photos"]')?.click()); await p.waitForTimeout(400); // (the back comes from the library; × on the question adds the front alone since 3.1.6)
   await p.setInputFiles('#fileScan', `${OUT}/back.jpg`); await p.waitForSelector('#sheet [data-act="scan-next"]', { timeout: 20000 }); await p.waitForTimeout(300); await p.click('#sheet [data-act="scan-next"]'); await p.waitForSelector('#sheet [data-act="scan-add"]');
   ok(await p.isVisible('#sheet [data-scan="card-back"]'), '…the next photo is its back');
   await p.click('#sheet [data-act="scan-add"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 3, null, { timeout: 30000 }).catch(() => { });
@@ -69,12 +69,13 @@ const FAKE = (file) => { window.__img = file; const cv = document.createElement(
   delete window.ImageCapture; navigator.mediaDevices.getUserMedia = async () => cv.captureStream(30); };
 { const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.route('**/__fx/*', (rt) => rt.fulfill({ path: `${OUT}/${rt.request().url().split('/').pop()}`, headers: { 'content-type': 'image/jpeg' } }));
-  await ctx.addInitScript(FAKE, '/__fx/book.jpg'); await ctx.addInitScript(() => { try { localStorage.setItem('pdfstudio.camReview', '0'); localStorage.setItem('pdfstudio.flash', 'off'); } catch { } });
+  await ctx.addInitScript(FAKE, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'); await ctx.addInitScript(() => { try { localStorage.setItem('pdfstudio.camReview', '0'); localStorage.setItem('pdfstudio.flash', 'off'); } catch { } });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.waitForSelector('.tile');
   await p.click('.tile[data-tile="scan"]'); await p.waitForFunction(() => window.__pdfstudio.Scan.Live.liveState()?.running, null, { timeout: 8000 });
   await p.click('[data-act="cam-auto"]'); await p.click('.cam-bottom [data-kind="book"]');
   ok(/both facing pages/.test(await p.evaluate(() => window.__pdfstudio.Scan.Live.liveState()?.hint || '')), 'camera: Book chosen, it says what to do');
-  await p.waitForFunction(() => window.__pdfstudio.Scan.Live.liveState()?.shown, null, { timeout: 30000 }).catch(() => { }); await p.waitForTimeout(500); await p.click('[data-act="cam-shot"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2, null, { timeout: 60000 }).catch(() => { });
+  await p.evaluate(() => window.__setImg('/__fx/book.jpg')); // (only now: Auto would take it as a page before it is off)
+  await p.waitForFunction(() => window.__pdfstudio.Scan.Live.liveState()?.shown, null, { timeout: 30000 }).catch(() => { }); await p.waitForTimeout(500); await p.click('[data-act="cam-shot"]'); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 2 && /Pages 1 and 2/.test(window.__pdfstudio.Scan.Live.liveState()?.hint || ''), null, { timeout: 60000 }).catch(() => { });
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 2 && /Pages 1 and 2/.test(await p.evaluate(() => window.__pdfstudio.Scan.Live.liveState()?.hint || '')), 'camera: one shot of a book → two pages');
   await p.click('[data-act="cam-retake"]'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 0, 'Retake takes back both pages of the shot');
