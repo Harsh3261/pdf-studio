@@ -187,7 +187,7 @@ async function session(mobile) {
   await show('hand'); await p.waitForTimeout(600); await show('B'); { const [s] = await until(s => s.count === 2, 5000); ok(s.count === 2, `${tag} next page captured`); }
   await p.tap('[data-act="cam-retake"]'); await p.waitForTimeout(200); { const s = await st(); ok(s.count === 1, `${tag} Retake by touch (${s.count} left)`); }
   await p.tap('[data-act="cam-auto"]'); await p.tap('[data-act="cam-shot"]'); { const [s] = await until(s => s.count === 2, 4000); ok(s.count === 2, `${tag} shutter by touch`); }
-  await p.tap('.cam-thumb'); await p.waitForTimeout(400); ok(await p.isVisible('.cam-tray') && await p.locator('.cam-tray-card').count() === 2, `${tag} tapping the thumbnail shows the pages taken so far`);
+  await p.tap('.cam-bottom .cam-mini'); await p.waitForSelector('.cam-view'); await p.tap('[data-act="cam-view-all"]'); await p.waitForTimeout(400); ok(await p.isVisible('.cam-tray') && await p.locator('.cam-tray-card').count() === 2, `${tag} tapping the thumbnail shows the pages taken so far`);
   await p.tap('[data-act="tray-save"]'); await p.waitForTimeout(400); await offerOCR(p);
   const v = await p.evaluate(() => ({ cam: !!document.querySelector('#cam'), n: window.__pdfstudio.S.pages.length, ended: window.__cam.streams.every(s => s.getTracks().every(t => t.readyState === 'ended')) }));
   ok(!v.cam && v.n === 2 && v.ended, `${tag} Save PDF there finishes: camera off, ${v.n} pages`);

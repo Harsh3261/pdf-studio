@@ -1,0 +1,255 @@
+# Test plan for PDF Studio and PDF Vista
+
+For the testing agents: **Gemini (Antigravity)** and **Saturday**. Last section: a 10-minute iPhone list only Harsh can do.
+
+| | PDF Studio | PDF Vista |
+|---|---|---|
+| Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
+| Version under test | **3.1.4** | **1.7.5** |
+| Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
+| Look | Black with champagne foil | Carbon with copper |
+| Only here | – | Balloon / ISIR, Photo Report, QA stamps |
+
+## 1. Your job and the rules
+
+- **Saturday** tests the live sites in a real browser: sections 3 to 9, both apps.
+- **Gemini** tests from the repos: section 10, then section 11 (attack tests).
+- **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
+- **Use only the sample files, or files you make yourself.** Never use a real ID, tax form, bank statement or company document, and never put one in a report.
+- **Before you start**, check the version at the bottom of the start screen. If it is older than the table above, reload once and check again. Do not test an old version.
+- Do every test at **390 × 844 (phone, touch on)** and **1280 × 800 (computer)** unless it says otherwise.
+- A test passes only if **everything** under "Must be true" is true. "Mostly works" is a fail.
+- If something fails, do it **three times** and write how many times it failed. A bug that comes and goes is still a bug.
+- Keep the browser console open. Any red error is a fail, even if the screen looks fine. Ignore blocked requests to Google.
+
+### How to report
+
+One block per failure, nothing for passes except the totals at the end:
+
+```
+ID:        S-04
+App:       Studio 3.1.4
+Screen:    390 x 844, touch, Chrome 14x / Safari 26
+Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
+Steps:     1... 2... 3...
+Expected:  ...
+Got:       ...
+How often: 3 of 3
+Console:   exact error text, or "none"
+Proof:     screenshot or saved file name
+```
+
+End with: `Studio: 00 passed, 00 failed, 00 not run` and the same for Vista. **Always say what you did not run and why.**
+
+## 2. Test files
+
+Already in the app: **From Link / Drive → Try a sample** (Text PDF, 5 pages; Form PDF; Word document). In the repos: `samples/`.
+
+Make these yourself:
+
+| Name | What it is |
+|---|---|
+| `nine.pdf` | 9 pages, each with a big page number |
+| `big.pdf` | 200 pages of text |
+| `long-name` | any PDF named `Flight booking eTicket (ABC123) - a very long passenger name and route for the trip 2026.pdf` |
+| `scan.pdf` | a page of printed text turned into a picture, saved as a PDF with no text layer |
+| `photo-dark.jpg` | a paper page on a dark desk |
+| `photo-white.jpg` | a **white page on a white desk**, with only a faint shadow |
+| `photo-card.jpg` | a made-up card (a blue-green rectangle, 85.6 × 54 shape) on rough grey carpet |
+| `locked.pdf` | any PDF with the password `test123` |
+| `broken.pdf` | a PDF with its last 2,000 bytes cut off |
+
+## 3. Scanner (newest work, test this hardest)
+
+Use a real camera if you have one. Otherwise: Scan document → the small picture icon → choose a photo.
+
+| ID | Do this | Must be true |
+|---|---|---|
+| S-01 | Scan `photo-dark.jpg` | The four corners sit on the page's corners, within about 1% of the picture. The result is straight |
+| S-02 | Scan `photo-white.jpg` | The page is found, not the whole picture. Take 10 different white-on-white photos and report how many of 10 were found |
+| S-03 | Scan `photo-card.jpg` as **ID card** | The card is cut out of the carpet |
+| S-04 | Point at an empty white desk, tiles, a wooden floor and a wall | No outline appears on any of them, and nothing is captured by itself |
+| S-05 | Pick **Original**. Keep the page. Compare it with the photo | Same brightness and colours. Not duller, darker or greyer |
+| S-06 | In the check step: **Adjust**, move Brightness to −60, keep. Take another photo | The second photo has **every slider at 0**. The first stays dark |
+| S-07 | Move a slider, then tap **Original** | All sliders go back to 0 at once |
+| S-08 | Move a slider, close the app fully, open it, scan again | Sliders are at 0 |
+| S-09 | Take 5 pages | 5 small numbered pictures above the shutter, in order. Nothing overlaps the shutter or Done |
+| S-10 | Tap small picture 2 | Page 2 opens large. "Page 2 of 5" on top |
+| S-11 | Swipe left three times, fast, then back | Always lands on a whole page, never between two. The number and the marked small picture agree with the page shown |
+| S-12 | In that view: **Corners**, drag the top two down to the middle, **Straighten** | Only the lower half is left. The page's shape changed, the text is not stretched |
+| S-13 | **Corners** again | The **whole** photo is back with the corners where you left them |
+| S-14 | **Corners → Cancel** | Nothing changed |
+| S-15 | **Corners**, cross two corners over | Straighten is greyed out and says why |
+| S-16 | **Delete** on the last page, then on all pages | The count goes down each time. With none left you are back at the camera, and the row is gone |
+| S-17 | **All** → tap a picture | It opens large |
+| S-18 | **Back to camera**, take one more | The new page is added at the end |
+| S-19 | **Done**. Then Pages → **Adjust scan** → **Corners** → Straighten → **Apply** | The page changes. **Undo** brings the old one back, **Redo** the new one |
+| S-20 | Adjust scan → Corners, then a different filter, then Apply | Both are applied together |
+| S-21 | Draw a highlight on a scanned page, then change its corners | The highlight is still there and the app does not crash |
+| S-22 | **Book**, two facing pages | Two separate pages, split at the fold |
+| S-23 | **ID card**, front then back | Both on one Letter page. Printed at 100%, the card is 85.6 mm wide |
+| S-24 | **ID card**, front only, then Done | The front is kept as its own page, and you are told so |
+| S-25 | Say **No** to camera permission | A clear message and a way to pick a photo. No blank screen |
+| S-26 | Every filter once: Auto, Bright white, Colour pop, Whiteboard, Light text, Grayscale, Black & white, Original | Each looks different and stays readable. No white patches or black corners |
+| S-27 | Take 30 pages in one go | No crash, no slowdown past 2 seconds a page. It saves |
+| S-28 | Turn the phone sideways in the camera, the large view and Corners | Every button can still be reached |
+
+## 4. Saving and sharing
+
+| ID | Do this | Must be true |
+|---|---|---|
+| F-01 | Open Text PDF, add text, Save | One file. It opens in another PDF reader and the text is there |
+| F-02 | iPhone or Android: Save → Save to Files | **Exactly one file.** No extra "text" file beside it |
+| F-03 | `nine.pdf` → Split, every 1 page | It says "Makes 9 PDFs" **before** you split |
+| F-04 | Phone: **Save 9 PDFs** | 9 PDFs in the folder you picked. No ZIP, no text file |
+| F-05 | Phone: **One ZIP**. Computer: Split | One ZIP with 9 PDFs inside, all opening |
+| F-06 | Split by ranges `1-3; 4-6; 7-9`, then `1-3; 20` | The first makes 3 PDFs. The second gives a clear error and makes nothing |
+| F-07 | Export 3 pages as PNG at 300 dpi | 3 sharp pictures, right names, right pages |
+| F-08 | Change something, then close without saving | It asks first |
+| F-09 | Change something, kill the tab, open the app again | It offers your work back |
+| F-10 | Save twice with the same name | Both work. The second has the newest changes |
+| F-11 | Compress a photo-heavy PDF | Smaller, still readable, sizes shown are true |
+| F-12 | Protect with a password, reopen in another reader | It asks for the password. A wrong one is refused |
+
+## 5. Merge, pages and the pages panel
+
+| ID | Do this | Must be true |
+|---|---|---|
+| M-01 | Merge: add 7 files, one with the long name | One neat row per file. No giant arrows. Long names cut with "…" |
+| M-02 | Move rows up and down, remove one, Merge | The result is in exactly the order shown |
+| M-03 | Merge a PDF, a photo and the Word sample | One PDF with all of them |
+| M-04 | Phone: squares button in the top bar | All pages as small pictures, dropping from the top, with the page count |
+| M-05 | Tap page 7 of `nine.pdf` | It goes to page 7 and the panel closes |
+| M-06 | Phone: open a tab's tools, then the pages panel. Then the other way round | **Never both open at once** |
+| M-07 | Phone with a Back button or gesture: open the pages panel, go Back | Only the panel closes. The document stays open |
+| M-08 | Computer: open the panel, switch it between side and top, reload | Both layouts work and the choice is remembered |
+| M-09 | `big.pdf`: open the panel, scroll to the end fast | Pictures appear within about a second. No freeze |
+| M-10 | Reorder, rotate, duplicate and delete pages, then Undo all the way and Redo all the way | Exactly the same result at both ends |
+| M-11 | Open 8 files including the long name, go to the start screen | **The start screen is not wider than the phone.** It does not slide sideways |
+
+## 6. Editing text
+
+| ID | Do this | Must be true |
+|---|---|---|
+| T-01 | Text PDF: Edit text, change one word, save, reopen | The new word is there, same font and size. Searching for the old word finds nothing |
+| T-02 | Make a line much longer | The text below moves or the line wraps. Nothing overlaps |
+| T-03 | Phone: Add text | **B, I and U can be seen** next to the font menu without scrolling |
+| T-04 | Any colour row | The custom colour button has a **rainbow ring** and cannot be mistaken for black. It opens the colour chooser |
+| T-05 | Type `Ø12.5 ±0.05 ⌖ ⏥ µm 45°`, save, reopen | Every symbol is right, on screen and in another reader. No boxes |
+| T-06 | Type in Hindi, Gujarati, Arabic and Chinese, save, reopen | Letters joined correctly. Arabic runs right to left. Copied text matches what was typed |
+| T-07 | `scan.pdf`: Edit text, **and at once tap "Read the text on this page"** | It finishes. It must **never** stay at "Reading page 1… 100%". Do it 10 times |
+| T-08 | Retype a word on the scan | It looks like the scan: same weight, softness and colour. No white patch |
+| T-09 | Find & replace a word used on many pages | Only the ticked ones change. Undo brings all back |
+| T-10 | Find & redact a word, save | The word is **gone from the file**. Check with copy, search and a text extractor, not only by eye |
+
+## 7. Comments, forms and signing
+
+| ID | Do this | Must be true |
+|---|---|---|
+| C-01 | Highlight, underline, strike, note, draw, rectangle, circle, line, arrow, stamp: one of each. Save, reopen in another reader | All there, in the right place and colour |
+| C-02 | Select several, move, align, delete, Undo | All move together. Undo restores all |
+| C-03 | Form PDF: fill every field, save, reopen | Values kept, also in another reader |
+| C-04 | Sign with the finger and place it. Try all four page rotations | Upright and where you put it |
+| C-05 | Measure: set the scale from a known length, measure another | Within 1% |
+| C-06 | Compare two versions with one word changed | Exactly that word is listed |
+
+## 8. Converting
+
+| ID | Do this | Must be true |
+|---|---|---|
+| X-01 | Word sample → PDF | Headings, tables, pictures and page breaks as in Word |
+| X-02 | Text PDF → Word | Opens in Word without a repair message. Real text, not pictures |
+| X-03 | A table PDF → Excel | Numbers are real numbers: `=SUM()` works on them. `7/16` becomes 0.4375 |
+| X-04 | Excel → PDF with a wide sheet | Nothing cut off |
+| X-05 | Batch: compress 10 files, one of them `broken.pdf` | 9 or 10 done, the bad one named, the rest not stopped |
+| X-06 | Save as PDF/A, check with veraPDF | Passes as PDF/A-2b |
+
+## 9. Vista only
+
+| ID | Do this | Must be true |
+|---|---|---|
+| V-01 | Balloon 10 dimensions on a drawing | Numbered 1 to 10. The value read matches the drawing. Report how many of 10 were right |
+| V-02 | The same on a **scanned** drawing, placing balloons while the page is still being read | Nothing hangs. All 10 finish |
+| V-03 | Delete balloon 4, add one at the end | Numbering has no gaps or doubles |
+| V-04 | Fill the ISIR table with one value out of tolerance | It is flagged. Work out pass or fail by hand for all 10 and compare |
+| V-05 | Save the ISIR, reopen | Balloons and table are still there and can be edited |
+| V-06 | Photo Report: 4 photos, marks and descriptions, Make PDF | As many per page as you chose (1 or 2), right order, text not cut off |
+| V-07 | Photo Report at 1280 px | The first and last buttons of the bar are fully visible |
+| V-08 | Each QA stamp once | Right words, readable after saving |
+
+**Studio must not have** Balloon, ISIR, Photo Report or QA stamps anywhere, including in the tool search (Ctrl+K).
+
+## 10. Gemini: run from the repos
+
+```bash
+git clone https://github.com/harsh3261/pdf-studio && git clone https://github.com/harsh3261/pdf-vista
+cd pdf-studio        # then repeat in pdf-vista
+cd tests/e2e && npm install && npx playwright install chromium && npx playwright test   # 10 tests, all must pass
+```
+
+The longer scripts are in `tests/*.mjs`. They contain paths beginning `/home/claude/deps/`: replace them with your own `node_modules` path in a **local copy** and do not commit that. Then:
+
+```bash
+python3 -m http.server 8080 &
+export CHROME=/path/to/chrome
+node tests/original.mjs   http://localhost:8080/   # Original looks like the preview, sliders start at 0
+node tests/whitepage.mjs  http://localhost:8080/   # white page on white, and nothing found where there is none
+node tests/pagestaken.mjs http://localhost:8080/   # small pictures, large view, Corners, the two phone panels
+node tests/ocrtwice.mjs   http://localhost:8080/   # text reader never stuck
+node tests/sharing.mjs    http://localhost:8080/   # no extra text file, Split, Merge rows
+node tests/overview.mjs   http://localhost:8080/   # pages panel, long names in Recent
+node tests/closing.mjs    http://localhost:8080/   # closing a file while it draws
+```
+
+Run one at a time. The camera scripts depend on timing: if one fails while the computer is busy, run it alone three times before reporting it.
+
+**Checks to write yourself** (do not copy ours, a second opinion is the point):
+
+| ID | Check | Must be true |
+|---|---|---|
+| G-01 | Every `icon('name')` in `js/` exists in `js/icons.js` | None missing |
+| G-02 | Storage names | Studio: all start `pdfstudio`. Vista: all start `pdfvista`. None shared |
+| G-03 | Every `navigator.share(` call | Passes **only** `files`. No `title`, `text` or `url` |
+| G-04 | Every `?v=` link, `version.json` and `sw.js` | The same version everywhere |
+| G-05 | Open both apps in **one browser**, change settings and Recent in one | The other does not change |
+| G-06 | Record every network request while opening, editing, scanning, reading text and saving a file | Only the site's own address. **No file contents leave the device** |
+| G-07 | Offline after one visit: open, edit, scan from a photo, read text, save | Everything works |
+| G-08 | At 320, 360, 390, 430, 768, 900, 1024, 1280 and 1920 px, light and dark: start screen, document, every tab, every panel | Nothing wider than the screen, no button cut off, none overlapping, touch targets at least 36 px |
+| G-09 | Contrast of every visible text, light and dark | At least 4.5 to 1 |
+| G-10 | Keyboard only, no mouse: open, edit a line, save | Possible. The focused button is always visible |
+| G-11 | Update from the version before to this one with an unsaved document open | It offers to reload and does not lose the work |
+| G-12 | Safari engine (Playwright WebKit): sections 3 to 6 from photos | Same results as in Chrome |
+
+## 11. Attack tests (both agents)
+
+Try to break it. Anything that loses work is severity 1.
+
+| ID | Do this | Must be true |
+|---|---|---|
+| A-01 | Tap everything twice, very fast: Save, Split, Apply, Straighten, Delete | Nothing happens twice, nothing crashes |
+| A-02 | Open a file and close it at once, 20 times. Open another while the first loads | No "Something went wrong" |
+| A-03 | Press Undo while text is being read, while saving, and while a page is being straightened | No crash, no lost page |
+| A-04 | Leave the app for 5 minutes in the middle of a scan, then come back | The pages are still there and the camera starts again |
+| A-05 | `broken.pdf`, `locked.pdf`, an empty file, a photo renamed `.pdf`, a 100 MB PDF | A clear message each time. Never a blank screen |
+| A-06 | File names with `# % & ? ' " / emoji` and 200 letters | They save, reopen and show correctly |
+| A-07 | A PDF with pages of five different sizes and rotations: add text to each, save | Text is upright and in place on every page |
+| A-08 | Private browsing | It works, and says if Recent cannot be kept |
+| A-09 | Fill the storage, then open and save | Saving still works. Recent may be dropped, the document may not |
+| A-10 | Scan 20 pages, change the corners of all 20, save, then measure memory | No steady climb. The browser does not reload the page by itself |
+
+## 12. For Harsh: 10 minutes on the iPhone
+
+No agent can do these for you, because they need your phone's real camera.
+
+1. Close both apps fully and open them again. The versions should be **3.1.4** and **1.7.5**.
+2. Scan a page on **Original**. Does it look like what you saw in the camera?
+3. Scan the **same white page on a white table** three times. Count how often it finds the page.
+4. Scan a card on the carpet. Is the carpet gone?
+5. Take 4 pages, tap a small picture and swipe through them.
+6. Change one page's corners there. Change it again later with **Pages → Adjust scan → Corners**.
+7. Change a slider on one photo. Is the next photo clean?
+8. Save one PDF to Files. Is it the only new file?
+9. Edit a word on a scan. Does the reading finish?
+10. Open the pages panel while the tools are open. Does only one stay?
+
+Write down pass or fail, and take a screenshot of anything odd. Cover any personal details in the screenshot first.
