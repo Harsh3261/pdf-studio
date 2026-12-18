@@ -2,11 +2,11 @@
 // Korean and more – written into the PDF as it looks on screen (1.7.1). HarfBuzz (the shaper browsers use) joins the letters
 // and places the marks; the Noto Sans file with the letters is embedded with only the glyphs used. Every glyph carries the
 // letters it stands for, so the text can be searched and copied. Loaded only when a text needs it.
-import { PL } from './lib.js?v=3.1.8';
-import { filesFor, eastOrder } from './scriptfonts.js?v=3.1.8';
+import { PL } from './lib.js?v=3.1.9';
+import { filesFor, eastOrder } from './scriptfonts.js?v=3.1.9';
 const { PDFHexString, PDFFont, PDFPage } = PL;
 let hbP = null;
-const harfbuzz = () => hbP ??= import('../vendor/harfbuzz/index.mjs?v=3.1.8').catch(e => { hbP = null; throw e; });
+const harfbuzz = () => hbP ??= import('../vendor/harfbuzz/index.mjs?v=3.1.9').catch(e => { hbP = null; throw e; });
 // letters set in a script font before the text's own fonts are asked (their drawings of these are partial, or none)
 export const isScript = (cp) => (cp >= 0x530 && cp < 0x1d00) || (cp >= 0x2e80 && cp < 0xe000) || (cp >= 0xf900 && cp < 0xfe00) || (cp >= 0xfe30 && cp <= 0xffef) || (cp >= 0x20000 && cp < 0x32000);
 export const isEast = (cp) => cp >= 0x2e80 && !(cp >= 0xfb1d && cp < 0xff00); // (Chinese, Japanese, Korean: many small files)
@@ -142,7 +142,7 @@ PDFPage.prototype.drawText = function (text, o = {}) {
   o.font.modified = true;
   const size = o.size || 24, a = (o.rotate?.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), name = this.node.newFontDictionary(o.font.name, o.font.ref);
   const ops = [PL.pushGraphicsState()];
-  if (o.opacity != null && o.opacity < 1) ops.push(PL.setGraphicsState(this.node.newExtGState('GS', this.doc.context.obj({ Type: 'ExtGState', ca: o.opacity, CA: o.opacity }))));
+  if (o.opacity != null && o.opacity < 1 || o.blendMode) ops.push(PL.setGraphicsState(this.node.newExtGState('GS', this.doc.context.obj({ Type: 'ExtGState', ca: o.opacity ?? 1, CA: o.opacity ?? 1, ...(o.blendMode ? { BM: o.blendMode } : {}) }))));
   const col = o.color || PL.rgb(0, 0, 0); ops.push(PL.beginText(), PL.setFillingColor(col));
   if (o.font.scriptBold && !drawing.invisible) ops.push(PL.setStrokingColor(col), PL.setLineWidth(size * 0.032), PL.setTextRenderingMode(PL.TextRenderingMode.FillAndOutline));
   ops.push(PL.setFontAndSize(name, size));

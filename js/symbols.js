@@ -1,10 +1,10 @@
 // Symbols (3.0.0): marks, arrows, math and technical-drawing symbols typed with a tap into whatever is being written. The drawing symbols no text font has (⌖ ⏥ ⌭ Ⓜ ↧ ⌴ ⌵ …) come from a small font
 // of their own (fonts/VistaSymbols, from Noto Sans Math / Symbols, OFL): on screen through css/fonts.css, in the saved
 // file through the save's font chain – so they look the same in both, in every font.
-import { el } from './lib.js?v=3.1.8';
-import { icon } from './icons.js?v=3.1.8';
-import { SYMBOL_CHARS } from './symchars.js?v=3.1.8';
-import { toast } from './ui.js?v=3.1.8';
+import { el } from './lib.js?v=3.1.9';
+import { icon } from './icons.js?v=3.1.9';
+import { SYMBOL_CHARS } from './symchars.js?v=3.1.9';
+import { toast } from './ui.js?v=3.1.9';
 
 export const GROUPS = [
   ['mark', 'Marks & arrows', [['✓', 'Check'], ['✗', 'Cross'], ['☐', 'Empty box'], ['☑', 'Checked box'], ['☒', 'Crossed box'], ['⚠', 'Warning'], ['★', 'Star'], ['•', 'Bullet'], ['→', 'Right arrow'], ['←', 'Left arrow'], ['↑', 'Up arrow'], ['↓', 'Down arrow'], ['↔', 'Both ways'], ['↕', 'Up and down'], ['⇒', 'Leads to'], ['▲', 'Triangle'], ['△', 'Open triangle'], ['▼', 'Triangle down'], ['▽', 'Open triangle down'], ['●', 'Dot'], ['■', 'Square'], ['◆', 'Diamond'], ['§', 'Section'], ['©', 'Copyright'], ['®', 'Registered'], ['™', 'Trade mark'], ['–', 'Dash'], ['…', 'Dots']]],

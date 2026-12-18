@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.1.8');
+@import url('fonts.css?v=3.1.9');
 :root {
   /* PDF Studio — black lacquer and champagne foil. The whole app is quiet black; one material carries the light: a champagne foil
      for the name, the main action and the edge of what is chosen. (Every text ≥ 4.5:1) */
@@ -85,6 +85,7 @@ button { cursor: pointer; }
 .ovl .handle { pointer-events: all; fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: nwse-resize; touch-action: none; }
 .ovl .sel-box { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .ovl .hit-any { fill: rgba(255, 214, 0, .38); mix-blend-mode: multiply; }
+.ovl .wm.behind { mix-blend-mode: multiply; }
 .ovl .ff-prop { fill: none; stroke: #8a8fa3; stroke-width: 1.5; stroke-dasharray: 5 3; }
 .ovl .ff-prop.on { fill: rgba(0, 168, 107, .16); stroke: #00a86b; }
 .ovl .ff-prop.cur { stroke: #ff7a00; stroke-width: 3; stroke-dasharray: none; }
