@@ -1,9 +1,9 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.2.0';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, SCRIPT, scriptShift } from './state.js?v=3.2.0';
-import * as ScanInk from './scanink.js?v=3.2.0';
-import * as SH from './shapes.js?v=3.2.0';
-import * as Measure from './measure.js?v=3.2.0';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.3.0';
+import { ASC, LINE, lineH, lineDrops, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, scriptShift } from './state.js?v=3.3.0';
+import * as ScanInk from './scanink.js?v=3.3.0';
+import * as SH from './shapes.js?v=3.3.0';
+import * as Measure from './measure.js?v=3.3.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -113,13 +113,14 @@ function textGroup(o, g) {
   const f = tiltFrame(frame(o.rect, o.rot || 0), o.tilt, ASC * o.size);
   const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')})` }, g);
   if (o.spans) { // rich text: one <text> per line, a <tspan> per bold/italic/colour segment (real faces, no synthesis)
-    layoutRich(o).slice(0, o.fit ?? Infinity).forEach((L, i) => { // (o.fit: the lines that fit on this page – the rest continues on the next)
+    const RL = layoutRich(o), drops = lineDrops(o, RL);
+    RL.slice(0, o.fit ?? Infinity).forEach((L, i) => { // (o.fit: the lines that fit on this page – the rest continues on the next)
       const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
       const nsp = L.segs.reduce((n, sg) => n + (sg.t.match(/\s+/g) || []).length, 0);
       const jw = o.align === 'justify' && !L.end && nsp ? (f.W - 1 - ind - L.w) / nsp : 0;
-      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : ind, y: ASC * o.size + i * lineH(o), fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre', ...(jw > 0 ? { 'word-spacing': jw } : {}) }, tg);
+      const t = svgEl('text', { x: o.align === 'center' ? Math.max(0, (f.W - L.w) / 2) : ind, y: ASC * o.size + drops[i], fill: o.color, 'font-size': o.size, 'xml:space': 'preserve', style: 'font-synthesis:none;white-space:pre', ...(jw > 0 ? { 'word-spacing': jw } : {}) }, tg);
       let sh = 0; // (superscript / subscript: smaller, moved up or down; dy is relative, so each part undoes the one before)
-      for (const sg of L.segs) { const cf = cssFont(segFace(o, sg)), want = scriptShift(sg, o.size); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style, ...(sg.u ? { 'text-decoration': 'underline' } : {}), ...(sg.c ? { fill: sg.c } : {}), ...(sg.sup || sg.sub ? { 'font-size': o.size * SCRIPT.k } : {}), ...(want !== sh ? { dy: sh - want } : {}) }, t); sh = want; ts.textContent = sg.t; }
+      for (const sg of L.segs) { const sf = segFace(o, sg), cf = cssFont(sf), want = scriptShift(sg, o.size * (sg.z || 1)); const ts = svgEl('tspan', { 'font-family': `"${cf.family}"`, 'font-weight': cf.weight, 'font-style': cf.style, ...(sg.u ? { 'text-decoration': 'underline' } : {}), ...(sg.c ? { fill: sg.c } : {}), ...(sf.size !== o.size ? { 'font-size': sf.size } : {}), ...(want !== sh ? { dy: sh - want } : {}) }, t); sh = want; ts.textContent = sg.t; }
     });
     if (!o.text && o.placeholder) { const t = svgEl('text', { x: o.align === 'center' ? f.W / 2 : 4, 'text-anchor': o.align === 'center' ? 'middle' : 'start', y: ASC * o.size + 2, fill: '#7a7f99', 'font-size': o.size * 0.95, 'font-family': '"Arimo"', 'font-style': 'italic', class: 'screen-only' }, tg); t.textContent = o.placeholder; svgEl('rect', { x: 0, y: 0, width: Math.max(4, f.W), height: f.H, fill: accentColor(.06), stroke: accentColor(), 'stroke-dasharray': '3 3', 'stroke-width': 0.8, 'vector-effect': 'non-scaling-stroke', class: 'screen-only' }, tg); }
     return tg;

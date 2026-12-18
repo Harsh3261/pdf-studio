@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.2.0';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.2.0';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=3.2.0';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.2.0';
-import * as ScanInk from './scanink.js?v=3.2.0';
-import * as Flow from './flow.js?v=3.2.0';
-import * as SH from './shapes.js?v=3.2.0';
-import * as UserFonts from './userfonts.js?v=3.2.0';
-import * as DocFonts from './docfonts.js?v=3.2.0';
-import * as Marks from './marks.js?v=3.2.0';
-import * as DocInfo from './docinfo.js?v=3.2.0';
-import * as Measure from './measure.js?v=3.2.0';
+import { SYMBOL_CHARS } from './symchars.js?v=3.3.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.3.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.3.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.3.0';
+import * as ScanInk from './scanink.js?v=3.3.0';
+import * as Flow from './flow.js?v=3.3.0';
+import * as SH from './shapes.js?v=3.3.0';
+import * as UserFonts from './userfonts.js?v=3.3.0';
+import * as DocFonts from './docfonts.js?v=3.3.0';
+import * as Marks from './marks.js?v=3.3.0';
+import * as DocInfo from './docinfo.js?v=3.3.0';
+import * as Measure from './measure.js?v=3.3.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -149,7 +149,7 @@ async function finishFonts(doc, cache) {
 }
 // (a light test: the shaper and its fonts are fetched only for text that needs them)
 const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
-let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.2.0').catch(e => { shP = null; throw e; });
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.3.0').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -311,14 +311,14 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const sf = o.type === 'textedit' && o.ink0 && o.color === o.ink0 ? o.srcFill : null;
     const color = sf ? fillColor(sf) : rgb(...hexToRgb(o.color));
     if (o.spans) { // rich text: each bold/italic/colour segment drawn with that real face, positions from the shared layout
-      const L = layoutRich(o).slice(0, o.fit ?? Infinity); // (o.fit: the rest continues on the next page)
+      const RL = layoutRich(o), drops = lineDrops(o, RL), L = RL.slice(0, o.fit ?? Infinity); // (o.fit: the rest continues on the next page)
       for (let i = 0; i < L.length; i++) {
-        const v = ASC * o.size + i * lineH(o), bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
+        const v = ASC * o.size + drops[i], bx = f.ax + f.dx * v, by = f.ay + f.dy * v;
         const ind = !i && o.indent && o.align !== 'center' ? o.indent : 0;
         // pieces: words and spaces of each segment, each with its face and colour
         const pcs = [];
         const just = o.align === 'justify' && !L[i].end && !L[i].segs.some(sg => /[\u0590-\u08ff\ufb1d-\ufefc]/.test(sg.t)) && L[i].segs.some(sg => /\s/.test(sg.t)); // (else each segment written whole)
-        for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c, u: !!sg.u, sz: sg.sup || sg.sub ? o.size * SCRIPT.k : o.size, up: scriptShift(sg, o.size) }); // (spaces written too: copy and search keep the words apart)
+        for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c, u: !!sg.u, sz: segFace(o, sg).size, up: scriptShift(sg, o.size * (sg.z || 1)) }); // (spaces written too: copy and search keep the words apart)
         const wOf = (pc) => pc.runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, pc.sz), 0);
         const total = pcs.reduce((w, pc) => w + wOf(pc), 0), nsp = pcs.filter(pc => pc.sp).length;
         const gap = just && nsp ? Math.max(0, (f.W - 1 - ind - total) / nsp) : 0;
@@ -383,7 +383,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.2.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.3.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -713,7 +713,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.2.0');
+        const TS = await import('./textstrip.js?v=3.3.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -833,7 +833,7 @@ export async function buildPdf(opts = {}) {
             rect: o.rect.map(v => +v.toFixed(2)),
             ...(o.spans?.length ? { spans: o.spans } : {}),
             ...(o.wrapW ? { wrapW: o.wrapW } : {}),
-            ...(o.lead ? { lead: o.lead } : {}),
+            ...(o.lead ? { lead: o.lead } : {}), ...(o.z0 ? { z0: o.z0 } : {}),
             ...(o.align ? { align: o.align } : {}),
           }))
         });
@@ -929,7 +929,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=3.2.0'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=3.3.0'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);

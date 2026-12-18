@@ -3,8 +3,8 @@
 // the PDF's own code → Unicode table. The result is a font family for this session ("Your PDF's fonts"): on screen
 // through a FontFace, in the saved file embedded like any other font. Letters the subset never contained fall back
 // to the matched look-alike (the save says so).
-import { fontkit } from './lib.js?v=3.2.0';
-import { FAMILIES } from './state.js?v=3.2.0';
+import { fontkit } from './lib.js?v=3.3.0';
+import { FAMILIES } from './state.js?v=3.3.0';
 
 const recs = new Map();      // id → { data, cff, cps:Set }
 const byFont = new Map();    // pdf.js loadedName + source → Promise<family key | null>
@@ -116,6 +116,6 @@ async function build(fi, look = { family: 'sans', bold: false, italic: false }, 
   // on screen through the CSS font list, in the file through the save's fallback chain (needs a family with .ttf)
   let fb = FAMILIES[look.family] ? look.family : 'sans'; while (!FAMILIES[fb].ttf && FAMILIES[fb].fallback) fb = FAMILIES[fb].fallback; if (!FAMILIES[fb].ttf) fb = 'sans';
   const fbIdx = (look.bold ? 1 : 0) + (look.italic ? 2 : 0), fbCss = FAMILIES[look.family]?.css || FAMILIES[fb].css;
-  FAMILIES[key] = { label: name, name, css: `${css}", "${fbCss}`, face: css, fallback: fb, fbIdx, group: 'doc', woff: ['doc:' + id, null, null, null], has: [true, false, false, false], doc: true, docId: id, src: srcKey, match: [] };
+  FAMILIES[key] = { label: name, name, css: `${css}", "${fbCss}`, face: css, fallback: fb, fbIdx, group: 'doc', woff: ['doc:' + id, null, null, null], has: [true, false, false, false], doc: true, docId: id, src: srcKey, match: [], look: { bold: !!look.bold, italic: !!look.italic } };
   return key;
 }
