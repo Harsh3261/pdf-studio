@@ -133,8 +133,9 @@ async function session(mobile) {
   await tap('[data-act="cam-done"]');
   await p.waitForTimeout(400);
   { const t = await offerOCR(p); ok(/Make the scan searchable/.test(t) && /5 scanned pages/.test(t), `${tag} Done offers to make the 5 scanned pages searchable (answered Not now)`); }
+  const said = await p.textContent('#toast'); await p.waitForFunction(() => window.__pdfstudio.S.pages.every(e => e.ocr), null, { timeout: 120000 }).catch(() => { }); await p.waitForTimeout(600); // (the words are read in the background since 2.45: its picture is let go once read)
   const fin = await p.evaluate(() => ({ cam: !!document.querySelector('#cam'), ended: window.__cam.streams.every(s => s.getTracks().every(t => t.readyState === 'ended')), n: window.__pdfstudio.S.pages.length, toast: document.querySelector('#toast').textContent, held: window.__canvases.filter(c => !c.isConnected && c !== window.__cam.canvas && c.width * c.height > 50000).length }));
-  ok(!fin.cam && fin.ended && fin.n === 5 && /5 pages scanned/.test(fin.toast), `${tag} Done: camera off, ${fin.n} pages in the document – "${fin.toast}"`);
+  ok(!fin.cam && fin.ended && fin.n === 5 && /5 (pages scanned|picture pages)/.test(said), `${tag} Done: camera off, ${fin.n} pages in the document – "${said}"`);
   ok(fin.held === 0, `${tag} no full-size camera frames left holding memory (${fin.held})`);
   await tap('#btnSave'); await p.waitForSelector('.save-status.ok, .save-status.err', { timeout: 60000 });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.save-actions .btn:has-text("Download")')]); const out = `${DIR}/live-scan.pdf`; await dl.saveAs(out); await p.click('#sheetClose').catch(() => { });
@@ -186,9 +187,10 @@ async function session(mobile) {
   await show('hand'); await p.waitForTimeout(600); await show('B'); { const [s] = await until(s => s.count === 2, 5000); ok(s.count === 2, `${tag} next page captured`); }
   await p.tap('[data-act="cam-retake"]'); await p.waitForTimeout(200); { const s = await st(); ok(s.count === 1, `${tag} Retake by touch (${s.count} left)`); }
   await p.tap('[data-act="cam-auto"]'); await p.tap('[data-act="cam-shot"]'); { const [s] = await until(s => s.count === 2, 4000); ok(s.count === 2, `${tag} shutter by touch`); }
-  await p.tap('.cam-thumb'); await p.waitForTimeout(400); await offerOCR(p);
+  await p.tap('.cam-thumb'); await p.waitForTimeout(400); ok(await p.isVisible('.cam-tray') && await p.locator('.cam-tray-card').count() === 2, `${tag} tapping the thumbnail shows the pages taken so far`);
+  await p.tap('[data-act="tray-save"]'); await p.waitForTimeout(400); await offerOCR(p);
   const v = await p.evaluate(() => ({ cam: !!document.querySelector('#cam'), n: window.__pdfstudio.S.pages.length, ended: window.__cam.streams.every(s => s.getTracks().every(t => t.readyState === 'ended')) }));
-  ok(!v.cam && v.n === 2 && v.ended, `${tag} tapping the thumbnail finishes: camera off, ${v.n} pages`);
+  ok(!v.cam && v.n === 2 && v.ended, `${tag} Save PDF there finishes: camera off, ${v.n} pages`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
 }

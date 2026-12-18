@@ -3,7 +3,7 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.colors import HexColor as C
 from docx import Document
 from docx.shared import Pt, RGBColor
-INK, BLUE, RED, GREEN, HEAD = map(C, ('#222222', '#1f4fbf', '#b3261e', '#1a7a4a', '#1d3fd0'))
+INK, BLUE, RED, GREEN, HEAD = map(C, ('#222222', '#1f4fbf', '#b3261e', '#1a7a4a', '#15110c'))
 T = ['Sample document', 'Colours and styles', 'A small table', 'Two lists', 'The last page']
 c = canvas.Canvas('samples/sample-text.pdf', pagesize=(612, 792), invariant=1); c.setTitle('PDF Studio sample'); c.setAuthor('PDF Studio')
 for i, t in enumerate(T):

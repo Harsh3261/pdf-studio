@@ -24,12 +24,12 @@ const CONTRAST = () => {
 for (const scheme of ['light', 'dark']) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
   // record the theme at the moment <body> is created: set before anything is drawn?
-  await ctx.addInitScript(() => { new MutationObserver((ms, o) => { if (document.body) { window.__atBody = document.documentElement.dataset.theme || 'none'; o.disconnect(); } }).observe(document, { childList: true, subtree: true }); });
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('pdfstudio.theme')) localStorage.setItem('pdfstudio.theme', 'auto'); } catch { } new MutationObserver((ms, o) => { if (document.body) { window.__atBody = document.documentElement.dataset.theme || 'none'; o.disconnect(); } }).observe(document, { childList: true, subtree: true }); });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile'); await p.waitForTimeout(300);
   const st = await p.evaluate(() => ({ atBody: window.__atBody, now: document.documentElement.dataset.theme, tc: document.querySelector('meta[name="theme-color"]').content, sb: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content, bg: getComputedStyle(document.body).backgroundColor }));
   ok(st.atBody === scheme && st.now === scheme, `[phone ${scheme}] Auto: ${scheme} theme in place before the page body exists (no flash) – ${st.bg}`);
-  ok(st.tc === (scheme === 'light' ? '#ffffff' : '#16213f') && st.sb === (scheme === 'light' ? 'default' : 'black-translucent'), `[phone ${scheme}] browser bar ${st.tc}, iPhone status bar "${st.sb}" (dark clock on light, light clock on dark)`);
+  ok(st.tc === (scheme === 'light' ? '#ffffff' : '#131212') && st.sb === (scheme === 'light' ? 'default' : 'black-translucent'), `[phone ${scheme}] browser bar ${st.tc}, iPhone status bar "${st.sb}" (dark clock on light, light clock on dark)`);
   const low = (await p.evaluate(CONTRAST)).filter(x => !x.dis && x.cr < 4.5);
   const all = await p.evaluate(CONTRAST);
   ok(!low.length, `[phone ${scheme}] start screen: ${all.length} texts checked, all ≥ 4.5:1 contrast (lowest ${Math.min(...all.map(x => x.cr))})${low.length ? ' – low: ' + low.map(x => `"${x.t}" ${x.cr}`).join(', ') : ''}`);

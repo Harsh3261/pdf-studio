@@ -63,8 +63,9 @@ Symbols 2 (Copyright The Noto Project Authors, https://github.com/notofonts), un
 circularity redrawn. Under the same licence. Built by tools/build-symbols-font.py.
 
 
-atkinson-hyperlegible-next-*.woff2 — Atkinson Hyperlegible Next (Copyright Braille Institute of America), the typeface of
-the app itself, under the SIL Open Font License 1.1 (https://openfontlicense.org).
+instrument-sans-*.woff2 — Instrument Sans (Copyright The Instrument Sans Project Authors); bodoni-moda-*.woff2 — Bodoni Moda
+(Copyright The Bodoni Moda Project Authors): the typefaces of the app itself, both under the SIL Open Font License 1.1
+(https://openfontlicense.org).
 
 
 script/noto-sans-*.woff — Noto Sans for Devanagari, Gujarati, Bengali, Gurmukhi, Tamil, Telugu, Kannada, Malayalam, Sinhala,

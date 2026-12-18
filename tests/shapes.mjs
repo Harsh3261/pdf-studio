@@ -22,7 +22,8 @@ async function run(mobile) {
     else { await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(...c, { steps: 10 }); await p.mouse.up(); }
     await p.waitForTimeout(300);
   };
-  const px = async (x, y) => { const buf = await p.screenshot({ clip: { x: x - 1, y: y - 1, width: 3, height: 3 } }); return buf; };
+  const px = async (x, y) => { await p.evaluate(() => document.querySelector('#toast').classList.remove('on')); await p.waitForTimeout(250); // (a message's shadow reaches here)
+    const buf = await p.screenshot({ clip: { x: x - 1, y: y - 1, width: 3, height: 3 } }); return buf; };
   const drawAndCheck = async (pi, tool, label) => {
     await p.evaluate((t) => window.__pdfstudio.setTool(t), tool); await p.waitForTimeout(150);
     await scrollTo(pi); await p.waitForTimeout(250);
