@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.1.0';
-import { drawMarks } from './marks.js?v=3.1.0';
-import { S, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.1.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.1.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.1.1';
+import { drawMarks } from './marks.js?v=3.1.1';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.1.1';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.1.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -39,7 +39,7 @@ class PageView {
     this.vp = null; this.renderedScale = 0; this.task = null; this.visible = false; this.annots = null;
   }
   async layout() {
-    const meta = await pageMeta(this.entry);
+    const meta = await pageMeta(this.entry).catch(unlessClosed(null)); if (!meta) return;
     this.meta = meta;
     this.vp = viewport(this.entry, meta, V.zoom, V.tool === 'crop');
     // A brand-new markup layer for every layout (zoom, pinch, double-tap, resize): Safari can keep painting SVG text at
@@ -306,7 +306,7 @@ class PageView {
     this.textBoxes.innerHTML = '';
     if (!V.textEditMode || !this.vp) return;
     // a scan or photo page: its OCR words make the lines (or it offers to read them first)
-    let lines = this.entry.src ? await textLines(this.entry) : [];
+    let lines = this.entry.src ? await textLines(this.entry).catch(unlessClosed([])) : [];
     if (!lines.length && this.entry.ocr?.words?.length) lines = ocrLines(this.entry);
     this.textBoxes.innerHTML = '';
     if (!lines.length && !this.entry.ocr?.words?.length && (isPhotoPage(this.entry) || (this.entry.src && (await V.hooks.isPicture?.(this.entry))))) {
@@ -410,12 +410,12 @@ export async function layoutAll() {
   // fit width/page from the WIDEST page (every page fits), not the first one: a cropped or small first page used to blow
   // the zoom up so the other pages overflowed the screen and the cropped page sat half off to the side
   if (V.fit && S.pages.length) {
-    const metas = await Promise.all(S.pages.map(e => pageMeta(e)));
+    const pages = S.pages, metas = await Promise.all(pages.map(e => pageMeta(e))).catch(unlessClosed(null)); if (!metas) return;
     const pad = window.innerWidth < 640 ? 16 : 24;
     const W = Math.max(120, Math.min(V.scroller.clientWidth || window.innerWidth, window.innerWidth) - pad);
     const H = Math.max(120, (V.scroller.clientHeight || window.innerHeight) - 24);
     let z = Infinity;
-    S.pages.forEach((e, i) => { const vp = viewport(e, metas[i], 1, V.tool === 'crop'); z = Math.min(z, V.fit === 'page' ? Math.min(W / vp.width, H / vp.height) : W / vp.width); });
+    pages.forEach((e, i) => { const vp = viewport(e, metas[i], 1, V.tool === 'crop'); z = Math.min(z, V.fit === 'page' ? Math.min(W / vp.width, H / vp.height) : W / vp.width); });
     if (V.fit === 'width' && window.innerWidth >= 900) z = Math.min(z, 1.5);
     if (isFinite(z)) V.zoom = clamp(z, 0.1, 8);
     if (V.fit === 'width' && V.scroller) V.scroller.scrollLeft = 0;
