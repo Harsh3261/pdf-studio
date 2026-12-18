@@ -3,33 +3,32 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.1.2';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.1.2';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.1.2';
-import { icon } from './icons.js?v=3.1.2';
-import { V, scrollToPage } from './viewer.js?v=3.1.2';
-import * as Prep from './ocrprep.js?v=3.1.2';
-import { updateChrome } from './app.js?v=3.1.2';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.1.3';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.1.3';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.1.3';
+import { icon } from './icons.js?v=3.1.3';
+import { V, scrollToPage } from './viewer.js?v=3.1.3';
+import * as Prep from './ocrprep.js?v=3.1.3';
+import { updateChrome } from './app.js?v=3.1.3';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
-let wk = null, onProgress = null, liveCanvas = null, inflight = null; // liveCanvas: page image being prepared; inflight: the read the engine is doing
+let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.1.2').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.1.2', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.1.3').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.1.3', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
-    logger: (m) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
-  }));
+    logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
+  })).then(w => { up = true; pulse?.(); return w; });
 }
-// Hand the engine's memory back. A read in progress is allowed to finish first (in the background – the caller does not
-// wait for it): shutting the engine down in the middle of a read breaks the engine's own bookkeeping.
+// Hand the engine's memory back. Never under a page still being read – by whoever asked for it: that read would wait for an
+// answer for ever (3.1.3: Edit's own reading ended and the panel stood at “Reading page 1… 100%”). Then the last one does it.
 export async function stop() {
-  const w = wk, busy = inflight; wk = null; psmNow = null; inflight = null; freeCanvas(liveCanvas); liveCanvas = null; onProgress = null;
-  if (!w) return;
-  const end = async () => { try { await (await w).terminate(); } catch { } };
-  if (busy) busy.catch(() => { }).finally(end); else await end();
+  if (reading.size) { letGo = true; return; }
+  const w = wk; wk = null; psmNow = null; letGo = false; up = false;
+  if (w) try { await (await w).terminate(); } catch { }
 }
 
 // ---- which pages can be read ----
@@ -180,13 +179,31 @@ function evenLight(canvas) {
 }
 // ---- read one page → words in page units ----
 // each word: t (text), a / b (start / end of its baseline), h (height), c (confidence 0–100), l (line number)
-export async function readPage(e, progress) {
+// One page at a time, in turn: the engine is shared. A page already being read is not read twice – whoever asks for it meanwhile
+// gets the same words. An engine that gives no sign of life for a minute (counted only while the app is awake) is given up.
+const reading = new Map(); // page → { p, watch }
+let turn = Promise.resolve();
+export function readPage(e, progress) {
+  const look = `${e.rot || 0}|${e.crop || ''}|${(e.objs || []).filter(o => o.type === 'image').map(o => o.asset + ':' + o.rect).join()}`;
+  const on = reading.get(e); if (on?.look === look) { if (progress) on.watch.add(progress); return on.p; }
+  const job = { look, watch: new Set(progress ? [progress] : []) };
+  job.p = turn.then(() => alive((tick) => readNow(e, (f) => { tick(); for (const w of job.watch) w(f); })))
+    .finally(() => { if (reading.get(e) === job) reading.delete(e); if (letGo && !reading.size) return stop(); });
+  reading.set(e, job); turn = job.p.catch(() => { });
+  return job.p;
+}
+async function alive(work) {
+  let quiet = 0, t = 0; pulse = () => { quiet = 0; };
+  try {
+    return await Promise.race([work(pulse), new Promise((_, no) => { t = setInterval(() => { if (up && ++quiet >= 60) { const w = wk; wk = null; up = false; psmNow = null; w?.then(x => x.terminate()).catch(() => { }); no(new Error('it stopped answering – please try again')); } }, 1000); })]);
+  } finally { clearInterval(t); pulse = null; }
+}
+async function readNow(e, progress) {
   if (!e.src && !basePic(e) && !(e.objs || []).some(x => x.type === 'image' && x.asset && x.rect)) {
     progress?.(1);
     return { words: [], conf: 0 };
   }
   const { canvas, toPage, dpi } = await pageImage(e);
-  liveCanvas = canvas;
   try {
     onProgress = progress;
     // the engine gets its own encoded copy, so freeing the canvas (done, or Stop) can never race with its reading
@@ -199,7 +216,7 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     // some light marks but is not mostly light paper (a plain scanned letter skips this and costs nothing more)
     const light = lightMarks(canvas);
     freeCanvas(canvas);
-    const recog = (img, psm) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); await psmTo(w, psm); return w.recognize(img, {}, { text: true, blocks: true }); })(); inflight = job; return job.then(r => { if (inflight === job) inflight = null; return r; }); };
+    const recog = (img, psm) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); await psmTo(w, psm); return w.recognize(img, {}, { text: true, blocks: true }); })(); return job; };
     const words = [], boxes = []; let line = 0;
     // the engine's words, flat, each with its line
     const flat = (data) => { const out = []; for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) for (const w of li.words || []) if ((w.text || '').trim()) out.push({ text: w.text.trim(), confidence: w.confidence, bbox: w.bbox, symbols: w.symbols, li }); return out; };
@@ -243,7 +260,7 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     { const by = new Map(); for (const w of words) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }
       for (const ln of by.values()) { ln.sort((a, b) => a.a[0] - b.a[0]); fixLine(ln.map(w => w.t)).forEach((t, i) => { ln[i].t = t; }); } }
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
-  } finally { onProgress = null; freeCanvas(canvas); if (liveCanvas === canvas) liveCanvas = null; }
+  } finally { onProgress = null; freeCanvas(canvas); }
 }
 // the page's marks measured against the colour right around them, as dark marks on white (a PNG) – words on a coloured
 // button or band (dark on purple, white on dark) come out as plain dark words – or null when the page is plain light
