@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.1.8';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.1.8';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=3.1.8';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.1.8';
-import * as ScanInk from './scanink.js?v=3.1.8';
-import * as Flow from './flow.js?v=3.1.8';
-import * as SH from './shapes.js?v=3.1.8';
-import * as UserFonts from './userfonts.js?v=3.1.8';
-import * as DocFonts from './docfonts.js?v=3.1.8';
-import * as Marks from './marks.js?v=3.1.8';
-import * as DocInfo from './docinfo.js?v=3.1.8';
-import * as Measure from './measure.js?v=3.1.8';
+import { SYMBOL_CHARS } from './symchars.js?v=3.1.9';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.1.9';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, layoutLines, layoutRich, segFace, SCRIPT, scriptShift } from './state.js?v=3.1.9';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.1.9';
+import * as ScanInk from './scanink.js?v=3.1.9';
+import * as Flow from './flow.js?v=3.1.9';
+import * as SH from './shapes.js?v=3.1.9';
+import * as UserFonts from './userfonts.js?v=3.1.9';
+import * as DocFonts from './docfonts.js?v=3.1.9';
+import * as Marks from './marks.js?v=3.1.9';
+import * as DocInfo from './docinfo.js?v=3.1.9';
+import * as Measure from './measure.js?v=3.1.9';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -149,7 +149,7 @@ async function finishFonts(doc, cache) {
 }
 // (a light test: the shaper and its fonts are fetched only for text that needs them)
 const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
-let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.1.8').catch(e => { shP = null; throw e; });
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.1.9').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -244,12 +244,11 @@ async function addAnnotation(doc, page, o, fonts, author) {
 }
 
 // ---------- page content ----------
-// Watermark: text at an angle, centred as the page is shown. Behind the page = its own content stream placed first,
-// so the page's text and pictures are drawn over it.
+// Watermark: text at an angle, centred as the page is shown, drawn last. Behind the text = blended (multiply): the paper takes its
+// colour, what is written stays dark. (3.1.9: it was laid under the page, where the picture of a scan or photo page hid all of it – and
+// “On top” was written before that picture, so it was hidden as well.)
 async function drawWatermark(doc, page, w, fonts, behind) {
-  page.node.normalize();
-  const keep = [page.contentStream, page.contentStreamRef];
-  if (behind) { page.contentStream = undefined; page.contentStreamRef = undefined; }
+  wrapExisting(doc, page);
   const runs = await fontRuns(doc, fonts, { family: w.family, bold: w.bold, italic: false }, w.text);
   const width = runs.reduce((s, r) => s + r.font.widthOfTextAtSize(r.text, w.size), 0);
   const a = w.angle * Math.PI / 180, P = (x, y) => w.vp.convertToPdfPoint(x, y);
@@ -258,13 +257,8 @@ async function drawWatermark(doc, page, w, fonts, behind) {
   let x = c[0] - tx[0] * width / 2 - nx[0] * 0.36 * w.size, y = c[1] - tx[1] * width / 2 - nx[1] * 0.36 * w.size;
   const color = rgb(...hexToRgb(w.color));
   for (const r of runs) {
-    page.drawText(r.text, { x, y, size: w.size, font: r.font, color, opacity: w.opacity, rotate: degrees(deg) });
+    page.drawText(r.text, { x, y, size: w.size, font: r.font, color, opacity: w.opacity, rotate: degrees(deg), ...(behind ? { blendMode: PL.BlendMode.Multiply } : {}) });
     const adv = r.font.widthOfTextAtSize(r.text, w.size); x += tx[0] * adv; y += tx[1] * adv;
-  }
-  if (behind) {
-    const ref = page.contentStreamRef, arr = page.node.Contents();
-    if (ref && arr instanceof PDFArray) { const k = arr.indexOf(ref); if (k > 0) { arr.remove(k); arr.insert(0, ref); } }
-    page.contentStream = keep[0]; page.contentStreamRef = keep[1];
   }
 }
 function wrapExisting(doc, page) {
@@ -389,7 +383,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.1.8'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.1.9'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -719,7 +713,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.1.8');
+        const TS = await import('./textstrip.js?v=3.1.9');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -740,7 +734,6 @@ export async function buildPdf(opts = {}) {
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)
     const pm = S.marks?.hf || S.marks?.wm || S.marks?.ctrl ? await pageMeta(e) : null;
     const hf = pm ? Marks.hfObjects(e, i, pm) : [], wm = pm ? Marks.wmGeom(e, i, pm) : null;
-    if (wm?.behind) await drawWatermark(base, page, wm, fonts, true);
     if (e.ocr?.words?.length) {
       // words of a scanned line you retyped are left out of the invisible text (your text is real text now)
       const gone = e.objs.filter(o => o.type === 'textedit' && /^O/.test(o.lineId || '') && o.text !== o.orig).map(o => o.cover);
@@ -752,8 +745,7 @@ export async function buildPdf(opts = {}) {
     }
     const objs0 = (hf.length ? [...printObjs(e), ...hf] : printObjs(e)).filter(o => !(flowMoved && o.moved && !o.retype)); // (moved in the page itself; a split header's parts are retyped)
     const objs = objs0;
-    if (wm && !wm.behind) { wrapExisting(base, page); await drawWatermark(base, page, wm, fonts, false); }
-    if (!objs.length) continue;
+    if (!objs.length) { if (wm) await drawWatermark(base, page, wm, fonts, wm.behind); continue; }
     const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact', 'link'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);
     // the covers of edited lines first, under every text: a line moved down onto the place of the next one (Flow) is not
@@ -778,6 +770,7 @@ export async function buildPdf(opts = {}) {
       }
       await drawContent(base, page, o.type === 'textedit' ? { ...o, coverDone: true, srcFill: srcFill.get(o) } : o, fonts, imgCache);
     }
+    if (wm) await drawWatermark(base, page, wm, fonts, wm.behind); // (over the pictures, too)
   }
   // "Flatten comments" also covers comments that were already in the opened file (not only the ones added here)
   if (flattenAnnots) for (const { page } of final) { try { flattenExistingAnnots(base, page); } catch (err) { warn('Some existing comments could not be flattened: ' + err.message); } }
@@ -936,7 +929,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=3.1.8'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=3.1.9'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);

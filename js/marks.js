@@ -2,11 +2,11 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=3.1.8';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=3.1.8';
-import { rectFromAnchor } from './lib.js?v=3.1.8';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=3.1.8';
-import { icon } from './icons.js?v=3.1.8';
+import { el, $ } from './lib.js?v=3.1.9';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=3.1.9';
+import { rectFromAnchor } from './lib.js?v=3.1.9';
+import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=3.1.9';
+import { icon } from './icons.js?v=3.1.9';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
 export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true, size: 0, color: '#d62828', opacity: 0.22, angle: 45, pos: 'center', behind: true, from: 1, to: 0 });
@@ -102,7 +102,7 @@ export function drawMarks(g, entry, i, meta, drawObj) {
     wg.append(tx); mg.append(wg);
   }
   for (const o of objs) drawObj(o, mg);
-  if (w?.behind) g.prepend(mg); else g.append(mg);
+  g.append(mg); // (behind: blended over the page – “multiply” in app.css – so it shows on a scan's picture, and the writing stays dark over it)
 }
 
 // ---------- the windows ----------
@@ -217,8 +217,8 @@ export function wmControls(b, m, preview) {
       range('Opacity', 5, 100, 1, Math.round(m.opacity * 100), (v) => { m.opacity = v / 100; preview(); }, (v) => v + ' %'),
       el('div', { class: 'lbl', text: 'Angle' }), seg([[45, '45°'], [0, 'Level'], [-45, '−45°'], [90, 'Up']], m.angle, (v) => { m.angle = v; preview(); }),
       el('div', { class: 'lbl', text: 'Position' }), seg([['top', 'Top'], ['center', 'Centre'], ['bottom', 'Bottom']], m.pos, (v) => { m.pos = v; preview(); }),
-      el('div', { class: 'lbl', text: 'Layer' }), seg([[true, 'Behind the page'], [false, 'On top']], m.behind, (v) => { m.behind = v; preview(); }),
-      el('p', { class: 'hint', text: '“Behind the page” keeps the text readable on text pages; on photos and scans it can be hidden by the picture – use “On top”.' }),
+      el('div', { class: 'lbl', text: 'Layer' }), seg([[true, 'Behind the text'], [false, 'On top']], m.behind, (v) => { m.behind = v; preview(); }),
+      el('p', { class: 'hint', text: '“Behind the text” shows on the paper and keeps the writing dark – on scans and photos too. “On top” covers the writing as well.' }),
       el('div', { class: 'lbl', text: 'Pages' }), rangeRow(m, preview));
   }
 }

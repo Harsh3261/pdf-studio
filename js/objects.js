@@ -1,9 +1,9 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.1.8';
-import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, SCRIPT, scriptShift } from './state.js?v=3.1.8';
-import * as ScanInk from './scanink.js?v=3.1.8';
-import * as SH from './shapes.js?v=3.1.8';
-import * as Measure from './measure.js?v=3.1.8';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.1.9';
+import { ASC, LINE, lineH, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, SCRIPT, scriptShift } from './state.js?v=3.1.9';
+import * as ScanInk from './scanink.js?v=3.1.9';
+import * as SH from './shapes.js?v=3.1.9';
+import * as Measure from './measure.js?v=3.1.9';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
