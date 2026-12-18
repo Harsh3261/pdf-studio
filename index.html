@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PDF Studio">
-<meta name="theme-color" content="#131212">
+<meta name="theme-color" content="#150d10">
 <meta name="description" content="PDF Studio – edit, sign, scan, organize and convert PDFs in your browser. Files stay on your device.">
 <title>PDF Studio</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,10 +16,10 @@
 <link rel="preload" href="fonts/bodoni-moda-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>/* theme before the first paint (no flash): dark unless chosen otherwise; Auto follows the device's light/dark setting */
 (function () { try { var p = localStorage.getItem('pdfstudio.theme') || 'dark', l = p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches), d = document;
-  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#ffffff' : '#131212';
+  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#ffffff' : '#150d10';
   d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
 </script>
-<link rel="stylesheet" href="css/app.css?v=3.1.9">
+<link rel="stylesheet" href="css/app.css?v=3.2.0">
 </head>
 <body>
 <div id="app">
@@ -117,6 +117,6 @@
 <input type="file" id="fileImages" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=3.1.9"></script>
+<script type="module" src="js/app.js?v=3.2.0"></script>
 </body>
 </html>

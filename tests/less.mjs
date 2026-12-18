@@ -18,6 +18,7 @@ async function run(mobile) {
   const tag = mobile ? '[phone touch]' : '[desktop]';
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
+  await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); // (each visit as a new tab: unsaved work is not brought back by itself)
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   const pick = async (tab, tool) => {
     await p.click(`.tab[data-tab="${tab}"]`);

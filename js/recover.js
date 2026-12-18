@@ -2,8 +2,8 @@
 // and every edit – is kept on this device (never sent anywhere), a moment after each change. If the page is closed
 // by the browser (an iPhone drops a tab in the background; a reload; an update), the start screen offers it back.
 // The copy is deleted as soon as the document is saved, closed or discarded.
-import { idbTx, idbReq, el } from './lib.js?v=3.1.9';
-import { S, addSource, undoDepth } from './state.js?v=3.1.9';
+import { idbTx, idbReq, el } from './lib.js?v=3.2.0';
+import { S, addSource, undoDepth } from './state.js?v=3.2.0';
 
 const STORE = 'recover', LAST = 'pdfstudio.recoverLast'; // (LAST: the edits as the page closed – written at once)
 let timer = 0, written = new Set(), docId = null, busyNow = false, again = false, baseEdits = 0;
@@ -11,10 +11,11 @@ let timer = 0, written = new Set(), docId = null, busyNow = false, again = false
 const work = () => baseEdits + undoDepth() + S.pages.reduce((n, e) => n + (e.objs?.length || 0) + (e.src ? 0 : 1) + (e.rot ? 1 : 0), 0) + Object.keys(S.formValues || {}).length;
 const state = () => ({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo });
 // a new document: its copy starts afresh
-export function begin() { docId = Math.random().toString(36).slice(2); written = new Set(); baseEdits = 0; clear(); }
+export function begin() { pagesKept = 0; docId = Math.random().toString(36).slice(2); written = new Set(); baseEdits = 0; clear(); }
 // a change: kept a moment later (several changes in a row: once)
 let first = 0;
-export function changed() { if (!S.pages.length || !S.dirty) return; clearTimeout(timer); const now = Date.now(); first ||= now; timer = setTimeout(() => { first = 0; keep(); }, now - first > 10000 ? 0 : 1000); } // (typing on: kept at least every 10 s)
+let pagesKept = 0, soonAt = 0; // (a page just scanned or added is kept at once: it cannot be typed again)
+export function changed(now_) { if (!S.pages.length || !S.dirty) return; const now = Date.now(), added = now_ === true || S.pages.length > pagesKept; pagesKept = S.pages.length; first ||= now; if (added && !soonAt) soonAt = now + 60; clearTimeout(timer); timer = setTimeout(() => { first = 0; soonAt = 0; keep(); }, soonAt ? Math.max(0, soonAt - now) : now - first > 10000 ? 0 : 1000); } // (typing on: kept at least every 10 s)
 async function keep(filesOnly) {
   if (!S.pages.length || (!S.dirty && !filesOnly)) return;
   if (busyNow) { again = true; return; }
@@ -28,7 +29,7 @@ async function keep(filesOnly) {
       if (!filesOnly) st.put({ id: 'state', doc: docId, t: Date.now(), edits: work(), fileName: S.fileName, pages: S.pages.length, srcs: srcs.map(s => s.id), assets: [...used].filter(id => S.assets.get(id)?.bytes), state: structuredClone(state()) });
     });
   } catch (e) { console.warn('recovery copy not kept', e); }
-  finally { busyNow = false; if (again) { again = false; changed(); } }
+  finally { busyNow = false; if (again) { again = false; keep(); } }
 }
 // saved, closed or discarded: the copy goes
 // (what the copy holds is forgotten at once – a copy kept while this clearing ran once skipped the document's file as
@@ -44,6 +45,13 @@ export async function pending() {
   }
   return rec;
 }
+// where you were, kept for this tab only: a reload (a pull on the screen, the browser dropping the tab) finds its way back by itself
+const HERE = 'pdfstudio.here', TRY = 'pdfstudio.trying';
+export function noteHere(at) { try { if (S.pages.length && S.dirty) sessionStorage.setItem(HERE, JSON.stringify({ ...at, doc: docId, t: Date.now() })); else sessionStorage.removeItem(HERE); } catch { } }
+export function wasHere(rec) { // the place, when the copy is this tab's own – once: a document that brings the page down again is offered instead
+  try { const h = JSON.parse(sessionStorage.getItem(HERE) || 'null'), tried = sessionStorage.getItem(TRY); sessionStorage.removeItem(HERE); if (!h || h.doc !== rec.doc || tried || rec.edits === 0) { sessionStorage.removeItem(TRY); return null; } sessionStorage.setItem(TRY, '1'); return h; } catch { return null; }
+}
+export const backAgain = () => { try { sessionStorage.removeItem(TRY); } catch { } };
 // starting to edit: the document's files go into the copy now, so the edits kept as the page closes can be used
 export function prime() { if (S.pages.length) keep(true); }
 // bring it back: its files, photos and edits, as they were

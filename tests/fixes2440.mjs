@@ -9,7 +9,7 @@ const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? '
 let r = spawnSync('python3', [new URL('./flow-fixture.py', import.meta.url).pathname, `${OUT}/wi.pdf`], { encoding: 'utf8' }); if (r.status) { console.log(r.stderr); process.exit(1); }
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
-const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); /* (as in a new tab: the copy is offered; the same tab gets it back by itself – slip.mjs) */ const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto(BASE); await p.waitForSelector('.tile');
 export const openLine = async (p, re) => { const pt = await p.evaluate((re) => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const L = pv.lines.find(l => new RegExp(re).test(l.str)); const [vx, vy] = pv.vp.convertToViewportPoint(L.x + 20, L.y + 3); const r0 = pv.el.getBoundingClientRect(); return [r0.left + vx, r0.top + vy]; }, re); await p.mouse.click(...pt); return !!(await p.waitForSelector('textarea', { timeout: 4000 }).catch(() => null)); };
 

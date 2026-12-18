@@ -14,7 +14,7 @@ spawnSync('python3', ['-c', `from PIL import Image, ImageDraw\nim=Image.new('RGB
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errs = [];
 // ---- (1) recovery ----
-{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); /* (as in a new tab: the copy is offered; the same tab gets it back by itself – slip.mjs) */ const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile');
   await p.setInputFiles('#fileOpen', `${OUT}/wi.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(600);
   await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForTimeout(400);
@@ -35,7 +35,7 @@ const errs = [];
   ok(/no changes had been kept yet/.test(await p.textContent('#toast')), `a copy with no change says so ("${(await p.textContent('#toast')).slice(0, 70)}…")`);
   await ctx.close(); }
 // a scan with a number
-{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); /* (as in a new tab: the copy is offered; the same tab gets it back by itself – slip.mjs) */ const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile');
   await p.setInputFiles('#fileScan', `${OUT}/pg.jpg`); await p.waitForSelector('#sheet [data-act="scan-next"]', { timeout: 20000 }); await p.waitForTimeout(300);
   await p.click('#sheet [data-act="scan-next"]'); await p.waitForSelector('#sheet [data-act="scan-add"]'); await p.click('#sheet [data-act="scan-add"]');
@@ -47,7 +47,7 @@ const errs = [];
   ok(back?.scan && back.number && back.base, `a scanned page with a number comes back whole (${JSON.stringify(back)}; ${(await p.textContent('#toast')).slice(0, 60)})`);
   await ctx.close(); }
 // ---- (2) a photo page, saved and opened again ----
-{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }); await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); /* (as in a new tab: the copy is offered; the same tab gets it back by itself – slip.mjs) */ const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile');
   await p.evaluate(() => window.__pdfstudio.Panels.action('imgpages')).catch(() => { });
   await p.setInputFiles('#fileImages', `${OUT}/photo.jpg`); await p.waitForSelector('#sheet[data-kind="photos"]');
@@ -62,7 +62,7 @@ const errs = [];
   ok(await p.waitForSelector('#sheet .look-modes', { timeout: 8000 }).then(() => true).catch(() => false), '…and Adjust works on it');
   await ctx.close(); }
 // ---- (3) colour, off the iPhone ----
-{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); /* (as in a new tab: the copy is offered; the same tab gets it back by itself – slip.mjs) */ const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', `${OUT}/wi.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(600);
   await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForTimeout(400);
   const pt = await p.evaluate(() => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const L = pv.lines.find(l => /^Clean the gauge/.test(l.str)); const [vx, vy] = pv.vp.convertToViewportPoint(L.x + 8, (L.rect[1] + L.rect[3]) / 2); const r0 = pv.el.getBoundingClientRect(); return [r0.left + vx, r0.top + vy]; });
@@ -73,7 +73,7 @@ const errs = [];
   ok(st.open && st.focus === 'TEXTAREA', `a computer: after picking a colour the text is open and typing goes on (${JSON.stringify(st)})`);
   await ctx.close(); }
 // ---- (4) the back gesture ----
-{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
+{ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); /* (as in a new tab: the copy is offered; the same tab gets it back by itself – slip.mjs) */ const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   await p.goto('about:blank'); await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', `${OUT}/wi.pdf`); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(600);
   const tab = () => p.evaluate(() => document.querySelector('.tab[aria-selected="true"]')?.dataset.tab);
   await p.click('.tab[data-tab="edit"]'); await p.waitForTimeout(200); await p.click('.tab[data-tab="comment"]'); await p.waitForTimeout(200);
