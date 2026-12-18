@@ -4,12 +4,12 @@
 // header & footer and document-control boxes are the very same controls (marks.js), so the two cannot drift apart. Damaged files are repaired on the way;
 // a file that cannot be done is listed with the reason and the rest carry on. The results come back as one ZIP
 // (or the file itself when there is only one).
-import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch } from './lib.js?v=3.0.1';
-import { S, addSource, newEntry } from './state.js?v=3.0.1';
-import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=3.0.1';
-import { icon } from './icons.js?v=3.0.1';
-import { startDoc } from './app.js?v=3.0.1';
-import * as Remote from './remote.js?v=3.0.1';
+import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch } from './lib.js?v=3.1.0';
+import { S, addSource, newEntry } from './state.js?v=3.1.0';
+import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=3.1.0';
+import { icon } from './icons.js?v=3.1.0';
+import { startDoc } from './app.js?v=3.1.0';
+import * as Remote from './remote.js?v=3.1.0';
 
 export const JOBS = [
   ['compress', 'Compress', 'Make each PDF smaller, or fit each under a size for email.'],
@@ -63,7 +63,7 @@ export function openBatch(preset) {
       }
       // the same controls as Watermark / Header & footer / Document control for one document
       const marks = (kind, build, def) => {
-        if (!Marks) { ob.append(hint('Loading…')); import('./marks.js?v=3.0.1').then(m => { Marks = m; if (job === kind0) optsBox(); }).catch(e => toast('Could not load the options: ' + e.message, true)); return; }
+        if (!Marks) { ob.append(hint('Loading…')); import('./marks.js?v=3.1.0').then(m => { Marks = m; if (job === kind0) optsBox(); }).catch(e => toast('Could not load the options: ' + e.message, true)); return; }
         opts[kind] ??= def();
         Marks[build](ob, opts[kind], () => { });
         ob.append(hint('The pages are counted in each file; leave “to” blank to go to the last page of every file.'));
@@ -82,7 +82,7 @@ export function openBatch(preset) {
           hint('Set a password to open, restrictions, or both. With no owner password the restrictions cannot be lifted later – keep the originals.'));
       }
       if (job === 'pagesize') {
-        import('./basics.js?v=3.0.1').then(Bm => { if (job !== 'pagesize') return;
+        import('./basics.js?v=3.1.0').then(Bm => { if (job !== 'pagesize') return;
           ob.append(lbl('New size'), seg('size', Bm.SIZES.map(([k, l]) => [k, l])), lbl('Content'), seg('sizeMode', [['fit', 'Scale to fit'], ['keep', 'Keep its size']]),
             hint('Content is centred and keeps its proportions; landscape pages stay landscape. “Keep its size” can cut off content on a smaller page.')); });
       }
@@ -112,15 +112,15 @@ async function doOne(f, step) {
   if (job === 'xltopdf') {
     if (/\.xls$/i.test(f.name)) throw new Error('an old Excel file (.xls) – save it as .xlsx first');
     if (!isSheet(f)) throw new Error('not a spreadsheet (.xlsx or .csv)');
-    const X = await import('./xlpdf.js?v=3.0.1');
+    const X = await import('./xlpdf.js?v=3.1.0');
     let r;
-    if (/\.csv$/i.test(f.name)) { const { readCsv } = await import('./xlsx.js?v=3.0.1'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(bytes), { raw: true }), onProgress: step }); }
+    if (/\.csv$/i.test(f.name)) { const { readCsv } = await import('./xlsx.js?v=3.1.0'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(bytes), { raw: true }), onProgress: step }); }
     else r = await X.xlsxToPdf(bytes, { name: base, onProgress: step });
     return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}${r.warnings.length ? ' – ' + r.warnings.join(' ') : ''}` };
   }
   if (job === 'topdf') {
     if (!isDocx(f)) throw new Error('not a Word file (.docx)');
-    const W = await import('./word.js?v=3.0.1'); const r = await W.docxToPdf(bytes, { onProgress: step });
+    const W = await import('./word.js?v=3.1.0'); const r = await W.docxToPdf(bytes, { onProgress: step });
     return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}` };
   }
   if (!isPdf(f)) throw new Error('not a PDF');
@@ -131,13 +131,13 @@ async function doOne(f, step) {
   catch (e) {
     if (e?.name === 'PasswordException' || /password|destroy/i.test(e?.message || '')) throw new Error('it is password-protected');
     step('Repairing…');
-    const { repairPdf } = await import('./repair.js?v=3.0.1');
+    const { repairPdf } = await import('./repair.js?v=3.1.0');
     const r = await repairPdf(bytes).catch((x) => { throw new Error(/not a PDF/.test(x.message) ? 'not a PDF' : 'damaged beyond repair'); });
     src = await addSource(r.bytes, f.name, null); repaired = ' (repaired)';
   }
   await src.checked; if (src.encrypted === true) throw new Error('it is password-protected');
   for (let i = 0; i < src.count; i++) S.pages.push(newEntry(src.id, i));
-  const { buildPdf, FIT_STEPS } = await import('./save.js?v=3.0.1');
+  const { buildPdf, FIT_STEPS } = await import('./save.js?v=3.1.0');
   const pages = `${src.count} page${src.count > 1 ? 's' : ''}`, pdf = (b, note) => ({ name: base + '.pdf', bytes: b, mime: 'application/pdf', note: note + repaired });
   const mk = { watermark: 'wm', pagenum: 'hf', control: 'ctrl' }[job];
   if (mk) {
@@ -146,7 +146,7 @@ async function doOne(f, step) {
     S.marks = { [mk]: m };
   }
   if (job === 'pagesize') {
-    const Bm = await import('./basics.js?v=3.0.1'), [, label, W, H] = Bm.SIZES.find(s => s[0] === opts.size);
+    const Bm = await import('./basics.js?v=3.1.0'), [, label, W, H] = Bm.SIZES.find(s => s[0] === opts.size);
     step('Changing page size…'); await Bm.applyPageSize(S.pages.slice(), W, H, opts.sizeMode);
     return pdf((await buildPdf({ progress: step })).bytes, `${pages} → ${label}`);
   }
@@ -161,14 +161,14 @@ async function doOne(f, step) {
     return pdf((await buildPdf({ progress: step })).bytes, `${n} of ${pages} turned`);
   }
   if (job === 'ocr') {
-    const O = await import('./ocr.js?v=3.0.1'), todo = await O.picturePages();
+    const O = await import('./ocr.js?v=3.1.0'), todo = await O.picturePages();
     if (!todo.length) return pdf(bytes, 'already has text – left as it was');
     let words = 0;
     for (const [k, e] of todo.entries()) { step(`Reading page ${k + 1} of ${todo.length}…`); const r = await O.readPage(e, () => { }); e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; words += r.words.length; }
     return pdf((await buildPdf({ progress: step })).bytes, `${todo.length} page${todo.length > 1 ? 's' : ''} read, ${words} words`);
   }
   if (job === 'pdfa') {
-    const A = await import('./pdfa.js?v=3.0.1'), built = await buildPdf({ progress: step });
+    const A = await import('./pdfa.js?v=3.1.0'), built = await buildPdf({ progress: step });
     const font = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('font file missing (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); });
     let res; try { res = await A.toPdfA(built.bytes, { info: { title: base }, fontBytes: font, onProgress: step }); }
     catch (e) { throw new Error(e?.message || 'could not be made PDF/A'); }
@@ -189,9 +189,9 @@ async function doOne(f, step) {
   const out = built.bytes;
   if (job === 'compress') return out.length < bytes.length || repaired ? pdf(out, `${fmtBytes(bytes.length)} → ${fmtBytes(out.length)}`) : pdf(bytes, `no reduction – kept as it was (${fmtBytes(bytes.length)})`);
   if (mk) return pdf(out, pages);
-  if (job === 'protect') { const Q = await import('./qpdf.js?v=3.0.1'); const r = await Q.protectPdf(out, opts.prot); return pdf(r.bytes, [opts.prot.open && 'password to open', opts.prot.noPrint && 'no printing', opts.prot.noCopy && 'no copying', opts.prot.noEdit && 'no editing'].filter(Boolean).join(', ')); }
-  if (job === 'word') { const W = await import('./word.js?v=3.0.1'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
-  if (job === 'excel') { const X = await import('./toexcel.js?v=3.0.1'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
+  if (job === 'protect') { const Q = await import('./qpdf.js?v=3.1.0'); const r = await Q.protectPdf(out, opts.prot); return pdf(r.bytes, [opts.prot.open && 'password to open', opts.prot.noPrint && 'no printing', opts.prot.noCopy && 'no copying', opts.prot.noEdit && 'no editing'].filter(Boolean).join(', ')); }
+  if (job === 'word') { const W = await import('./word.js?v=3.1.0'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
+  if (job === 'excel') { const X = await import('./toexcel.js?v=3.1.0'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
   throw new Error('unknown job');
 }
 async function runBatch(prog) {
