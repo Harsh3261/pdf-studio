@@ -10,6 +10,7 @@ const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? '
 const r = spawnSync('python3', [new URL('./fixes2458-fixture.py', import.meta.url).pathname, `${OUT}/h.pdf`], { encoding: 'utf8' }); if (r.status) { console.log(r.stderr); process.exit(1); }
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' });
+await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } }); // (each visit as a new tab: unsaved work is not brought back by itself)
 await ctx.addInitScript(() => { try { localStorage.removeItem('pdfstudio.editBy'); } catch { } });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 const open = async (f) => { await p.goto(BASE); await p.waitForSelector('.tile'); await p.setInputFiles('#fileOpen', f); await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(600); await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.waitForFunction(() => { const { S, V } = window.__pdfstudio; return V.views.get(S.pages[0].key)?.lines?.length; }); await p.waitForTimeout(300); };
