@@ -51,6 +51,7 @@ async function run(mobile, how) {
   const at = await p.evaluate(() => { const { S, V, state } = window.__pdfstudio; const e = S.pages[0], L = state.ocrLines(e).find(l => /plug gauge/.test(l.str)); const pv = V.views.get(e.key); const [x0, y0, x1, y1] = pv.vpRect(L.rect); const r = pv.el.getBoundingClientRect(); pv.el.scrollIntoView(); return { L: { str: L.str, size: L.size }, x: (x0 + x1) / 2, y: (y0 + y1) / 2 }; });
   const pt = await p.evaluate(({ x, y }) => { const { S, V } = window.__pdfstudio; const pv = V.views.get(S.pages[0].key); const r = pv.el.getBoundingClientRect(); return [r.left + x, r.top + y]; }, at);
   if (mobile) await p.touchscreen.tap(...pt); else await p.mouse.click(...pt);
+  await p.waitForFunction(() => /Scanned text, about/.test(document.querySelector('#toast').textContent), null, { timeout: 8000 }).catch(() => { }); // (the line's look is measured first)
   await p.waitForTimeout(500);
   const o = await p.evaluate(() => { const x = window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'textedit'); return x && { orig: x.orig, kind: x.srcFont.kind, note: x.srcFont.note, size: x.size, color: x.color, cover: x.coverColor, family: x.family }; });
   const toast = await p.textContent('#toast');

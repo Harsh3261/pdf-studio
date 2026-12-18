@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.1.0');
+@import url('fonts.css?v=3.1.1');
 :root {
   /* PDF Studio — black lacquer and champagne foil. The whole app is quiet black; one material carries the light: a champagne foil
      for the name, the main action and the edge of what is chosen. (Every text ≥ 4.5:1) */
@@ -311,7 +311,25 @@ body.dragover .drop-sheet { box-shadow: inset 0 0 0 2px #ecd8b8; }
 .tool-group h2 { font-family: var(--display); font-weight: 400; font-size: 23px; letter-spacing: -.01em; margin: 0 0 4px; padding: 0 10px; color: var(--text); }
 .tool-rows { display: grid; grid-template-columns: 1fr 1fr; }
 .tile { display: grid; grid-template-columns: 24px 1fr; column-gap: 13px; align-items: center; align-content: center; min-height: 48px; padding: 6px 10px; border: 0; background: transparent; color: var(--text); text-align: left; border-radius: 6px; }
-.tile .ti { display: grid; place-items: center; color: var(--accent); }
+.tile .ti { display: grid; place-items: center; color: var(--ic, var(--accent)); }
+/* each tool icon has its own tint of the foil: gold to copper, rose, sage, orchid */
+.tile[data-tile="edit"] { --ic: #e5d498; --ic-l: #715f18; }
+.tile[data-tile="sign"] { --ic: #edd098; --ic-l: #785b18; }
+.tile[data-tile="comment"] { --ic: #f4cd9a; --ic-l: #7f581c; }
+.tile[data-tile="redact"] { --ic: #faca9d; --ic-l: #845423; }
+.tile[data-tile="view"] { --ic: #ffc7a3; --ic-l: #87512b; }
+.tile[data-tile="blank"] { --ic: #ffc4aa; --ic-l: #8a4e34; }
+.tile[data-tile="scan"] { --ic: #ffc1b9; --ic-l: #8c4b45; }
+.tile[data-tile="photos"] { --ic: #ffbfca; --ic-l: #8b4957; }
+.tile[data-tile="merge"] { --ic: #d0daaf; --ic-l: #5d6633; }
+.tile[data-tile="organize"] { --ic: #c5ddb7; --ic-l: #4f6a3d; }
+.tile[data-tile="split"] { --ic: #bae0c0; --ic-l: #3f6c49; }
+.tile[data-tile="batch"] { --ic: #b1e1cc; --ic-l: #306e57; }
+.tile[data-tile="word"] { --ic: #f0c6df; --ic-l: #7e4f6c; }
+.tile[data-tile="excel"] { --ic: #eac7e8; --ic-l: #785176; }
+.tile[data-tile="images"] { --ic: #e2caf0; --ic-l: #70537e; }
+.tile[data-tile="compress"] { --ic: #daccf6; --ic-l: #675685; }
+:root[data-theme="light"] .tile .ti { color: var(--ic-l, var(--accent)); }
 .tile .ti svg { width: 22px; height: 22px; }
 .tile .tl { font-weight: 600; font-size: 15px; line-height: 1.25; }
 .tile .ts { display: none; font-size: 13.5px; color: var(--muted); line-height: 1.4; }

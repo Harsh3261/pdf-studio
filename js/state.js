@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.1.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.1.1';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -304,12 +304,16 @@ export function newEntry(src, idx) { return { key: uid('p'), src, idx, rot: 0, c
 
 // ---------- page metadata ----------
 const metaCache = new Map();
+// The file was closed (or another one opened) while one of its pages was still being drawn or read: that work just stops.
+export class FileClosed extends Error { constructor() { super('That file was closed.'); this.name = 'AbortError'; this.closed = true; } }
+export const unlessClosed = (other) => (e) => { if (e?.closed) return other; throw e; };
 export async function pageMeta(entry) {
   if (!entry.src) { const [w, h] = [entry.blank.w, entry.blank.h]; return { view: [0, 0, w, h], rotate: 0, page: null }; }
   const k = entry.src + ':' + entry.idx;
   if (metaCache.has(k)) return metaCache.get(k);
+  const file = srcById(entry.src); if (!file) throw new FileClosed();
   const p = (async () => {
-    const page = await srcById(entry.src).pdf.getPage(entry.idx + 1);
+    const page = await file.pdf.getPage(entry.idx + 1);
     return { view: page.view.slice(), rotate: page.rotate || 0, page };
   })();
   metaCache.set(k, p);
