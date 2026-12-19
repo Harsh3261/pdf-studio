@@ -1696,7 +1696,8 @@ export function resetCrop(all) {
 const thumbCache = new Map();
 export async function thumb(entry, w) {
   const meta = await pageMeta(entry);
-  const k = `${entry.src}:${entry.idx}:${entry.rot}:${entry.crop}:${w}:${entry.objs.length}`;
+  // (a scanned or photographed page has no file behind it: it is known by its pictures – without them every such page counted as the same one, and all showed the first one's preview)
+  const pics = entry.objs.filter(o => o.type === 'image').map(o => [o.asset, S.assets.get(o.asset)?.url, o.rect.map(Math.round), o.rot || 0].join()).join('|'), k = `${entry.src}:${entry.idx}:${entry.rot}:${entry.crop}:${w}:${entry.src ? '' : meta.view}:${pics}`;
   if (thumbCache.has(k)) return thumbCache.get(k);
   const p = (async () => {
     const vp0 = viewport(entry, meta, 1);
@@ -1709,8 +1710,10 @@ export async function thumb(entry, w) {
     for (const o of entry.objs) if (o.type === 'image') {
       const a = S.assets.get(o.asset); if (!a) continue;
       const img = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = a.url; }); if (!img) continue;
-      const rr = vp.convertToViewportRectangle(o.rect);
-      g.drawImage(img, Math.min(rr[0], rr[2]), Math.min(rr[1], rr[3]), Math.abs(rr[2] - rr[0]), Math.abs(rr[3] - rr[1]));
+      // (turned with its page; made small in halves, so thin letters fade instead of breaking up)
+      const f = frame(o.rect, o.rot || 0), th = f.rot * Math.PI / 180, want = Math.max(f.W, f.H) * scale; let pic = img, pw = img.naturalWidth || img.width, ph = img.naturalHeight || img.height;
+      while (Math.max(pw, ph) > want * 2.2 && Math.min(pw, ph) > 8) { const q = document.createElement('canvas'); q.width = pw = Math.max(1, Math.round(pw / 2)); q.height = ph = Math.max(1, Math.round(ph / 2)); const h = q.getContext('2d'); h.imageSmoothingQuality = 'high'; h.drawImage(pic, 0, 0, pw, ph); if (pic !== img) freeCanvas(pic); pic = q; }
+      g.save(); g.imageSmoothingQuality = 'high'; g.transform(...vp.transform); g.transform(f.W * Math.cos(th), f.W * Math.sin(th), -f.H * Math.sin(th), f.H * Math.cos(th), f.ax + f.dx * f.H, f.ay + f.dy * f.H); g.transform(1, 0, 0, -1, 0, 1); g.drawImage(pic, 0, 0, 1, 1); g.restore(); if (pic !== img) freeCanvas(pic);
     }
     return c.toDataURL('image/jpeg', 0.8);
   })();

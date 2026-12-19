@@ -1,0 +1,24 @@
+// 3.7.0 / 1.14.0: the small pages in Pages → Organize (and in the sidebar) of scanned or photographed pages: each shows its own page – all showed the first one –
+// the right way up when the page is turned, and the new picture when its picture changes. node tests/pagepics.mjs [base]   (Safari's engine: PW=…)
+import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
+const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
+const BASE = process.argv[2] || 'http://localhost:8080/', OUT = `/tmp/pagepics${new URL(BASE).port}`; fs.mkdirSync(OUT, { recursive: true }); let good = 0, bad = 0; const ok = (c, m) => { c ? good++ : bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); }, errs = [];
+// three photos: white with a band of colour across the top
+spawnSync('python3', ['-c', `
+import sys
+from PIL import Image,ImageDraw
+for n,c in(('a',(210,40,40)),('b',(40,160,60)),('c',(40,70,210)),('d',(230,160,20))):
+    im=Image.new('RGB',(1200,1600),(245,245,240));ImageDraw.Draw(im).rectangle((0,0,1200,400),fill=c);im.save(sys.argv[1]+'/'+n+'.jpg',quality=90)`, OUT]);
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+for (const phone of [true, false]) {
+  const p = await (await b.newContext({ ...(phone ? { viewport: { width: 390, height: 780 }, deviceScaleFactor: 3, hasTouch: true } : { viewport: { width: 1300, height: 900 } }), serviceWorkers: 'block' })).newPage(), T = phone ? '[phone]' : '[desktop]'; p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.waitForFunction(() => window.__pdfstudio);
+  const add = async (names) => { const n = await p.evaluate(() => window.__pdfstudio.S.pages.length); await p.evaluate(() => window.__pdfstudio.Panels.action('imgpages')); await p.setInputFiles('#fileImages', names.map(n => `${OUT}/${n}.jpg`)); await p.waitForSelector('#sheet[data-kind="photos"]'); await p.click('#sheet button.primary.big, #sheet button:has-text("Create PDF")'); await p.waitForFunction((k) => window.__pdfstudio.S.pages.length === k, n + names.length); await p.waitForTimeout(400); };
+  await add(['a', 'b', 'c']);
+  // the colours along the middle of each small picture: top, bottom, left, right
+  const look = async (sel) => { await p.waitForFunction((s) => [...document.querySelectorAll(s)].length >= 3, sel + ' img', { timeout: 15000 }).catch(() => { }); await p.waitForTimeout(500); return p.evaluate(async (s) => Promise.all([...document.querySelectorAll(s)].map(async i => { const m = new Image(); m.src = i.src; await m.decode(); const c = document.createElement('canvas'); c.width = m.naturalWidth; c.height = m.naturalHeight; const g = c.getContext('2d'); g.drawImage(m, 0, 0); const at = (x, y) => { const d = g.getImageData(Math.min(c.width - 1, x * c.width | 0), Math.min(c.height - 1, y * c.height | 0), 1, 1).data; const k = Math.max(...d.slice(0, 3)); return k - Math.min(...d.slice(0, 3)) < 40 ? '-' : d[0] === k ? (d[1] > 110 ? 'yellow' : 'red') : d[1] === k ? 'green' : 'blue'; }; return { top: at(.5, .06), bottom: at(.5, .94), left: at(.06, .5), right: at(.94, .5), wide: c.width > c.height }; })), sel + ' img'); };
+  const open = async () => { await p.evaluate(() => window.__pdfstudio.Panels.action('organize')); await p.waitForSelector('#orgGrid .thumb'); };
+  await open(); let q = await look('#orgGrid .tc'); ok(q.map(x => x.top).join() === 'red,green,blue', `${T} each page shows itself (${q.map(x => x.top)})`);
+  await p.keyboard.press('Escape'); await p.evaluate(() => { const A = window.__pdfstudio; A.S.pages[1].rot = 90; A.S.pages.reverse(); A.viewer.syncPages(); }); await p.waitForTimeout(400); await open(); q = await look('#orgGrid .tc'); ok(q.length === 3 && q[0].top === 'blue' && q[2].top === 'red', `${T} in their new order after moving them (${q.map(x => x.top)})`); ok(q[1].right === 'green' && q[1].left === '-' && q[1].top !== '-' === (q[1].top === 'green') && q[1].wide, `${T} a page turned to the right lies on its side, its top at the right (${JSON.stringify(q[1])})`);
+  await p.keyboard.press('Escape'); const had = await p.evaluate(() => window.__pdfstudio.S.pages.map(e => e.objs[0].asset)); await add(['d']); await p.evaluate((had) => { const A = window.__pdfstudio, o = A.S.pages.map(e => e.objs[0]).find(o => !had.includes(o.asset)); A.S.pages[0].objs[0].asset = o.asset; }, had); await open(); q = await look('#orgGrid .tc'); ok(q[0].top === 'yellow', `${T} a page whose picture changed shows the new one (${q[0].top})`); await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); await p.close();
+}
+ok(!errs.length, 'no errors ' + errs.slice(0, 2).join(' | ')); console.log(`\n${good} passed, ${bad} failed`); await b.close(); process.exit(bad ? 1 : 0);
