@@ -3,23 +3,23 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.6.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.6.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.6.0';
-import { icon } from './icons.js?v=3.6.0';
-import { V, scrollToPage } from './viewer.js?v=3.6.0';
-import * as Reader from './reader.js?v=3.6.0';
-import { fuse, finish } from './ocrfuse.js?v=3.6.0';
-import * as Prep from './ocrprep.js?v=3.6.0';
-import { updateChrome } from './app.js?v=3.6.0';
+import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.7.0';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.7.0';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.7.0';
+import { icon } from './icons.js?v=3.7.0';
+import { V, scrollToPage } from './viewer.js?v=3.7.0';
+import * as Reader from './reader.js?v=3.7.0';
+import { fuse, finish } from './ocrfuse.js?v=3.7.0';
+import * as Prep from './ocrprep.js?v=3.7.0';
+import { updateChrome } from './app.js?v=3.7.0';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.6.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.6.0', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.7.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.7.0', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -451,24 +451,34 @@ export async function offerAfterScan(keys) {
 // Edit text on picture pages (2.44.1): their words are read by themselves when Edit is chosen – the page shown first,
 // then the rest, one at a time, on this device – so they can be edited and searched without asking. Stops when the
 // tool changes or a page is turned to by hand only after the one being read.
-let autoRun = null;
+let autoRun = null; const MANY = 12;
 export async function autoRead(isOn, onPage) {
   if (autoRun) { autoRun.again = [isOn, onPage]; return; } // (already reading: once it is done, the pages added since are read)
-  const pics = [];
-  for (const e of (await picturePages()).filter(e => !e.ocr && !e.ocrTried)) { if (await looksBlank(e)) e.ocrTried = true; else pics.push(e); }
-  if (!pics.length || !isOn()) return;
-  const cur = S.pages[V.current]; pics.sort((a, b) => (b === cur) - (a === cur) || S.pages.indexOf(a) - S.pages.indexOf(b));
+  const cur = S.pages[V.current], found = (await picturePages()).filter(e => !e.ocr && !e.ocrTried).sort((a, b) => (b === cur) - (a === cur) || S.pages.indexOf(a) - S.pages.indexOf(b)), many = found.length > MANY;
+  // (many pages, 3.7.0: whether a page is blank is looked at when its turn comes – 200 pages drawn small first kept the page on screen waiting for most of a minute)
+  const pics = []; for (const e of found) { if (!many && await looksBlank(e)) e.ocrTried = true; else pics.push(e); }
+  if (!pics.length || !isOn() || autoRun) return;
   autoRun = { n: 0, pages: 0 };
+  // a long scan: the pages around the one on screen, and more as they are turned to – reading 200 pages unasked would keep a phone busy (and hot) for half an hour
+  const next = async () => {
+    if (!many) return pics.shift();
+    for (;;) {
+      const at = V.current, left = pics.filter(e => !e.ocr && !e.ocrTried && S.pages.includes(e)).map(e => [e, S.pages.indexOf(e) - at]); if (!left.length || !isOn()) return null;
+      const near = left.filter(([, d]) => d >= -1 && d <= 3).sort((a, b) => (a[1] < 0 ? 1.5 : a[1]) - (b[1] < 0 ? 1.5 : b[1]))[0]; if (near) return near[0];
+      if (autoRun.again) return null; await new Promise(r => setTimeout(r, 400));
+    }
+  };
   try {
-    toast(`Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
-    for (const e of pics) {
+    toast(many ? `${pics.length} picture pages: the text of this one and the next few is read now, the others’ when you turn to them. To read them all: Export → Searchable (OCR).` : `Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
+    for (let e; (e = await next());) {
       if (!isOn() || !S.pages.includes(e) || e.ocr) continue;
+      if (many && await looksBlank(e)) { e.ocrTried = true; continue; }
       let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }
       if (!S.pages.includes(e)) continue;
       e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; e.ocrTried = true; autoRun.n += r.words.length; if (r.words.length) autoRun.pages++;
       S.dirty = true; emit('pages'); onPage?.(e);
     }
     await stop();
-    toast(autoRun.n ? `OCR read ${fmt(autoRun.n)} word${autoRun.n === 1 ? '' : 's'} on ${autoRun.pages} picture page${autoRun.pages === 1 ? '' : 's'} – tap a line to edit it; Search finds them too.` : 'No text was found on the picture pages.');
+    if (!many) toast(autoRun.n ? `OCR read ${fmt(autoRun.n)} word${autoRun.n === 1 ? '' : 's'} on ${autoRun.pages} picture page${autoRun.pages === 1 ? '' : 's'} – tap a line to edit it; Search finds them too.` : 'No text was found on the picture pages.');
   } finally { const again = autoRun?.again; autoRun = null; if (again) setTimeout(() => autoRead(...again), 0); }
 }

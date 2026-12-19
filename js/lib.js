@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.6.0';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.6.0';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.7.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.7.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.6.0', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.7.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.6.0', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.7.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -218,6 +218,8 @@ export function canvasToBytes(canvas, type = 'image/png', q = 0.92) {
 const ENC = new TextEncoder();
 export function findBytes(u8, needle, from = 0) {
   const n = typeof needle === 'string' ? ENC.encode(needle) : needle, last = u8.length - n.length;
+  // (3.7.0: in a big scan the first byte occurs every few hundred bytes – half a million jumps for 140 MB. A longer word is looked for by its last letter, a whole word's length at a time)
+  if (n.length > 6) { const m = n.length - 1, skip = new Uint8Array(256).fill(n.length); for (let k = 0; k < m; k++) skip[n[k]] = m - k; for (let i = from + m, end = u8.length; i < end;) { const c = u8[i]; if (c === n[m]) { let k = m - 1; while (k >= 0 && u8[i - m + k] === n[k]) k--; if (k < 0) return i - m; } i += skip[c]; } return -1; }
   for (let i = u8.indexOf(n[0], from); i !== -1 && i <= last; i = u8.indexOf(n[0], i + 1)) { let k = 1; while (k < n.length && u8[i + k] === n[k]) k++; if (k === n.length) return i; }
   return -1;
 }

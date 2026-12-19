@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip } from './lib.js?v=3.6.0';
-import { identifyFont } from './fontid.js?v=3.6.0';
-import { textRunsFor } from './save.js?v=3.6.0';
+import { PL, fontkit, makeZip } from './lib.js?v=3.7.0';
+import { identifyFont } from './fontid.js?v=3.7.0';
+import { textRunsFor } from './save.js?v=3.7.0';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -466,7 +466,7 @@ async function imageOf(page, id) {
 }
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.6.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.7.0');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = [1, 0, 0, 1, 0, 0]; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -549,6 +549,9 @@ function figuresOf(paths, lines, PW, PH, vx0, vy0) {
     // running text inside it (a full line of a paragraph): a box around text, a sidebar – not a drawing
     if (inside.some(L => L.w > w * 0.6 && L.str.trim().split(/\s+/).length >= 8)) continue;
     if (ratio > 0.35) continue; // mostly text (a shaded paragraph box)
+    // a table whose rows are shaded, with few rules or none (3.7.0): its words stand in rows and columns, and the shaded boxes hold them (a chart's bars hold none)
+    { const rows = []; for (const L of [...inside].sort((a, b) => b.y - a.y)) { const r = rows[rows.length - 1]; r && Math.abs(r[0].y - L.y) < L.size * 0.4 ? r.push(L) : rows.push([L]); } const many = rows.filter(r => r.length > 1), xs = many[0]?.map(L => L.x) || [], fat = boxes.filter(b => b[0] >= x0 - 1 && b[2] <= x1 + 1 && b[1] >= y0 - 1 && b[3] <= y1 + 1 && b[2] - b[0] > 20 && b[3] - b[1] > 3);
+      if (rows.length >= 2 && many.length >= rows.length * 0.7 && many.filter(r => r.filter(L => xs.some(x => Math.abs(x - L.x) < 8)).length >= 2).length >= many.length * 0.7 && fat.filter(b => inside.some(L => L.x + 4 > b[0] && L.x < b[2] && L.y + L.size * 0.4 > b[1] && L.y < b[3])).length >= fat.length * 0.6) continue; }
     // a label that straddles the edge (a callout with its leader line) is taken in whole – else it showed twice: cut in the
     // picture and again as words
     let bx = [x0 - 2, y0 - 2, x1 + 2, y1 + 2]; const taken = inside.slice();
@@ -621,15 +624,64 @@ async function lineColours(page, lines) {
   c.width = c.height = 0;
   return out;
 }
+// What stands at the head or foot of (nearly) every page – the book's name, “Page 3 of 12” – becomes Word's own header and footer, its number a counting one (3.7.0).
+// Before, a page number near the edge made the whole page a set of fixed frames, its lines cut where the PDF had cut them. → { is(page, line), head, foot, … } or null
+async function runningLines(pdf, linesOf) {
+  const N = pdf.numPages; if (N < 2) return null; const P = [];
+  for (let n = 1; n <= N; n++) { const pg = await pdf.getPage(n), v = pg.view, H = v[3] - v[1]; P.push({ n, H, W: v[2] - v[0], L: linesOf(await pg.getTextContent()).filter(L => L.angle === 0 && L.str.trim()).map(L => ({ L, y: L.y - v[1], x: L.x - v[0] })) }); }
+  const sz = P.flatMap(p => p.L.map(q => q.L.size)).sort((a, b) => a - b), body = sz[sz.length >> 1] || 11, edge = (p, up) => p.L.filter(q => up ? q.y > p.H * 0.9 : q.y < p.H * 0.1), key = (q) => q.L.str.trim().replace(/\d+/g, '#').replace(/\s+/g, ' '), out = { head: [], foot: [] }, at = new Map();
+  for (const up of [true, false]) {
+    const G = new Map(); for (const p of P) for (const q of edge(p, up)) { const k = key(q), y = Math.round(q.y), id = [...G.keys()].find(g => g.k === k && Math.abs(g.y - y) < 4 && Math.abs(g.s - q.L.size) < 1); const g = id || { k, y, s: q.L.size }; if (!id) G.set(g, []); if (!G.get(g).some(z => z.n === p.n)) G.get(g).push({ n: p.n, q }); }
+    for (const [g, on] of G) { if (on.length < 2 || on.length < (N - 1) * 0.75) continue; const nums = on.map(o => (o.q.L.str.match(/\d+/g) || []).map(Number)), run = nums[0].map((_, i) => nums.every((a, j) => a[i] - on[j].n === nums[0][i] - on[0].n)), still = nums[0].map((_, i) => nums.every(a => a[i] === nums[0][i])); if (nums[0].some((_, i) => !run[i] && !still[i])) continue;
+      // (a chapter's heading set near the top of each page – “Section 3: …”, larger than the text – is no running line; nor is the only thing on the page)
+      if (g.s > body * 1.25 || run.some((r, i) => r && !still[i]) && !/(^|\bpage\s*|[-–|·•]\s*)#(\s*(of|\/|-|–)\s*#)?(\s*[-–|·•]|\s*$)/i.test(g.k) || on.filter(o => P[o.n - 1].L.length < 4).length > on.length / 4) continue;
+      out[up ? 'head' : 'foot'].push({ g, on, run, still, first: on.some(o => o.n === 1), off: nums[0].map((v, i) => v - on[0].n), total: nums[0].map((v, i) => still[i] && v === N) }); for (const o of on) at.set(o.n, (at.get(o.n) || new Set()).add(`${Math.round(o.q.L.x)},${Math.round(o.q.L.y)},${o.q.L.str}`)); }
+  }
+  // nothing else may stand beyond them at the page's edge (a footnote, a line of text): then they are left as they were
+  if (!out.head.length && !out.foot.length) return null;
+  const p0 = P[Math.min(1, N - 1)]; return { ...out, skipFirst: ![...out.head, ...out.foot].some(h => h.first), is: (n, L) => !!at.get(n)?.has(`${Math.round(L.x)},${Math.round(L.y)},${L.str}`), headTop: out.head.length ? p0.H - Math.max(...out.head.map(h => h.g.y + h.g.s * 0.8)) : 36, footLow: out.foot.length ? Math.max(12, Math.min(...out.foot.map(h => h.g.y)) - 3) : 24, footHigh: out.foot.length ? Math.max(...out.foot.map(h => h.g.y + h.g.s)) + 4 : 0, W: p0.W };
+}
+// Is a page, or a stretch of it, set in columns of running text (3.7.0)? → [{ x: [[from, to], …] per column, items: [[…], …] }] from top to bottom, or null.
+// A column: lines of words one under the other, and beside them, across an empty strip nothing crosses, another such. Tables have short cells or rules; a
+// label beside its value is a line or two.
+export function zonesOf(items, rules, PW) {
+  const words = (i) => i.kind === 'line' ? i.L.str.trim().split(/\s+/).length : 0, med = (a) => { const q = [...a].sort((x, y) => x - y); return q[q.length >> 1] || 0; };
+  const find = (its, deep = 0) => {
+    const T = its.filter(i => i.kind === 'line'); if (T.length < 12) return null; const x0 = Math.min(...T.map(i => i.x)), x1 = Math.max(...T.map(i => i.x + i.w)), W = x1 - x0; if (W < 200) return null; let best = null;
+    for (let g = x0 + W * 0.24; g < x1 - W * 0.24; g += 2) {
+      let run = []; const close = () => {
+        const a = run.filter(i => i.x + i.w <= g + 2), b = run.filter(i => i.x >= g - 2), ta = a.filter(i => words(i)), tb = b.filter(i => words(i));
+        if (ta.length >= 6 && tb.length >= 6) { const aR = Math.max(...a.map(i => i.x + i.w)), bL = Math.min(...b.map(i => i.x)), aw = aR - x0, bw = x1 - bL, full = (q, w) => q.filter(i => i.w > w * 0.7 && words(i) >= 4).length >= q.length * 0.5, top = Math.min(...run.map(i => i.top)), bot = Math.max(...run.map(i => i.bottom));
+          const ruled = rules.filter(r => r[3] - r[1] < 3 && r[2] - r[0] > 30 && r[0] < g && r[2] > g && r[1] > top + 4 && r[3] < bot - 4).length;
+          if (bL - aR >= 9 && bot - top > 90 && ruled < 3 && (!best || run.length > best.run.length) && (full(ta, aw) || deep < 2 && find(a, deep + 1)) && (full(tb, bw) || deep < 2 && find(b, deep + 1))) best = { run, g: (aR + bL) / 2, aR, bL, x0, x1, top, bot }; }
+        run = [];
+      };
+      for (const i of its) if (i.x < g - 2 && i.x + i.w > g + 2) close(); else run.push(i); close();
+    }
+    return best;
+  };
+  const cut = (its) => {
+    if (!its.length) return []; const b = find(its); if (!b) return [{ x: [[Math.min(...its.map(i => i.x)), Math.max(...its.map(i => i.x + i.w))]], items: [its] }];
+    // (only what stands within the stretch: a heading line set left above both columns belongs above)
+    const inRun = new Set(b.run); let A = b.run.filter(i => i.x + i.w <= b.g), B = b.run.filter(i => i.x >= b.g); const topA = Math.min(...A.map(i => i.top)), topB = Math.min(...B.map(i => i.top)), start = Math.max(topA, topB) - 14; for (const i of b.run) if (i.bottom < start) inRun.delete(i); A = A.filter(i => inRun.has(i)); B = B.filter(i => inRun.has(i));
+    const endA = Math.max(...A.map(i => i.bottom)), endB = Math.max(...B.map(i => i.bottom)), low = Math.min(endA, endB); for (const i of [...b.run].reverse()) if (inRun.has(i) && i.top > low + 60) inRun.delete(i); // (a page number far under one of them)
+    { const L = b.run.filter(i => i.kind === 'line' && inRun.has(i)), lo = Math.max(...L.map(i => i.bottom)), hi = Math.min(...L.map(i => i.top)); for (const i of b.run) if (i.kind === 'img' && (i.top > lo - 3 || i.bottom < hi + 3)) inRun.delete(i); } // (pictures under the columns, or over them, are not in them)
+    A = A.filter(i => inRun.has(i)); B = B.filter(i => inRun.has(i)); const above = its.filter(i => !inRun.has(i) && i.top < Math.max(topA, topB)), below = its.filter(i => !inRun.has(i) && !above.includes(i));
+    const parts = [[A, [b.x0, b.aR]], [B, [b.bL, b.x1]]].flatMap(([q, x]) => { const c = find(q); return c && c.run.length > q.length * 0.85 ? [[q.filter(i => i.x + i.w / 2 < c.g), [x[0], c.aR]], [q.filter(i => i.x + i.w / 2 >= c.g), [c.bL, x[1]]]] : [[q, x]]; }); // (three or four columns)
+    return [...cut(above), { x: parts.map(p => p[1]), items: parts.map(p => p[0]) }, ...cut(below)];
+  };
+  const z = cut(items); void PW; return z.some(q => q.x.length > 1) ? z : null;
+}
 export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { // plain: words, lists and tables only, in one plain font
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.6.0');
-  const { linesFromContent, readOrder } = await import('./state.js?v=3.6.0');
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.7.0');
+  const { linesFromContent, readOrder } = await import('./state.js?v=3.7.0');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const media = [], warnings = [], body = [], extLinks = new Map();
   const linkRelId = (url) => { if (!extLinks.has(url)) extLinks.set(url, `rIdLink${extLinks.size + 1}`); return extLinks.get(url); };
   const listRuns = { nextNumId: 2, numDefs: [] };
-  let first = { w: 612, h: 792 }, tables = 0, positioned = 0;
+  let first = { w: 612, h: 792 }, tables = 0, positioned = 0, columned = 0, wasZones = false, RH = null; const SECT1 = '<!--sect-->';
   try {
+    RH = await runningLines(pdf, linesFromContent).catch((e) => { console.warn('headers', e); return null; });
     for (let pn = 1; pn <= pdf.numPages; pn++) {
       onProgress?.(`Page ${pn} of ${pdf.numPages}…`);
       if (pn % 3 === 0) await new Promise(r => setTimeout(r, 0));
@@ -637,7 +689,7 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
       const [vx0, vy0, vx1, vy1] = page.view, PW = vx1 - vx0, PH = vy1 - vy0; if (pn === 1) first = { w: PW, h: PH };
       const { images: images0, paths } = await pageGraphics(page);
       const pageLinks = (await page.getAnnotations().catch(() => [])).filter(a => a.subtype === 'Link' && a.url && a.rect?.length === 4).map(a => ({ url: a.url, rect: [Math.min(a.rect[0], a.rect[2]), Math.min(a.rect[1], a.rect[3]), Math.max(a.rect[0], a.rect[2]), Math.max(a.rect[1], a.rect[3])] }));
-      const lines0 = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim());
+      const lines0 = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim() && !RH?.is(pn, L));
       // drawings → pictures of those parts of the page (their words in them); the pictures inside them go with them
       const figs = plain ? [] : figuresOf(paths, lines0, PW, PH, vx0, vy0);
       const inFig = (cx, cy) => figs.some(f => cx > f.box[0] && cx < f.box[2] && cy > f.box[1] && cy < f.box[3]);
@@ -694,11 +746,21 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
         if (L.order) for (const p of parts) { p.items = readOrder(p.items); p.str = p.items.map(i => i.str).join(''); } // (Arabic, Hebrew: as they are read)
         return parts.length ? parts : [L];
       };
+      if (RH) for (const h of [...RH.head, ...RH.foot]) if (h.on[0].n === pn) { h.f = fontOf(h.on[0].q.L.fontName); const up = RH.head.includes(h), y = h.on[0].q.L.y; if (paths.some(b => b[2] - b[0] > PW * 0.4 && b[3] - b[1] < 3 && (up ? b[1] < y && b[1] > y - 18 : b[1] > y + h.g.s * 0.6 && b[1] < y + h.g.s + 16))) h.rule = true; }
       for (const L0 of lines) { L0.colour = colours.get(L0) || null; } // (the colour it is written in, carried into its parts)
       for (const L0 of lines) for (const L of split(L0)) items.push({ kind: 'line', L, top: vy1 - (L.y + L.size * 0.8), bottom: vy1 - (L.y - L.size * 0.2), x: L.x - vx0, w: L.w, size: L.size, base: vy1 - L.y, bold: fontOf(L.fontName).bold });
       for (const im of images) items.push({ kind: 'img', id: im.id, fig: im.fig, top: vy1 - im.box[3], bottom: vy1 - im.box[1], x: im.box[0] - vx0, w: im.box[2] - im.box[0], h: im.box[3] - im.box[1] });
       items.sort((a, b) => a.top - b.top || a.x - b.x);
       const left = Math.max(18, Math.min(72, ...items.map(i => i.x)));
+      const stripRunsPrefix = (runs, n) => {
+        let rem = n;
+        for (const r of runs) {
+          if (rem <= 0) break;
+          if (r.t.length <= rem) { rem -= r.t.length; r.t = ''; }
+          else { r.t = r.t.slice(rem); rem = 0; }
+        }
+        return runs.filter(r => r.t.length > 0);
+      };
       // body font size on this page (median of multi-word text lines) for heading detection
       const bodySizes = lines.filter(L => L.str.trim().split(/\s+/).length >= 3).map(L => L.size).sort((a, b) => a - b);
       const bodySize = bodySizes.length ? bodySizes[Math.floor(bodySizes.length * 0.5)] : 11;
@@ -708,6 +770,8 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
       const BULLET_PRE = /^\s*([•◦▪■□❖➢\-–—·])\s+/;
       const NUM_PRE = /^\s*(\d+[.)]|[a-zA-Z][.)]|[ivxlcdm]+[.)])\s+/;
       const isListMarkerSeg = (s) => { const t = fixSym(s.L.str).trim(); return BULLET_ONLY.test(t) || NUM_ONLY.test(t); };
+      // what stands together → rows, tables, paragraphs, lists, headings: for a whole page, or for one column of it (x0: where it begins, W: from there to its end and as much margin again)
+      const gather = (items, left, PW, x0 = 0) => {
       // lines on one baseline → a row (table cells, or label … value)
       const rows = [];
       for (const it of items) {
@@ -734,6 +798,8 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
             const q = rows[j]; if (q.kind !== 'row' || q.top - grp[grp.length - 1].bottom > q.size * 2.2) break;
             const fits = q.segs.every(s => cols.some(x => Math.abs(x - s.x) < 6) || s.x > cols[cols.length - 1] + 10);
             if (!fits || (q.segs.length < 2 && q.segs[0].x > cols[0] + 6)) break;
+            // (one piece alone: a wrapped or lone first cell, not the heading or the paragraph that follows the table, 3.7.0)
+            if (q.segs.length < 2) { const s = q.segs[0], steps = grp.slice(1).map((r, k) => r.base - grp[k].base).sort((a, b) => a - b), step = steps[steps.length >> 1] || s.size * 1.6; if (cols.length > 1 && s.x + s.w > cols[1] + 4 || Math.abs(s.size - grp[grp.length - 1].size) > s.size * 0.12 || q.base - grp[grp.length - 1].base > step * 1.35 || s.bold && !grp[grp.length - 1].segs[0].bold && grp.length > 1 && q.base - grp[grp.length - 1].base > step * 1.1) break; }
             grp.push(q); for (const s of q.segs) if (!cols.some(x => Math.abs(x - s.x) < 6)) cols.push(s.x); cols.sort((a, b) => a - b);
           }
           if (grp.length >= 2) { blocks.push({ kind: 'table', rows: grp, cols, top: grp[0].top, bottom: grp[grp.length - 1].bottom }); i += grp.length - 1; continue; }
@@ -747,11 +813,11 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
         const it = bl.segs[0], gap = P ? it.base - P.lastBase : Infinity;
         const itStr = fixSym(it.L.str);
         const isNewList = BULLET_PRE.test(itStr) || NUM_PRE.test(itStr);
-        const same = P && !isNewList && !LEAD.test(it.L.str) && !LEAD.test(P.lines[P.lines.length - 1].L.str) && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * left) * 0.55;
+        const same = P && !isNewList && !LEAD.test(it.L.str) && !LEAD.test(P.lines[P.lines.length - 1].L.str) && Math.abs(it.size - P.size) < P.size * 0.12 && it.bold === P.bold && gap > 0 && gap < P.size * 1.9 && Math.abs(it.x - P.x) < P.size * 3 && !P.center && P.lastW > (PW - 2 * (left - x0)) * 0.55;
         if (same) { P.lines.push(it); P.lastBase = it.base; P.lastW = it.w; P.gaps.push(gap); continue; }
         // (centred: a short line with its middle at the page's – a full justified line has its middle there too, 2.48.0)
-        const mid = it.x + it.w / 2, center = Math.abs(mid - PW / 2) < PW * 0.03 && it.x > left + 20 && it.w < (PW - 2 * left) * 0.75;
-        const right = !center && it.x + it.w > PW - left - 4 && it.x > PW / 2;
+        const mid = it.x - x0 + it.w / 2, inX = it.x - x0, inL = left - x0, center = Math.abs(mid - PW / 2) < PW * 0.03 && inX > inL + 20 && it.w < (PW - 2 * inL) * 0.75;
+        const right = !center && inX + it.w > PW - inL - 4 && inX > PW / 2;
         P = { kind: 'para', lines: [it], size: it.size, bold: it.bold, x: it.x, lastBase: it.base, lastW: it.w, gaps: [], center, right, top: it.top };
         paras.push(P);
       }
@@ -764,15 +830,6 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
         m = NUM_PRE.exec(s);
         if (m) return { kind: 'number', prefixLen: m[0].length, marker: m[1], startsAtOne: /^(1[.)]|a[.)]|i[.)])$/i.test(m[1]) };
         return null;
-      };
-      const stripRunsPrefix = (runs, n) => {
-        let rem = n;
-        for (const r of runs) {
-          if (rem <= 0) break;
-          if (r.t.length <= rem) { rem -= r.t.length; r.t = ''; }
-          else { r.t = r.t.slice(rem); rem = 0; }
-        }
-        return runs.filter(r => r.t.length > 0);
       };
       const detectHeading = (p) => {
         if (p.kind !== 'para' || p.list || p.lines.length > 2) return null;
@@ -805,6 +862,8 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
         }
         for (const p of paras) if (p.kind === 'para') p.heading = detectHeading(p);
       }
+      return paras; };
+      const zones = plain ? null : zonesOf(items, paths.map(b => [b[0] - vx0, vy1 - b[3], b[2] - vx0, vy1 - b[1]]), PW), paras = zones ? [] : gather(items, left, PW);
       const rpr = (r) => `<w:rPr><w:rFonts w:ascii="${esc(r.f.font)}" w:hAnsi="${esc(r.f.font)}" w:cs="${esc(r.f.font)}"/>${r.f.bold ? '<w:b/>' : ''}${r.f.italic ? '<w:i/>' : ''}${r.c ? `<w:color w:val="${r.c}"/>` : r.href ? '<w:color w:val="0563C1"/>' : ''}${r.sp ? `<w:spacing w:val="${r.sp}"/>` : ''}${r.sc ? `<w:w w:val="${r.sc}"/>` : ''}<w:sz w:val="${Math.round(r.size * 2)}"/><w:szCs w:val="${Math.round(r.size * 2)}"/>${r.u || r.href ? '<w:u w:val="single"/>' : ''}${r.v ? `<w:vertAlign w:val="${r.v}"/>` : ''}</w:rPr>`; // (OOXML schema order: rFonts, b, i, color, spacing, w, sz, szCs, u, vertAlign)
       const runsXml = (runs) => runs.map(r => {
         const inner = r.t.split('\t').map((t, k) => (k ? `<w:r>${rpr(r)}<w:tab/></w:r>` : '') + (t ? `<w:r>${rpr(r)}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>` : '')).join('');
@@ -824,7 +883,7 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
       // write
       let prevBottom = Math.max(18, Math.min(72, items[0]?.top ?? 72));
       const topMargin = prevBottom;
-      if (pn > 1) body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+      if (pn > 1) body.push('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
       // ---- a page with things side by side (columns, drawings beside text, labels in the margin) – 2.48.0 ----
       // Flowing it stacked what sat side by side, and the page ran on over two or three Word pages. Such a page is laid
       // out as it is: each paragraph in a text frame where it was (its lines as they were), tables floating at their
@@ -935,6 +994,7 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
         page.cleanup();
         continue;
       }
+      const flow = async (paras, left, prevBottom) => { let n0 = body.length;
       for (const p of paras) {
         const before = Math.max(0, p.top - prevBottom);
         if (p.kind === 'img') {
@@ -988,9 +1048,30 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
         const numPr = p.list ? `<w:numPr><w:ilvl w:val="${p.list.ilvl}"/><w:numId w:val="${p.list.numId}"/></w:numPr>` : '';
         const ind = p.center || p.right || p.list ? '' : `<w:ind w:left="${Math.max(0, Math.round((p.x - left) * 20))}"/>`;
         const tabs = p.lines.length === 1 && LEAD.test(L0.L.str) ? tabsXml(leaderTabs(L0.L, runs)) : '';
-        body.push(`<w:p><w:pPr>${hStyle}${numPr}${tabs}<w:spacing w:before="${Math.round(before * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
+        const air = Math.max(0, Math.min(p.size * 0.6, line / 240 * p.size * 1.17 - p.size)), over = Math.max(0, before - air);
+        body.push(`<w:p><w:pPr>${hStyle}${numPr}${tabs}<w:spacing w:before="${Math.round(over * 20)}" w:after="0" w:line="${line}" w:lineRule="auto"/>${ind}${p.center ? '<w:jc w:val="center"/>' : p.right ? '<w:jc w:val="right"/>' : ''}</w:pPr>${runsXml(runs)}</w:p>`);
         void L0;
       }
+      return body.length > n0; };
+      if (!zones) await flow(paras, left, prevBottom);
+      else {
+        // a page set in columns (3.7.0): each stretch of it a section of its own, the columns real Word columns – its text reads on down one column and into the
+        // next, and can be edited as such (before, every paragraph lay in a frame, left and right mixed line by line)
+        columned++; const tw = (v) => Math.round(v * 20), L = Math.max(14, Math.min(...zones.flatMap(z => z.x.map(c => c[0])))), R = Math.max(...zones.flatMap(z => z.x.map(c => c[1])));
+        // pictures side by side: one picture of them all (one under the other they ran on to the next page)
+        const abreast = (part) => { const im = part.filter(i => i.kind === 'img'); if (im.length < 2) return part; const G = []; for (const i of im) { const g = G.find(g => g.some(q => Math.min(q.bottom, i.bottom) - Math.max(q.top, i.top) > Math.min(q.h, i.h) * 0.4)); g ? g.push(i) : G.push([i]); } const out = part.filter(i => i.kind !== 'img' || G.some(g => g.length === 1 && g[0] === i));
+          for (const g of G.filter(g => g.length > 1)) { const x = Math.min(...g.map(i => i.x)), r = Math.max(...g.map(i => i.x + i.w)), top = Math.min(...g.map(i => i.top)), bottom = Math.max(...g.map(i => i.bottom)), box = [x + vx0, vy1 - bottom, r + vx0, vy1 - top]; if (out.some(i => i.kind === 'line' && i.x < r && i.x + i.w > x && i.top < bottom && i.bottom > top)) { out.push(...g); continue; } out.push({ kind: 'img', fig: { box, inside: [] }, x, w: r - x, h: bottom - top, top, bottom }); } return out.sort((a, b) => a.top - b.top || a.x - b.x); };
+        const end = (z, gap = 0) => `<w:p><w:pPr><w:spacing w:before="${tw(Math.max(0, Math.min(200, gap - 2)))}" w:after="0" w:line="20" w:lineRule="exact"/><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="${tw(PW)}" w:h="${tw(PH)}"${PW > PH ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(Math.max(0, topMargin - 14))}" w:right="${tw(Math.max(14, PW - R - 2))}" w:bottom="${tw(24)}" w:left="${tw(L)}" w:header="360" w:footer="360" w:gutter="0"/>${z.x.length > 1 ? `<w:cols w:num="${z.x.length}" w:equalWidth="0">${z.x.map((c, k) => `<w:col w:w="${tw((k + 1 < z.x.length ? c[1] : R + 2) - (k ? c[0] : L))}"${k + 1 < z.x.length ? ` w:space="${tw(z.x[k + 1][0] - c[1])}"` : ''}/>`).join('')}</w:cols>` : ''}</w:sectPr></w:pPr></w:p>`;
+        if (pn > 1 && !wasZones) body.splice(body.length - 1, 0, SECT1); // (the pages before: a section of their own)
+        for (const [k, z] of zones.entries()) {
+          for (const [c, part] of z.items.entries()) {
+            if (c) body.push('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="column"/></w:r></w:p>');
+            const [x0, x1] = z.x[c]; if (part.length) await flow(gather(abreast(part), x0, x1 - x0, x0), z.x.length > 1 ? x0 : L, z.x.length > 1 ? Math.min(...z.items.flat().map(i => i.top)) : prevBottom);
+          }
+          prevBottom = Math.max(prevBottom, ...z.items.flat().map(i => i.bottom)); const nx = zones[k + 1], gap = nx ? Math.min(...nx.items.flat().map(i => i.top)) - Math.max(...z.items.flat().map(i => i.bottom)) : 0; if (gap > 6) body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${tw(Math.min(260, gap - 3))}" w:lineRule="exact"/></w:pPr></w:p>`); body.push(end(z)); if (nx) prevBottom = Math.min(...nx.items.flat().map(i => i.top));
+        }
+      }
+      wasZones = !!zones;
       if (!lines.length && !images.length) warnings.push(`Page ${pn} is empty.`);
       if (pn === 1) first.margin = { top: topMargin, left };
       page.cleanup();
@@ -998,8 +1079,20 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
   } finally { await pdf.destroy(); }
   const extraNumIds = listRuns.numDefs;
   const m = first.margin || { top: 72, left: 72 };
-  const sect = `<w:sectPr><w:pgSz w:w="${Math.round(first.w * 20)}" w:h="${Math.round(first.h * 20)}"${first.w > first.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${Math.round(Math.max(0, m.top - 14) * 20)}" w:right="${Math.round(m.left * 20)}" w:bottom="${Math.round(36 * 20)}" w:left="${Math.round(m.left * 20)}" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>`;
+  const sect = `<w:sectPr><w:pgSz w:w="${Math.round(first.w * 20)}" w:h="${Math.round(first.h * 20)}"${first.w > first.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${Math.round(Math.max(0, m.top - 14) * 20)}" w:right="${Math.round(m.left * 20)}" w:bottom="${Math.round(36 * 20)}" w:left="${Math.round(m.left * 20)}" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>`, sect1 = `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${sect.replace('<w:sectPr>', '<w:sectPr><w:type w:val="continuous"/>')}</w:pPr></w:p>`;
   const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+  // the header and the footer: their lines, pieces on one line parted by tabs, the counting number a field
+  const hf = (list, tag) => {
+    const rows = []; for (const h of [...list].sort((a, b) => b.g.y - a.g.y || a.on[0].q.x - b.on[0].q.x)) { const r = rows[rows.length - 1]; r && Math.abs(r[0].g.y - h.g.y) < 3 ? r.push(h) : rows.push([h]); }
+    const part = (h) => { const f = h.f || { font: 'Arial' }, rp = `<w:rPr><w:rFonts w:ascii="${esc(f.font)}" w:hAnsi="${esc(f.font)}" w:cs="${esc(f.font)}"/>${f.bold ? '<w:b/>' : ''}${f.italic ? '<w:i/>' : ''}<w:sz w:val="${Math.round(h.g.s * 2)}"/></w:rPr>`, run = (t) => t ? `<w:r>${rp}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>` : ''; let i = 0; return h.on[0].q.L.str.trim().split(/(\d+)/).map(t => { if (!/^\d+$/.test(t)) return run(t); const k = i++; return h.run[k] && !h.still[k] ? `<w:fldSimple w:instr=" PAGE ">${run(t)}</w:fldSimple>` : h.total[k] && h.run.some((r, j) => r && !h.still[j]) ? `<w:fldSimple w:instr=" NUMPAGES ">${run(t)}</w:fldSimple>` : run(t); }).join(''); };
+    const PW = RH.W, left = m.left; return `<w:${tag} ${NS}>${rows.map(r => { const at = (h) => { const x = h.on[0].q.x, w = h.on[0].q.L.w; return Math.abs(x + w / 2 - PW / 2) < PW * 0.04 ? ['center', PW / 2] : x + w > PW - left - 12 && x > PW * 0.55 ? ['right', x + w] : ['left', x]; }, st = r.map(at), tabs = st.filter(([k, x], i) => i || k !== 'left').map(([k, x]) => `<w:tab w:val="${k}" w:pos="${Math.max(0, Math.round((x - left) * 20))}"/>`).join(''); return `<w:p><w:pPr>${r.some(h => h.rule) ? `<w:pBdr><w:${tag === 'hdr' ? 'bottom' : 'top'} w:val="single" w:sz="4" w:space="4" w:color="auto"/></w:pBdr>` : ''}${tabs ? `<w:tabs>${tabs}</w:tabs>` : ''}${st[0][0] === 'left' && st[0][1] > left + 2 ? `<w:ind w:left="${Math.round((st[0][1] - left) * 20)}"/>` : ''}</w:pPr>${r.map((h, i) => (i || st[0][0] !== 'left' ? '<w:r><w:tab/></w:r>' : '') + part(h)).join('')}</w:p>`; }).join('')}</w:${tag}>`;
+  };
+  const HF = RH ? [RH.head.length && ['header', hf(RH.head, 'hdr')], RH.foot.length && ['footer', hf(RH.foot, 'ftr')]].filter(Boolean) : [];
+  const start = RH ? [...RH.foot, ...RH.head].flatMap(h => h.off.filter((_, i) => h.run[i] && !h.still[i]))[0] : null;
+  // (every section names them; the first one says where the count begins)
+  const withHF = (xml) => { if (!HF.length) return xml; let first = true; return xml.replace(/<w:sectPr>([\s\S]*?)<\/w:sectPr>/g, (_, q) => { q = q.replace(/w:header="\d+" w:footer="\d+"/, `w:header="${Math.round(Math.max(8, RH.headTop) * 20)}" w:footer="${Math.round(RH.footLow * 20)}"`).replace(/w:bottom="(\d+)"/, (a, b) => `w:bottom="${Math.max(+b, Math.round(RH.footHigh * 20))}"`).replace(/(<w:pgMar[^>]*>)/, first && start ? `$1<w:pgNumType w:start="${Math.max(0, 1 + start)}"/>` : '$1'); const o = `<w:sectPr>${HF.map(([k]) => `<w:${k}Reference w:type="default" r:id="rId_${k}"/>`).join('')}${q}${first && RH.skipFirst ? '<w:titlePg/>' : ''}</w:sectPr>`; first = false; return o; }); };
+  // the document ends in columns: their section is the document's last one (an empty one after it could start a page of its own)
+  let final = columned ? sect.replace('<w:sectPr>', '<w:sectPr><w:type w:val="continuous"/>') : sect; if (wasZones) { const q = /<w:sectPr>[\s\S]*<\/w:sectPr>/.exec(body[body.length - 1] || ''); if (q) { final = q[0]; body.pop(); } }
   const enc = new TextEncoder(), X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
   const bulletLvls = ['•', '◦', '▪', '•'].map((ch, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${ch}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(i + 1) * 720}" w:hanging="360"/></w:pPr></w:lvl>`).join('');
   const numLvls = [['decimal', '%1.'], ['lowerLetter', '%2.'], ['lowerRoman', '%3.'], ['decimal', '%4.']].map(([fmt, txt], i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${txt}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(i + 1) * 720}" w:hanging="360"/></w:pPr></w:lvl>`).join('');
@@ -1012,13 +1105,14 @@ export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { 
   ].map(([id, name, lvl, sz]) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${lvl}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`).join('');
   const stylesXml = `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingStyles}</w:styles>`;
   const files = [
-    { name: '[Content_Types].xml', bytes: enc.encode(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>') },
+    { name: '[Content_Types].xml', bytes: enc.encode(X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' + HF.map(([k]) => `<Override PartName="/word/${k}1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k}+xml"/>`).join('') + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>') },
     { name: '_rels/.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>') },
     { name: 'docProps/core.xml', bytes: enc.encode(X + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:creator>PDF Studio</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</dcterms:created></cp:coreProperties>`) },
-    { name: 'word/_rels/document.xml.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' + [...extLinks.entries()].map(([url, rid]) => `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(url)}" TargetMode="External"/>`).join('') + media.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.${extOf(media[i])}"/>`).join('') + '</Relationships>') },
+    { name: 'word/_rels/document.xml.rels', bytes: enc.encode(X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' + HF.map(([k]) => `<Relationship Id="rId_${k}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${k}" Target="${k}1.xml"/>`).join('') + [...extLinks.entries()].map(([url, rid]) => `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(url)}" TargetMode="External"/>`).join('') + media.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.${extOf(media[i])}"/>`).join('') + '</Relationships>') },
     { name: 'word/styles.xml', bytes: enc.encode(X + stylesXml) },
     { name: 'word/numbering.xml', bytes: enc.encode(X + numberingXml) },
-    { name: 'word/document.xml', bytes: enc.encode(X + `<w:document ${NS}><w:body>${body.join('')}${sect}</w:body></w:document>`) },
+    { name: 'word/document.xml', bytes: enc.encode(X + `<w:document ${NS}><w:body>${withHF(body.join('').replaceAll(SECT1, sect1) + final)}</w:body></w:document>`) },
+    ...HF.map(([k, xml]) => ({ name: `word/${k}1.xml`, bytes: enc.encode(X + xml) })),
     ...media.map((b, i) => ({ name: `word/media/image${i + 1}.${extOf(b)}`, bytes: b })),
   ];
   const blob = makeZip(files);

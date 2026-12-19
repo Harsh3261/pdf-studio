@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.6.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.7.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -292,7 +292,7 @@ export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
 
 // ---------- sources ----------
 export async function addSource(bytes, name, askPassword) {
-  const copy = bytes.slice();
+  const copy = bytes; // (3.7.0: the one copy kept; nobody writes into it – a 150 MB scan was held four times while it opened)
   let encrypted = false; // (known once src.checked is done)
   const task = pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() });
   let usedPw = null; // kept in memory only, to unlock this copy if asked; never stored
@@ -305,7 +305,7 @@ export async function addSource(bytes, name, askPassword) {
   // whether the PDF writer can read it (protected? too broken to write back?): after the pages show, in slices, so
   // the app stays smooth (2.46.3: this full read came first and was most of the wait – 0.9 of 1.2 s for a 9 MB manual,
   // about 4 s on a phone). What needs the answer waits for it: sourcesChecked().
-  src.checked = new Promise((res) => setTimeout(res, 0)).then(() => PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false, parseSpeed: 150 }))
+  src.checked = new Promise((res) => setTimeout(res, 0)).then(() => PL.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, parseSpeed: 150 }))
     .then((d) => { src.encrypted = d.isEncrypted; }, () => { src.encrypted = 'unparsable'; /* pdf.js may still render it; saving will say */ });
   S.sources.push(src);
   return src;

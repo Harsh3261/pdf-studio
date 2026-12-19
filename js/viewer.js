@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.6.0';
-import { drawMarks } from './marks.js?v=3.6.0';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.6.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.6.0';
+import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.7.0';
+import { drawMarks } from './marks.js?v=3.7.0';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.7.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.7.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -397,6 +397,22 @@ async function syncStorage(entry) {
   }
 }
 
+// Pages come into reach (on screen, or a screen above and below): the ones on screen are drawn first, the others one after the other
+// behind them (3.7.0: all at once, the page looked at waited for five nobody saw)
+const want = new Set(); let turns = 0, cost = 0, at = [0, 0], fastTill = 0, wake = 0; // (cost: how long a page of this file takes to draw, ms)
+function moving() { const t = performance.now(), y = V.scroller.scrollTop; if (t - at[0] > 100) { if (t - at[0] < 400 && Math.abs(y - at[1]) > V.scroller.clientHeight * 1.2 || Math.abs(y - at[1]) > V.scroller.clientHeight * 4) fastTill = t + 160; at = [t, y]; } }
+const show = (pv) => { const p = pv.render(); pv.buildForms(); pv.buildTextBoxes(); pv.buildSelText(); return p; };
+function inTurn() {
+  if (!want.size) return;
+  // (flung past pages that take long to draw – scans: the ones flown over would all be unpacked first, and the one it stops at came ten seconds later)
+  if (cost > 110) { const left = fastTill - performance.now(); if (left > 0) { clearTimeout(wake); wake = setTimeout(inTurn, left + 10); return; } }
+  const s = V.scroller.getBoundingClientRect(), far = (pv) => { const r = pv.el.getBoundingClientRect(); return r.top >= s.bottom ? r.top - s.bottom + 1 : r.bottom <= s.top ? (s.top - r.bottom + 1) * 1.6 : 0; };
+  const go = (pv) => { want.delete(pv); turns++; const t = performance.now(); Promise.resolve(show(pv)).catch(() => { }).finally(() => { if (pv.renderedScale) cost = cost ? cost * 0.7 + (performance.now() - t) * 0.3 : performance.now() - t; turns--; inTurn(); }); };
+  const all = [...want].filter(pv => V.views.get(pv.key) === pv).map(pv => [pv, far(pv)]).sort((a, b) => a[1] - b[1]); want.clear(); for (const [pv] of all) want.add(pv);
+  for (const [pv, d] of all) if (!d) go(pv);
+  const first = all.find(([pv, d]) => d && want.has(pv)); if (first && !turns) go(first[0]);
+}
+
 // ---------- page list ----------
 export function initViewer(scroller, pagesEl) {
   V.scroller = scroller; V.pagesEl = pagesEl;
@@ -404,15 +420,16 @@ export function initViewer(scroller, pagesEl) {
     for (const e of ents) {
       const pv = V.views.get(e.target.dataset.key); if (!pv) continue;
       pv.visible = e.isIntersecting;
-      if (e.isIntersecting) { pv.render(); pv.buildForms(); pv.buildTextBoxes(); pv.buildSelText(); }
-      else { pv.selText.innerHTML = ''; }
+      if (e.isIntersecting) want.add(pv);
+      else { pv.selText.innerHTML = ''; want.delete(pv); if (pv.task && !pv.renderedScale) { try { pv.task.cancel(); } catch { } pv.task = null; } } // (scrolled past before it was drawn: not drawn any more)
     }
+    inTurn();
   }, { root: scroller, rootMargin: '120% 0px' });
   const far = new IntersectionObserver((ents) => {
     for (const e of ents) { const pv = V.views.get(e.target.dataset.key); if (!pv) continue; pv.near = e.isIntersecting; if (!e.isIntersecting && pv.renderedScale) pv.release(); }
   }, { root: scroller, rootMargin: '400% 0px' });
   V._far = far;
-  scroller.addEventListener('scroll', debounce(updateCurrent, 60), { passive: true });
+  scroller.addEventListener('scroll', moving, { passive: true }); scroller.addEventListener('scroll', debounce(updateCurrent, 60), { passive: true });
   initPinch(scroller);
 }
 export async function syncPages() {
