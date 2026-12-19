@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.3.1';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.4.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -377,9 +377,9 @@ export function viewport(entry, meta, scale, ignoreCrop) {
 const textCache = new Map();
 export function textLines(entry) {
   if (!entry.src) return Promise.resolve([]);
-  const k = entry.src + ':' + entry.idx;
+  const k = entry.src + ':' + entry.idx + (entry.hiddenText ? ':scan' : ''), scan = !!entry.hiddenText;
   if (textCache.has(k)) return textCache.get(k);
-  const p = (async () => linesFromContent(await (await pageMeta(entry)).page.getTextContent()))();
+  const p = (async () => linesFromContent(await (await pageMeta(entry)).page.getTextContent(), scan))();
   textCache.set(k, p);
   return p;
 }
@@ -409,7 +409,9 @@ export function readOrder(items) {
   return out;
 }
 // pdf.js text content → lines (also used by Compare for the other version's pages)
-export function linesFromContent(tc) {
+// scan: the invisible words laid over a scanned page (3.4.0). The reader places them one by one, each a hair higher or lower than the last: a
+// line came apart into two or three words at a time, and a piece made shorter left a hole before the next
+export function linesFromContent(tc, scan = false) {
   {
     const runs = [];
     for (const it of tc.items) {
@@ -426,6 +428,7 @@ export function linesFromContent(tc) {
     for (const r of runs) {
       if (!r.str.trim() && !lines.length) continue;
       const L = lines[lines.length - 1];
+      if (scan && L?.eol && L.angle === 0 && r.angle === 0 && r.str.trim() && Math.abs(L.y + (L.slope || 0) - r.y) < Math.min(L.size, r.size) * 0.14 && Math.abs(L.size - r.size) < r.size * 0.3) { const gap = r.x - (L.x + L.w), boxy = /^[0OD□☐☑✓]$/.test(L.str.trim()); if (gap > -r.size * 0.2 && gap < r.size * (boxy ? 0.4 : 1.05)) { L.eol = false; L.slope = r.y - L.y; } }
       // a "space" as wide as a column gap (tables written as one run per row): the row's cells are separate lines
       if (!r.str.trim() && r.w > r.size * 1.6) { if (L) L.eol = true; continue; }
       // a small run raised or lowered next to the line (the “th” of 4th, ® / ™ marks, a footnote mark, the 2 of H2O):
@@ -503,6 +506,7 @@ export function linesFromContent(tc) {
       lines.splice(i, 1);
     }
     for (const L of lines) {
+      if (L.slope && L.w > L.size * 8) { const t = Math.atan2(L.slope, L.w) * 180 / Math.PI; if (Math.abs(t) > 0.05 && Math.abs(t) < 3) L.tilt = +t.toFixed(3); }
       if (L.angle === 0 && RTL.test(L.str)) { L.order = readOrder(L.items); L.str = L.order.map(i => i.str).join(''); }
       L.str = L.str.replace(/\s+$/, '');
       const a = L.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);

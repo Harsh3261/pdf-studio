@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.3.1** | **1.10.1** |
+| Version under test | **3.4.0** | **1.11.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -29,7 +29,7 @@ One block per failure, nothing for passes except the totals at the end:
 
 ```
 ID:        S-04
-App:       Studio 3.3.1
+App:       Studio 3.4.0
 Screen:    390 x 844, touch, Chrome 14x / Safari 26
 Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
 Steps:     1... 2... 3...
@@ -46,7 +46,7 @@ End with: `Studio: 00 passed, 00 failed, 00 not run` and the same for Vista. **A
 
 Already in the app: **From Link / Drive → Try a sample** (Text PDF, 5 pages; Form PDF; Word document). In the repos: `samples/`.
 
-**Ready-made, all invented:** `tests/files/` in both repos, or https://harsh3261.github.io/pdf-studio/tests/files/ plus the name: `nine.pdf`, `locked.pdf`, `broken.pdf`, `photo-card.jpg`, `drawing.pdf`, `scanned-drawing.pdf` (no text layer), `wide-sheet.xlsx`, and one PDF with a very long name.
+**Ready-made, all invented:** `tests/files/` in both repos, or https://harsh3261.github.io/pdf-studio/tests/files/ plus the name: `nine.pdf`, `locked.pdf`, `broken.pdf`, `photo-card.jpg`, `drawing.pdf`, `scanned-drawing.pdf` (no text layer), `scan-form.pdf` (a scanned form with a text layer), `wide-sheet.xlsx`, and one PDF with a very long name.
 
 Make the others yourself:
 
@@ -109,11 +109,24 @@ Part 1, both agents, both apps. Was broken, must be right now:
 | R-11 | Start screen, Ctrl+K, type `ocr` | Searchable (OCR) is listed |
 | R-12 | 320, 360 and 390 px, start screen and document | Every button at least 36 × 36 px |
 
+Part 1b, both agents, both apps. New: editing a scanned form. File: `scan-form.pdf`
+
+| ID | Do this | Must be true |
+|---|---|---|
+| E-01 | Edit text: tap any line | The **whole line** opens, not a piece of two or three words |
+| E-02 | In the black band change "you being" to "certain people being", save | The sentence is a little narrower and stays in the band. Nothing else on the page moves or changes its font |
+| E-03 | Find & replace `tenant` with `Occupant` | The new words look like the scan: same font, weight and slant ("Occupant's" slanted). The other words are untouched. "(TWB)" still has its round bracket |
+| E-04 | Look at "Tenant is" after E-03 | It grew to the **left**. Its right end lines up with the lines below |
+| E-05 | Tap the boxes under "First name", type `Samantha` | One letter in each box, same size as before. Every box line is still there |
+| E-06 | Tap the boxes under "Phone number", type 20 digits | 13 fit, then it says the boxes are full |
+| E-07 | E-02 to E-06, then Undo all the way, Redo all the way, save, reopen in another reader | The same each time |
+| E-08 | Scan or photograph a real printed form you made up yourself, save it, reopen it, repeat E-01 to E-06 | Report what looks different from the scan around it, with a screenshot |
+
 Part 2, **Gemini**:
 
 | ID | Do this | Must be true |
 |---|---|---|
-| R-20 | **PDF Studio in WebKit** (Safari engine), 390 × 844, touch: N-01 to N-13, then R-01 to R-12. Use the container where WebKit ran for Vista | Same as in Chrome. **Nobody has run this yet** |
+| R-20 | **PDF Studio in WebKit** (Safari engine), 390 × 844, touch: N-01 to N-13, then R-01 to R-12 and E-01 to E-07. Use the container where WebKit ran for Vista | Same as in Chrome. **Nobody has run this yet** |
 | R-21 | Vista in WebKit: N-02 to N-10, N-12, R-01 to R-12 | Same as in Chrome |
 | R-22 | Update with work open: serve commit `091d78e` (Studio) or `394767f` (Vista), open a file, edit it, then serve the newest version at the same address and reload | The work comes back in the new version |
 | R-23 | A-08 private window, A-09 full storage, A-05 with a 100 MB PDF, both apps | As written in section 11 |
@@ -312,7 +325,7 @@ Try to break it. Anything that loses work is severity 1.
 
 No agent can do these for you, because they need your phone's real camera.
 
-1. Close both apps fully and open them again. The versions should be **3.3.1** and **1.10.1**.
+1. Close both apps fully and open them again. The versions should be **3.4.0** and **1.11.0**.
 2. Scan a page on **Original**. Does it look like what you saw in the camera?
 3. Scan the **same white page on a white table** three times. Count how often it finds the page.
 4. Scan a card on the carpet. Is the carpet gone?

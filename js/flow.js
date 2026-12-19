@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.3.1';
-import { padRect, uid, PL } from './lib.js?v=3.3.1';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.4.0';
+import { padRect, uid, PL } from './lib.js?v=3.4.0';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -110,7 +110,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.3.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.4.0');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -269,7 +269,7 @@ export function coverOf(lines) {
 // ---------- the flow ----------
 // how much a text grew (+) or shrank (−) against what it replaced, in points
 export function deltaOf(o) {
-  if (o.type !== 'textedit' || o.moved || o.flow === false || (o.rot || 0) || !o.cover) return 0;
+  if (o.type !== 'textedit' || o.moved || o.onScan || o.flow === false || (o.rot || 0) || !o.cover) return 0;
   const n0 = o.para?.n || 1;
   if (o.text === o.orig && !o.para) return 0;
   if (o.para && o.look0 === lookOf(o)) return 0; // (as it was: nothing moves, whatever a font still loading measures)
