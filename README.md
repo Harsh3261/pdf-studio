@@ -27,6 +27,7 @@ Built by Harsh Patel.
 - **Scan look:** text edited on a scan is set like the scan – nearest bundled font, stroke weight, softness and grain are measured from the line. Words left as they were stay the scan's own pixels. “Scan look” on/off and an Ink slider (thinner / bolder) are in the text bar; the words are saved searchable.
 - **Better reading of scans:** Ø, ± and ° are found by their shape (the engine's English model does not know them), grainy pages are smoothed first, and words missed or read unsurely are read a second time.
 - **Try a sample:** From Link / Drive offers three small files that come with the app (`samples/`, made by `tools/build-samples.py`).
+- **Curled pages and tiny print:** a scan follows the paper's own bent edges and lays the page flat; very small print is searched for larger, and text in columns is read one column after the other.
 - **PDF → Word:** columns become Word's own columns, what repeats at the head and foot of the pages its header and footer with counting page numbers, shaded tables stay tables.
 - **Long files:** the page in view is drawn first, a fling draws only where it stops, and saving a 200-page scan takes a second or two instead of a minute.
 - **Word and Excel options:** Save as Word / Excel ask for the pages first; Word can leave out pictures and formatting.
