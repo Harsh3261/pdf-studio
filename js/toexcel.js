@@ -91,6 +91,25 @@ function splitLine(L) {
   }
   return parts;
 }
+// a photographed or crooked page (3.6.0): its words run slightly up or down hill, and not all rows equally – a row came apart into two or three.
+// How steep a row is, is learnt from neighbouring words (more and more distant ones), and each word put at the height it would have on a straight page.
+// Typed pages have level rows: nothing is changed there.
+export function straighten(tc0) {
+  const flat = (t) => Math.abs(t[1]) > 1e-6 && Math.abs(t[1]) < Math.abs(t[0]) * 0.07 && t[0] > 0, tc = tc0.items.some(i => i.transform && flat(i.transform)) ? { ...tc0, items: tc0.items.map(i => i.transform && flat(i.transform) ? { ...i, transform: [Math.hypot(i.transform[0], i.transform[1]), 0, 0, Math.hypot(i.transform[2], i.transform[3]), i.transform[4], i.transform[5]] } : i) } : tc0; // (a word a degree or two off level is on a row all the same: it was left out as slanted text)
+  const W = tc.items.filter(i => i.str?.trim() && i.transform && Math.abs(i.transform[1]) < Math.abs(i.transform[0]) * 0.12 && i.transform[0] > 0).map(i => ({ i, x0: i.transform[4], x1: i.transform[4] + i.width, y: i.transform[5], s: Math.hypot(i.transform[2], i.transform[3]) || 10 }));
+  if (W.length < 12) return tc; const med = (a) => { const q = [...a].sort((p, r) => p - r); return q[q.length >> 1]; }, y0 = med(W.map(w => w.y)), x0 = med(W.map(w => w.x0)), Z = med(W.map(w => w.s)) * 1.4; /* (the size of invisible words is that of their letters, smaller than the type) */ let a = 0, b = 0; // slope at height y: a + b·(y − y0)
+  const to = (w, x) => w.y - (a + b * (w.y - y0)) * (x - x0);
+  for (const reach of [5, 12, 30, 60]) {
+    const P = []; W.sort((p, q) => p.x0 - q.x0);
+    for (const w of W) { const y = to(w, w.x1); let best = null; for (const q of W) { if (q === w || q.x0 < w.x1 - Z * 0.3 || q.x0 - w.x1 > Z * reach) continue; if (Math.abs(to(q, q.x0) - y) < Z * 0.42 && (!best || (reach > 12 ? q.x0 > best.x0 : q.x0 < best.x0))) best = q; } if (best && best.x0 - w.x0 > Z * 1.5) P.push([(w.y + best.y) / 2 - y0, (best.y - w.y) / ((best.x0 + best.x1) / 2 - (w.x0 + w.x1) / 2), best.x0 - w.x0]); }
+    if (P.length < 8) return tc;
+    // weighed by their length, those that fit badly left out
+    let use = P; for (let k = 0; k < 3; k++) { let S = 0, Sy = 0, Ss = 0, Syy = 0, Sys = 0; for (const [y, s, d] of use) { S += d; Sy += d * y; Ss += d * s; Syy += d * y * y; Sys += d * y * s; } const D = S * Syy - Sy * Sy; b = D > S * S * 400 ? (S * Sys - Sy * Ss) / D : 0; a = (Ss - b * Sy) / S; const e = med(use.map(([y, s]) => Math.abs(s - a - b * y))) * 3 + 0.0004, n = use.filter(([y, s]) => Math.abs(s - a - b * y) < e); if (n.length < 8) break; use = n; }
+  }
+  if (Math.abs(a) > 0.1 || Math.abs(b) > 0.0005 || Math.abs(a) < 0.0006 && Math.abs(b) < 0.000002) return tc; // (hardly, or not at all: left as it is)
+  for (const w of W) { const t = [...w.i.transform]; t[5] = to(w, (w.x0 + w.x1) / 2); w.t = t; } const by = new Map(W.map(w => [w.i, w.t]));
+  return { ...tc, items: tc.items.map(i => by.has(i) ? { ...i, transform: by.get(i) } : i) };
+}
 export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null } = {}) { // pageNo: the pages' own numbers when only some are exported
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const sheets = []; let cells = 0, numbers = 0, empty = 0;
@@ -99,8 +118,11 @@ export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null }
       onProgress?.(`Page ${pn} of ${pdf.numPages}…`);
       if (pn % 4 === 0) await new Promise(r => setTimeout(r, 0));
       const page = await pdf.getPage(pn);
-      await page.getOperatorList(); // its fonts (bold / regular)
-      const lines = linesFromContent(await page.getTextContent()).filter(L => L.angle === 0 && L.str.trim());
+      const ol = await page.getOperatorList(); // its fonts (bold / regular)
+      // a scan made searchable: its words are invisible, set in the size of their letters as read – a little different for every word
+      let seen = 0, hid = 0, mode = 0; ol.fnArray.forEach((f, i) => { if (f === pdfjsLib.OPS.setTextRenderingMode) mode = ol.argsArray[i][0]; else if (f === pdfjsLib.OPS.showText || f === pdfjsLib.OPS.showSpacedText) mode === 3 ? hid++ : seen++; }); const scan = hid > seen * 4;
+      const lines = linesFromContent(straighten(await page.getTextContent()), scan).filter(L => L.angle === 0 && L.str.trim());
+      const Z = scan && lines.length ? [...lines.map(L => L.size)].sort((a, b) => a - b)[lines.length >> 1] * 1.3 : 0; for (const L of lines) if (L.size < Z) L.size = Z;
       if (!lines.length) { empty++; sheets.push({ name: `Page ${pageNo?.[pn - 1] ?? pn}`, rows: [['(no text on this page – a picture or scan; use Searchable (OCR) first)']], widths: [60] }); page.cleanup(); continue; }
       const fcache = new Map();
       const bold = (name) => { if (!fcache.has(name)) { let fi = null; try { fi = page.commonObjs.get(name); } catch { } fcache.set(name, !!identifyFont(fi?.name || '', fi || {}, '').bold); } return fcache.get(name); };
@@ -109,7 +131,7 @@ export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null }
       for (const L of [...lines].sort((a, b) => b.y - a.y || a.x - b.x)) {
         const r = rows[rows.length - 1];
         const segs = splitLine(L).map(s => ({ ...s, y: L.y }));
-        if (r && Math.abs(r.y - L.y) < L.size * 0.35) r.segs.push(...segs); else rows.push({ y: L.y, size: L.size, segs });
+        if (r && Math.abs(r.y - L.y) < L.size * (scan ? 0.5 : 0.35)) r.segs.push(...segs); else rows.push({ y: L.y, size: L.size, segs });
       }
       rows.forEach(r => r.segs.sort((a, b) => a.x0 - b.x0));
       // columns: where the pieces of multi-part rows (table rows, label … value) overlap, across the page; a row
@@ -133,10 +155,12 @@ export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null }
       // a piece goes in the column it starts in (a right-aligned number: the column it overlaps)
       const colOf = (sg, alone) => { let k = startCol(cols, sg); if (alone) return k; for (let i = k + 1; i < cols.length; i++) if (sg.x0 < cols[i][1] && sg.x1 > cols[i][0] && sg.x1 - sg.x0 < PW * 0.4) k = i; return k; };
       const out = [], widths = cols.map(() => 6);
+      // (rows equally far apart – a table with tall rows – are not parted by empty ones, 3.6.0)
+      const gapAt = (i) => i > 0 && i < rows.length ? rows[i - 1].y - rows[i].y : Infinity, even = (i) => gapAt(i) < 1.4 * Math.min(gapAt(i - 1), gapAt(i + 1));
       let prevY = null;
       for (const r of rows) {
         // a wide gap between lines: keep an empty row, as on the page
-        if (prevY != null && prevY - r.y > r.size * 2.6) out.push([]);
+        if (prevY != null && prevY - r.y > r.size * 2.6 && !even(rows.indexOf(r))) out.push([]);
         prevY = r.y;
         const row = [];
         let lastK = -1;

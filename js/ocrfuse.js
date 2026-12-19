@@ -7,7 +7,7 @@ const bare = (s) => s.replace(/⌀/g, 'Ø').replace(/[’‘`´]/g, "'").replace
 const tidy = (t) => t.replace(/(?<![\d.])(\d{1,3})\.(\d{3}\.\d{1,2})(?![\d.])/g, '$1,$2').replace(/\bIb(s|f)?\b/g, 'lb$1').replace(/(\d)[oO](?=\d)/g, '$10').replace(/(?<=\d)[lI](?=\d)/g, '1').replace(/(?<=[a-z])I(?=[a-z])/g, 'l');
 // ---- the words of English (68 000, from SCOWL): they settle what only looks alike (plaie → plate, retum → return) ----
 let DICT = null; export const setWords = (text) => { DICT = new Set(); let p = ''; for (const l of text.split('\n')) { if (!l) continue; p = p.slice(0, parseInt(l[0], 36)) + l.slice(1); DICT.add(p); } };
-const letters = (w) => /^[\p{L}'-]{2,}$/u.test(w), known = (w) => { if (!DICT || !letters(w)) return false; const l = w.toLowerCase(); return DICT.has(l) || l.endsWith("'s") && DICT.has(l.slice(0, -2)) || l.includes('-') && l.split('-').every(x => x.length < 2 ? /^[a-z]$/.test(x) : DICT.has(x)); };
+const letters = (w) => /^[\p{L}'-]{2,}$/u.test(w); export const known = (w) => { if (!DICT || !letters(w)) return false; const l = w.toLowerCase(); return DICT.has(l) || l.endsWith("'s") && DICT.has(l.slice(0, -2)) || l.includes('-') && l.split('-').every(x => x.length < 2 ? /^[a-z]$/.test(x) : DICT.has(x)); };
 const ALIKE = [['m', 'rn'], ['rn', 'm'], ['d', 'cl'], ['cl', 'd'], ['w', 'vv'], ['li', 'h'], ['h', 'li'], ['ii', 'u'], ['tl', 'd'], ['ri', 'n'], ['nn', 'm']];
 // a word no one knows with an unsure letter: the one word of the language that a look-alike letter makes of it
 function mend(r) {
@@ -48,7 +48,7 @@ export function fuse(words, lines) {
   for (const L of good) {
     if (L.turn) { // a line written upwards: the engine reads few of them, and those in one piece
       const T = list.filter(w => !dead.has(w) && Math.abs((w.bbox.x0 + w.bbox.x1) / 2 - L.cx) < L.h * 0.7 && Math.abs((w.bbox.y0 + w.bbox.y1) / 2 - L.cy) < L.w / 2 + 3); T.forEach(w => dead.add(w));
-      if (T.length && T.length === L.words.length) T.sort((a, b) => (b.bbox.y1 - a.bbox.y1) * (L.up ? -1 : 1)).forEach((w, i) => { const r = L.words[i], k = choose(w.text, w.c0, r.t, r.p, r.m); r.t = k.t; r.set = k; });
+      if (T.length && T.length === L.words.length) T.sort((a, b) => (a.bbox.y0 + a.bbox.y1 - b.bbox.y0 - b.bbox.y1) * Math.sin(L.t)).forEach((w, i) => { const r = L.words[i]; if (!core(w.text) || !alike(core(w.text), core(r.t))) return; const k = choose(w.text, w.c0, r.t, r.p, r.m); r.t = k.t; r.set = k; });
     }
     let T = L.turn ? [] : list.filter(w => !dead.has(w)).map(w => [w, inside(L, w)]).filter(x => x[1] != null).sort((a, b) => a[1] - b[1]).map(x => x[0]), upright = !L.turn, span = (w) => { const c = Math.cos(L.t), s = Math.sin(L.t), y = (w.bbox.y0 + w.bbox.y1) / 2 - L.cy, f = (x) => (x - L.cx) * c + y * s + L.w / 2; return [f(w.bbox.x0), f(w.bbox.x1)]; };
     // a line of which the engine read less than two thirds the same: its words, and their places, are no help – the reader's line as it is
@@ -94,7 +94,7 @@ export function fuse(words, lines) {
   const inAny = (w) => good.some(L => inside(L, w) != null); list = list.filter(w => !dead.has(w) && (w.two !== undefined || inAny(w) || w.c0 >= 62 && (off < 12 || known(core(w.text)) && w.c0 > 80)));
   for (const w of list) if (w.two === undefined) { w.two = false; w.confidence = Math.min(w.confidence, 80); }
   // the same word twice at one place (each engine's own bit of it): the surer one stays
-  const twice = new Set(), by = [...list].sort((a, b) => a.bbox.x0 - b.bbox.x0); for (let i = 0; i < by.length; i++) for (let j = i + 1; j < by.length && by[j].bbox.x0 < by[i].bbox.x1; j++) { const a = by[i], b = by[j]; if (twice.has(a) || twice.has(b)) continue; const w = Math.min(a.bbox.x1, b.bbox.x1) - Math.max(a.bbox.x0, b.bbox.x0), h = Math.min(a.bbox.y1, b.bbox.y1) - Math.max(a.bbox.y0, b.bbox.y0); if (w <= 0 || h <= 0 || !alike(core(a.text), core(b.text))) continue; const A = (q) => wide(q.bbox) * (q.bbox.y1 - q.bbox.y0); if (w * h > 0.6 * Math.min(A(a), A(b))) twice.add((a.two ? 100 : 0) + a.confidence >= (b.two ? 100 : 0) + b.confidence ? b : a); }
+  const twice = new Set(), by = [...list].sort((a, b) => a.bbox.x0 - b.bbox.x0); for (let i = 0; i < by.length; i++) for (let j = i + 1; j < by.length && by[j].bbox.x0 < by[i].bbox.x1; j++) { const a = by[i], b = by[j]; if (twice.has(a) || twice.has(b)) continue; const w = Math.min(a.bbox.x1, b.bbox.x1) - Math.max(a.bbox.x0, b.bbox.x0), h = Math.min(a.bbox.y1, b.bbox.y1) - Math.max(a.bbox.y0, b.bbox.y0); if (w <= 0 || h <= 0 || !alike(core(a.text), core(b.text))) continue; const A = (q) => wide(q.bbox) * (q.bbox.y1 - q.bbox.y0); if (w * h > (a.bbox.y1 - a.bbox.y0 > wide(a.bbox) * 1.5 && a.text.length > 2 ? 0.3 : 0.6) * Math.min(A(a), A(b))) twice.add((a.two ? 100 : 0) + a.confidence >= (b.two ? 100 : 0) + b.confidence ? b : a); }
   list = list.filter(w => !twice.has(w));
   // a page the engine read badly: its order of the lines is as poor – top to bottom, left to right (not where two columns of sentences stand side by side)
   if (off >= 12) {

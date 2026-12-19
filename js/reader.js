@@ -48,11 +48,12 @@ export function snap(canvas) {
   const px = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, out = { px, W: c.width, H: c.height, k: canvas.width / c.width }; if (c !== canvas) c.width = c.height = 0; return out;
 }
 // → its lines, in the dots of the canvas; null when it cannot run (the first engine's reading stands)
-export async function read(pic, progress) {
+// opt (3.6.0): side – how large the page is looked at (a drawing's small figures need more than the usual 1280); upright – a page printed sideways is turned first; stacked – two lines taken for one (the limits 2.505 / 2.500) are read apart
+export async function read(pic, progress, opt = {}) {
   if (state() !== 'on' || !pic) return null; let t = 0;
   try {
     const late = new Promise((_, no) => { let last = Date.now(); const beat = () => { last = Date.now(); }; pic.beat = beat; t = setInterval(() => { if (Date.now() - last > 90000) no(new Error('it took too long')); }, 2000); });
-    const go = (async () => { await start(); pic.beat(); put(BUSY, String(Date.now())); const f = await ask({ find: 1, px: pic.px, W: pic.W, H: pic.H }, [pic.px.buffer]); pic.beat(); progress?.(0.3); if (!f.lines.length) return []; const r = await ask({ read: f.lines }, null, (p) => { pic.beat(); progress?.(0.3 + 0.7 * p); }); memory = r.mb; return r.lines; })(); go.catch(() => { });
+    const go = (async () => { await start(); pic.beat(); put(BUSY, String(Date.now())); const f = await ask({ find: 1, px: pic.px, W: pic.W, H: pic.H, side: opt.side, upright: opt.upright }, [pic.px.buffer]); pic.beat(); progress?.(0.3); if (!f.lines.length) return []; const r = await ask({ read: f.lines, stacked: opt.stacked }, null, (p) => { pic.beat(); progress?.(0.3 + 0.7 * p); }); memory = r.mb; return r.lines; })(); go.catch(() => { });
     const L = await Promise.race([go, late]), k = pic.k; for (const l of L) if (l.words) { l.cx *= k; l.cy *= k; l.w *= k; l.h *= k; for (const q of l.words) { q.x0 *= k; q.x1 *= k; } } return L;
   } catch (e) { if (e.message !== 'stopped') { console.warn('stronger reader', e); lastError = e.message; fail(e); } return null; } finally { clearInterval(t); }
 }
