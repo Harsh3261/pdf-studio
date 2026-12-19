@@ -1,19 +1,20 @@
 # Test plan for PDF Studio and PDF Vista
 
-For the testing agents: **Gemini (Antigravity)** and **Saturday**. Last section: a 10-minute iPhone list only Harsh can do.
+For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last section: a short iPhone list only Harsh can do.
 
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
 | Version under test | **3.3.0** | **1.10.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
-| Look | Black with champagne foil | Carbon with copper |
+| Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
 
 ## 1. Your job and the rules
 
-- **Saturday** tests the live sites in a real browser: sections 3 to 9, both apps.
-- **Gemini** tests from the repos: section 10, then section 11 (attack tests).
+- **Both start with section 2b**, the newest work. It has not been tested by anyone outside yet.
+- **Muse** then tests the live sites in a real browser: sections 3 to 9, both apps.
+- **Gemini** then tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
 - **Use only the sample files, or files you make yourself.** Never use a real ID, tax form, bank statement or company document, and never put one in a report.
 - **Before you start**, check the version at the bottom of the start screen. If it is older than the table above, reload once and check again. Do not test an old version.
@@ -59,7 +60,30 @@ Make these yourself:
 | `locked.pdf` | any PDF with the password `test123` |
 | `broken.pdf` | a PDF with its last 2,000 bytes cut off |
 
-## 3. Scanner (newest work, test this hardest)
+## 2b. Newest work: start here
+
+Sample file, made up and safe: `tests/mixed-fonts.pdf` in both repos, or https://harsh3261.github.io/pdf-studio/tests/mixed-fonts.pdf
+
+| ID | Do this | Must be true |
+|---|---|---|
+| N-01 | Edit text on "Part number HD-4417-B must be inspected before use." Type ` OK` at the end, save, reopen in another reader | The part number is still in the typewriter font, "inspected" still red and bold, the rest plain. No word appears twice |
+| N-02 | Same line: choose only `HD-4417-B`, pick another font, then size 15 | Only that word changes. It stays chosen and the text stays open the whole time |
+| N-03 | Edit "Section 4 Torque limits see drawing" | It opens as **one** line. "Section 4" stays larger, "see drawing" stays slanted |
+| N-04 | Computer: click between letters, double-click a word and drag over a word in the mixed line | The cursor and the blue choice sit exactly on the letters |
+| N-05 | Paragraph "The seal kit…" near the middle: make `traveller` size 22, save | Its line gets more room, the text below moves down, nothing overlaps |
+| N-06 | Make the first mixed line so long that it wraps, then edit the line that was pushed down (first tap selects it, second tap opens it) | The pushed line still has its own fonts and sizes |
+| N-07 | Add words to the paragraph at the **foot** of page 1 until it runs on to page 2 | The part on page 2 keeps its fonts and bold word, also in the saved file |
+| N-08 | Find & replace `must be` with `has to be` | Only those words change. The other words keep their look |
+| N-09 | After each of N-01 to N-08: Undo all the way, then Redo all the way | Back to the original, then exactly the same result again |
+| N-10 | Watermark on a scanned page, a photo page and `scan.pdf`, once "Behind the text" and once "On top". Save, open in another reader | It shows on screen **and** in the saved file every time. Behind: the writing stays dark |
+| N-11 | Phone: with a document, the scanner and a tool panel open, pull the screen down hard from the top, 10 times each | The page never reloads. Normal scrolling still works |
+| N-12 | Make 3 edits, scan one page, then reload the page by hand at once | Everything comes back by itself, the new scan too, with "your work is back". No page appears twice |
+| N-13 | Reload by hand and open another file in the same second | One document, not two mixed together |
+| N-14 | Scan or pick photos of a spiral notebook, and of a page with a shadow across it | The edge follows the paper, not the shadow or the spiral. Report how many of 10 were right |
+| N-15 | Scan 4 pages of the same notebook | All four pages come out the same size |
+| N-16 | Both apps, light and dark, at 390 and 1280 px | The new colours are used everywhere. No leftover blue, no text that is hard to read |
+
+## 3. Scanner (test this hard)
 
 Use a real camera if you have one. Otherwise: Scan document → the small picture icon → choose a photo.
 
@@ -220,7 +244,7 @@ Run one at a time. The camera scripts depend on timing: if one fails while the c
 | G-09 | Contrast of every visible text, light and dark | At least 4.5 to 1 |
 | G-10 | Keyboard only, no mouse: open, edit a line, save | Possible. The focused button is always visible |
 | G-11 | Update from the version before to this one with an unsaved document open | It offers to reload and does not lose the work |
-| G-12 | Safari engine (Playwright WebKit): sections 3 to 6 from photos | Same results as in Chrome |
+| G-12 | **Do this one first.** Safari engine (Playwright WebKit, 390 × 844, touch): section 2b, then sections 3 to 6 from photos. Harsh uses an iPhone and nobody has run this yet | Same results as in Chrome |
 
 ## 11. Attack tests (both agents)
 
@@ -239,7 +263,7 @@ Try to break it. Anything that loses work is severity 1.
 | A-09 | Fill the storage, then open and save | Saving still works. Recent may be dropped, the document may not |
 | A-10 | Scan 20 pages, change the corners of all 20, save, then measure memory | No steady climb. The browser does not reload the page by itself |
 
-## 12. For Harsh: 10 minutes on the iPhone
+## 12. For Harsh: 12 checks on the iPhone
 
 No agent can do these for you, because they need your phone's real camera.
 
@@ -253,5 +277,7 @@ No agent can do these for you, because they need your phone's real camera.
 8. Save one PDF to Files. Is it the only new file?
 9. Edit a word on a scan. Does the reading finish?
 10. Open the pages panel while the tools are open. Does only one stay?
+11. Edit a line, choose one word, change its font, then its size. Does the text stay open the whole time?
+12. With a document open, pull the screen down hard. Does your work stay?
 
 Write down pass or fail, and take a screenshot of anything odd. Cover any personal details in the screenshot first.
