@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.3.1';
-import { drawMarks } from './marks.js?v=3.3.1';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.3.1';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.3.1';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.4.0';
+import { drawMarks } from './marks.js?v=3.4.0';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.4.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.4.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -37,6 +37,8 @@ class PageView {
     this.num = el('div', { class: 'pnum' });
     this.el.append(this.canvas, this.selText, this.svg, this.textBoxes, this.forms, this.num);
     this.vp = null; this.renderedScale = 0; this.task = null; this.visible = false; this.annots = null;
+    // a form's boxes the scan's reading has no words for (a phone number, boxes still empty): tapped, they can be filled too (3.4.0)
+    this.el.addEventListener('click', (e) => { if (!V.textEditMode || !this.vp || e.target.closest?.('.tbox, .tbox-ocr, .obj, .fw, .handle, .inl-ed, button')) return; const r = this.el.getBoundingClientRect(), [x, y] = this.vp.convertToPdfPoint(e.clientX - r.left, e.clientY - r.top); V.hooks.editBoxes?.(this, x, y); });
   }
   async layout() {
     const meta = await pageMeta(this.entry).catch(unlessClosed(null)); if (!meta) return;
@@ -326,6 +328,7 @@ class PageView {
       b.addEventListener('click', (e) => { e.stopPropagation(); V.hooks.editLine?.(this, L); });
       this.textBoxes.append(b);
     }
+    V.hooks.findBoxes?.(this);
     V.hooks.warmFonts?.(this, lines); // get the PDF's own fonts ready, so a tap can retype in them at once
   }
   async buildSelText() {

@@ -1,9 +1,9 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.3.1';
-import { ASC, LINE, lineH, lineDrops, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, scriptShift } from './state.js?v=3.3.1';
-import * as ScanInk from './scanink.js?v=3.3.1';
-import * as SH from './shapes.js?v=3.3.1';
-import * as Measure from './measure.js?v=3.3.1';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.4.0';
+import { ASC, LINE, lineH, lineDrops, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, scriptShift } from './state.js?v=3.4.0';
+import * as ScanInk from './scanink.js?v=3.4.0';
+import * as SH from './shapes.js?v=3.4.0';
+import * as Measure from './measure.js?v=3.4.0';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -42,9 +42,27 @@ export function transformObj(o, s, tx, ty) {
   if (o.pts) o.pts = mv(o.pts);
   for (const k of ['width', 'size', 'wrapW']) if (typeof o[k] === 'number') o[k] *= s;
 }
+// A longer text on a scan (3.4.0): the scan's boxes and lines stay, so it is set a little narrower to stay in its place – one line up to the
+// next thing beside it, a paragraph in as many lines as it had. (o.q: how narrow; its picture is drawn so, scanink.js)
+const NARROW = 0.72;
+function fitOnScan(o) {
+  if (!o.onScan) return; const was = o.q; delete o.q; const on = ScanInk.active(o) && !(o.rot || 0);
+  if (o.para && o.wrapW) {
+    if (o.wrap0 == null || was === undefined || Math.abs(o.wrapW - o.wrap0 / was) > 0.6) o.wrap0 = o.wrapW; // (made wider or narrower by hand)
+    o.wrapW = o.wrap0; if (!on || o.text === o.orig) return; const n = o.para.n, sx = o.scan.sx || 1;
+    for (let q = 1; q >= NARROW && layoutLines(o).length > n; q -= 0.02) { const z = Math.max(NARROW, q - 0.02); o.wrapW = +(o.wrap0 / z).toFixed(2); o.q = +z.toFixed(3); if (z === NARROW) break; }
+    return;
+  }
+  if (!o.wrapW && on && o.room && o.line && o.text !== o.orig) {
+    const sx = o.scan.sx || 1, w = Math.max(...String(o.text).split('\n').map(t => measure(t, o))) * sx, [l, r] = o.room, [x0, x1] = o.line, have = o.place === 'end' ? x1 - l : o.place === 'center' ? Math.min(x1 - l, r - x0, (r - l)) : r - x0;
+    if (w > have && have > 10) o.q = +Math.max(NARROW, have / w).toFixed(3);
+  }
+}
 export function fitText(o) { // keep top-left anchor, recompute box from content
+  if (o.comb) return; // (letters in boxes: its place is the boxes)
   const f = frame(o.rect, o.rot || 0);
-  const { W, H } = textBoxSize(o);
+  fitOnScan(o);
+  let { W, H } = textBoxSize(o); if (o.onScan && o.q) W = (W - 1) * o.q + 1;
   let ax = f.ax;
   // an edited line lined up on the old one: its start (as typed), its centre (a centred title) or its end
   if (o.type === 'textedit' && o.line && !(o.rot || 0) && (o.place === 'center' || o.place === 'end' || o.place === 'start')) {
@@ -150,7 +168,7 @@ function textGroup(o, g) {
 // which: 'all' (no flow on the page), 'home' (covers at an edit's own place: drawn under the moved pictures of the page by
 // the page view) or 'shifted' (covers moved with a block: drawn above them, here). A moved line has no cover of its own
 // on screen: the page view moves the page's picture of it.
-export const coverShown = (o) => o.type === 'textedit' && o.cover && !o.moved && !(isInert(o) && o.id !== S.editingId);
+export const coverShown = (o) => o.type === 'textedit' && !o.comb && o.cover && !o.moved && !(isInert(o) && o.id !== S.editingId);
 export function drawCovers(objs, g, which = 'all') {
   const out = new Set();
   for (const o of objs) {
@@ -225,10 +243,10 @@ export function drawObj(o, g, entry, covered) {
       if (o.moved) { hitRect(o.rect, root); break; } // (shown as the page's own picture of the line, moved: page view)
       // the covers of all edited lines are drawn first, under every text (drawCovers): a line moved down onto the place
       // of the next one must not be hidden by that one's cover
-      if (!o.coverDrawn) coverRect(o, {}, root);
+      if (!o.coverDrawn && !o.comb) coverRect(o, {}, root);
     // fallthrough
     case 'text':
-      if (o.id !== S.editingId || o.spans || S.editDocked) { const pic = entry && o.scan ? ScanInk.picture(o, entry) : null; if (pic) for (const q of pic.pics) { const im = svgEl('image', { x: q.r[0], y: q.r[1], width: q.r[2] - q.r[0], height: q.r[3] - q.r[1], preserveAspectRatio: 'none', opacity: op, class: 'scan-look', transform: `translate(0 ${q.r[1] + q.r[3]}) scale(1 -1)`, style: 'pointer-events:none' }, root); im.setAttribute('href', q.url); } else textGroup(o, root); } // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
+      if (o.id !== S.editingId || o.spans || o.comb || S.editDocked) { const pic = entry && o.scan ? ScanInk.picture(o, entry) : null; if (pic) for (const q of pic.pics) { const im = svgEl('image', { x: q.r[0], y: q.r[1], width: q.r[2] - q.r[0], height: q.r[3] - q.r[1], preserveAspectRatio: 'none', opacity: op, class: 'scan-look', transform: `translate(0 ${q.r[1] + q.r[3]}) scale(1 -1)`, style: 'pointer-events:none' }, root); im.setAttribute('href', q.url); } else if (!o.comb) textGroup(o, root); } // (rich text shows through the editor while typed; a docked editor leaves the page to show it)
       // a line pushed down (Flow) that no longer fits: marked on screen (never saved)
       if (o.over || o.clash) { // (marked in words too, not by colour alone)
         svgEl('rect', { x: o.rect[0] - 1, y: o.rect[1] - 1, width: o.rect[2] - o.rect[0] + 2, height: o.rect[3] - o.rect[1] + 2, fill: 'rgba(220,40,40,.08)', stroke: '#d42828', 'stroke-width': 1.2, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'flow-over', style: 'pointer-events:none' }, root);
