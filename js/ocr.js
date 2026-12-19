@@ -3,23 +3,23 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.7.1';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.7.1';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.7.1';
-import { icon } from './icons.js?v=3.7.1';
-import { V, scrollToPage } from './viewer.js?v=3.7.1';
-import * as Reader from './reader.js?v=3.7.1';
-import { fuse, finish } from './ocrfuse.js?v=3.7.1';
-import * as Prep from './ocrprep.js?v=3.7.1';
-import { updateChrome } from './app.js?v=3.7.1';
+import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.7.2';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.7.2';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.7.2';
+import { icon } from './icons.js?v=3.7.2';
+import { V, scrollToPage } from './viewer.js?v=3.7.2';
+import * as Reader from './reader.js?v=3.7.2';
+import { fuse, finish } from './ocrfuse.js?v=3.7.2';
+import * as Prep from './ocrprep.js?v=3.7.2';
+import { updateChrome } from './app.js?v=3.7.2';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.7.1').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.7.1', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.7.2').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.7.2', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -199,6 +199,20 @@ export function readPage(e, progress) {
     .finally(() => { if (reading.get(e) === job) reading.delete(e); if (letGo && !reading.size) return stop(); });
   reading.set(e, job); turn = job.p.catch(() => { });
   return job.p;
+}
+// the letters of a row of boxes on a scan (3.7.2), where the scan's own words say nothing of them: each box's inside (a small canvas, or null for an empty
+// box) set side by side as one line, without the box lines, and read → a letter per box, '' where none was made out
+export function readCells(cells) {
+  const H = 60, GAP = 46, n = cells.length; let x = 60; const put = cells.map((c) => { if (!c) { return null; } const k = H / c.height, w = Math.max(6, Math.round(c.width * k)), q = [x, w]; x += w + GAP; return q; }), c = document.createElement('canvas'); c.width = x + 60; c.height = H + 70; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; cells.forEach((q, i) => { if (q) g.drawImage(q, put[i][0], 35, put[i][1], H); });
+  const was = up, key = {}; reading.set(key, { watch: new Set() });
+  const p = turn.then(() => alive(async () => {
+    const png = await new Promise(r => c.toBlob(r, 'image/png')), w = await worker(), out = cells.map(() => ''), sure = cells.map(() => 0); freeCanvas(c); await dpiTo(w, 150);
+    for (const psm of ['7', '11']) { await psmTo(w, psm); const { data } = await w.recognize(png, {}, { text: true, blocks: true });
+      for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const li of pa.lines || []) for (const wd of li.words || []) for (const s of wd.symbols || []) { const m = (s.bbox.x0 + s.bbox.x1) / 2, i = put.findIndex(q => q && m > q[0] - GAP / 2 && m < q[0] + q[1] + GAP / 2); if (i < 0 || !s.text.trim() || s.confidence <= sure[i]) continue; out[i] = s.text.trim()[0]; sure[i] = s.confidence; }
+      if (out.filter(Boolean).length === put.filter(Boolean).length && Math.min(...sure.filter((_, i) => put[i])) > 80) break; }
+    return out.map((t, i) => sure[i] >= 35 ? t : '');
+  })).finally(() => { reading.delete(key); if ((letGo || !was) && !reading.size) return stop(); });
+  turn = p.catch(() => { }); return p;
 }
 async function alive(work) {
   let quiet = 0, t = 0; pulse = () => { quiet = 0; };
