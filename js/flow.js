@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.4.0';
-import { padRect, uid, PL } from './lib.js?v=3.4.0';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.4.1';
+import { padRect, uid, PL, pagePic } from './lib.js?v=3.4.1';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -110,7 +110,7 @@ export function pageCtx(entry) {
 }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.4.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.4.1');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -756,7 +756,7 @@ function nextOf(e) { const i = S.pages.indexOf(e); const n = i >= 0 ? S.pages[i 
 // the page's own picture of a box, as now drawn (for a table or picture carried to the next page: its look on screen)
 const SNAP = new Map();
 function snapOf(pv, B) {
-  const cv = pv?.canvas, key = (pv?.key ?? '') + '|' + B.map(v => v.toFixed(1)).join() + '|' + (cv?.width || 0) + '|' + (pv?.renderCount || 0);
+  const cv = pagePic(pv), key = (pv?.key ?? '') + '|' + B.map(v => v.toFixed(1)).join() + '|' + (cv?.width || 0) + '|' + (pv?.renderCount || 0);
   if (SNAP.has(key)) return SNAP.get(key);
   let url = '';
   try { const k = cv.width / pv.vp.width, r = pv.vpRect(B).map(v => v * k), w = Math.max(1, Math.round(r[2] - r[0])), h = Math.max(1, Math.round(r[3] - r[1])), c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(cv, Math.round(r[0]), Math.round(r[1]), w, h, 0, 0, w, h); url = c.toDataURL('image/png'); c.width = c.height = 0; } catch { }

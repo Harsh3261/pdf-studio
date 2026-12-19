@@ -3,21 +3,21 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.4.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.4.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.4.0';
-import { icon } from './icons.js?v=3.4.0';
-import { V, scrollToPage } from './viewer.js?v=3.4.0';
-import * as Prep from './ocrprep.js?v=3.4.0';
-import { updateChrome } from './app.js?v=3.4.0';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.4.1';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.4.1';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.4.1';
+import { icon } from './icons.js?v=3.4.1';
+import { V, scrollToPage } from './viewer.js?v=3.4.1';
+import * as Prep from './ocrprep.js?v=3.4.1';
+import { updateChrome } from './app.js?v=3.4.1';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.4.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.4.0', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.4.1').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.4.1', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -253,6 +253,7 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
         else list.push(w);
       }
     }
+    list = Prep.points(list, pre);
     if (pre?.marks.length) { list = Prep.putBack(list, pre.marks); const first = new Map(); list.forEach((w, i) => { if (!first.has(w.li)) first.set(w.li, i); }); const at = list.map((w) => [first.get(w.li), w.bbox.x0, w]); at.sort((p, q) => p[0] - q[0] || (p[2].li === q[2].li && p[2].li ? p[1] - q[1] : 0)); list = at.map(x => x[2]); }
     if (pre) { pre.lab = pre.L = null; }
     take(list, false);
