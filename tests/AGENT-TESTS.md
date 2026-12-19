@@ -12,7 +12,7 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 
 ## 1. Your job and the rules
 
-- **This round: section 2d only**, then stop and report. The full plan is for a later round.
+- **This round: section 2e only**, then stop and report. The full plan is for a later round.
 - **Muse** (full round) tests the live sites in a real browser: sections 3 to 9, both apps.
 - **Gemini** (full round) tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
@@ -178,6 +178,38 @@ Part 3, **Muse**, Vista:
 | M-01 | R-03 again: close with unsaved work, open | The “Unsaved work found” box is **seen**, in front of the hills, light and dark |
 | M-02 | 10 balloons on `scanned-drawing.pdf`, three rounds, on and beside the dimensions | Report how many of 30 are right. 25.4 must never be 254 |
 | M-03 | A 250-letter name in Save | The message wraps inside the panel |
+
+## 2e. Round 4: balloons by themselves, smaller scans, tables to Excel, quick taps
+
+New in PDF Studio 3.6.0 and PDF Vista 1.13.0. Files in `tests/files/`: `arm.pdf` (a typed drawing), `arm-scan.pdf` (the same scanned sideways, with 12 balloons made in another program). Everything on them is invented.
+
+Part 1, both agents, both apps:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| Z-01 | A clean scan of printed text of your own (300 dpi): Export → Compress → **Scans**, then the same with **Strong** | Scans is smaller. Its letters are sharp at 400%. No letter or decimal point is missing. Coloured stamps and signatures keep their colour |
+| Z-02 | A photograph (no text) with **Scans** | Still looks like the photograph, no blotches |
+| Z-03 | The file from Z-01 opened in another reader (Chrome, Acrobat, Preview) | Looks the same, text that was searchable still is |
+| T-01 | Photograph or tilt a printed table by about 1°, make it searchable with Careful reading, Export → Excel | Every row stays one row, each value in its column, no empty rows between the rows |
+| T-02 | A page lying on its side, Careful reading, then copy all text | Every word once, in reading order |
+| T-03 | A page with more than 60 doubtful words | The number on the button, in the panel and in the list agree |
+
+Part 2, **Gemini**, WebKit 26, 390 × 844, touch:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| W-10 | `node tests/quicktap.mjs` against each live site with your WebKit (`PW=tests/e2e/webkit.mjs`), 10 rounds | All pass: white stays white on the black band, names and phone numbers open in their boxes, the reader is there without a connection |
+| W-11 | C-04 as in your last report | Works after a reload without a connection |
+
+Part 3, **Muse**, Vista:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| B-01 | `arm.pdf`: Balloon → **Suggest** | 13 are ticked: 4 dimensions, 4 part names, 5 ratings. Reference dimensions in ( ) are listed, not ticked. Title block and table are left out |
+| B-02 | Add them, then Undo | 13 balloons, none on top of a dimension or of each other. One Undo removes all |
+| B-03 | `arm-scan.pdf`: Suggest → **Take over 12 balloons** | 1 to 11 and 5a keep their number and place, and each has the right dimension, name or rating in the ISIR table |
+| B-04 | Tap balloons by hand afterwards, move one, delete one | As before: the numbers close up |
+| B-05 | A drawing of your own making, typed and as a scan | Report found, missed and wrong for each |
 
 ## 3. Scanner (test this hard)
 

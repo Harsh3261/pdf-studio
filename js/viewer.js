@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.5.0';
-import { drawMarks } from './marks.js?v=3.5.0';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.5.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.5.0';
+import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.6.0';
+import { drawMarks } from './marks.js?v=3.6.0';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.6.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.6.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -107,6 +107,7 @@ class PageView {
   // a scan is read from a picture fine enough for its thin lines: the one on screen, or – small on a plain screen – one drawn aside
   get fine() { return !this.entry.src || !this.vp || this.canvas.width / (this.vp.width / this.vp.scale) >= 2.05 || this._fine?.key === this.renderedKey; }
   get sharp() { return this._fine && this._fine.key === this.renderedKey ? this._fine.c : null; }
+  dropFine() { freeCanvas(this._fine?.c); this._fine = null; }
   async makeFine() {
     if (this.fine) return; const key = this.renderedKey; if (this._fining?.key === key) return this._fining.p;
     const p = (async () => {

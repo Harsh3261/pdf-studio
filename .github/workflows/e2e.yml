@@ -27,3 +27,21 @@ jobs:
           name: playwright-report
           path: tests/e2e/playwright-report
           retention-days: 7
+  # the checks that only Safari's engine has failed: a scan tapped the moment it opens, careful reading without a connection
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tests/e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install webkit
+      - run: |
+          (cd ../.. && python3 -m http.server 8123 >/dev/null 2>&1 &)
+          sleep 3
+          cd ../.. && PW=tests/e2e/webkit.mjs node tests/quicktap.mjs http://localhost:8123/ 5

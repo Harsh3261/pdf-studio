@@ -3,15 +3,16 @@
 // dark and how grainy the ink is. Words that were not changed are not retyped at all: they stay the scan's own pixels
 // (moved along when a word before them got longer). The new words are drawn in that ink. The result is a picture over the
 // cover, with the text itself written invisibly under it when saved – searchable, as on the rest of the scan.
-import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.5.0';
-import { frame, CANVAS_MAX, pagePic, solid, easeMemory, freeCanvas, hexToRgb } from './lib.js?v=3.5.0';
+import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.6.0';
+import { frame, CANVAS_MAX, pagePic, solid, inked, easeMemory, freeCanvas, hexToRgb } from './lib.js?v=3.6.0';
 
 const CANDIDATES = ['sans', 'serif', 'mono', 'roboto', 'roboto-condensed', 'carlito', 'caladea', 'gelasio', 'open-sans', 'lato', 'source-sans-3', 'noto-sans', 'libre-franklin', 'pt-sans', 'eb-garamond', 'pagella', 'schola', 'bonum', 'adventor', 'montserrat', 'merriweather', 'dejavu-sans', 'inconsolata'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 
 // ---- the page's picture under a box (page units), about 300 dpi, unturned ----
 async function crop(e, r, less = 1) {
-  const p = await crop0(e, r, less); if (!p || solid(p.c)) return p; freeCanvas(p.c); await easeMemory(); // (an empty canvas: tried again with more room, and smaller)
+  let p = await crop0(e, r, less); if (e.src && e.hiddenText) for (let i = 0; i < 3 && p && solid(p.c) && !inked(p.c); i++) { freeCanvas(p.c); await new Promise(q => setTimeout(q, 100 + 200 * i)); p = await crop0(e, r, less); } // (words, and no ink under them: drawn without its picture, see inked)
+  if (!p || solid(p.c)) return p; freeCanvas(p.c); await easeMemory(); // (an empty canvas: tried again with more room, and smaller)
   if (less > 0.4) return crop(e, r, less * 0.7); throw new Error('not enough memory to read the page’s picture');
 }
 async function crop0(e, r, less) {

@@ -48,7 +48,7 @@ export function fuse(words, lines) {
   for (const L of good) {
     if (L.turn) { // a line written upwards: the engine reads few of them, and those in one piece
       const T = list.filter(w => !dead.has(w) && Math.abs((w.bbox.x0 + w.bbox.x1) / 2 - L.cx) < L.h * 0.7 && Math.abs((w.bbox.y0 + w.bbox.y1) / 2 - L.cy) < L.w / 2 + 3); T.forEach(w => dead.add(w));
-      if (T.length && T.length === L.words.length) T.sort((a, b) => (a.bbox.y0 + a.bbox.y1 - b.bbox.y0 - b.bbox.y1) * Math.sin(L.t)).forEach((w, i) => { const r = L.words[i]; if (!core(w.text) || !alike(core(w.text), core(r.t))) return; const k = choose(w.text, w.c0, r.t, r.p, r.m); r.t = k.t; r.set = k; });
+      T.sort((a, b) => (a.bbox.y0 + a.bbox.y1 - b.bbox.y0 - b.bbox.y1) * Math.sin(L.t)); if (T.length && T.length === L.words.length && T.every((w, i) => core(w.text) && alike(core(w.text), core(L.words[i].t)))) T.forEach((w, i) => { const r = L.words[i], k = choose(w.text, w.c0, r.t, r.p, r.m); r.t = k.t; r.set = k; });
     }
     let T = L.turn ? [] : list.filter(w => !dead.has(w)).map(w => [w, inside(L, w)]).filter(x => x[1] != null).sort((a, b) => a[1] - b[1]).map(x => x[0]), upright = !L.turn, span = (w) => { const c = Math.cos(L.t), s = Math.sin(L.t), y = (w.bbox.y0 + w.bbox.y1) / 2 - L.cy, f = (x) => (x - L.cx) * c + y * s + L.w / 2; return [f(w.bbox.x0), f(w.bbox.x1)]; };
     // a line of which the engine read less than two thirds the same: its words, and their places, are no help – the reader's line as it is
@@ -107,3 +107,28 @@ export function fuse(words, lines) {
 }
 const alike = (a, b) => { a = a.toLowerCase(); b = b.toLowerCase(); if (!a || !b || a.includes(b) || b.includes(a)) return true; const g = (s) => { const o = new Set(); for (let i = 0; i < s.length - 1; i++) o.add(s.slice(i, i + 2)); return o; }, A = g(a), B = g(b); let n = 0; for (const x of A) if (B.has(x)) n++; return n >= 0.4 * Math.min(A.size, B.size); };
 const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+// A last look at the words of a page read carefully (3.6.0), all together: what a single word cannot show. words: { t, a, b (its ends on the page), h, c, l, d, alt }
+// · “+1-1” is +/- 1 (no other use of it exists) · 12Months, CountyRoad: two words run together, parted where both halves are words
+// · a word no dictionary has, read less than surely, is marked; little words everyone knows (of, the) are not, unless read badly
+// · a number without its point in a column where the others have one (1414 under 138.6 and 173.3) is marked, the likely number beside it
+export function finish(words) {
+  const num = (t) => /^[±+-]?\d[\d,]*(?:\.\d+)?%?$/.test(t), dec = (t) => (/\.(\d+)/.exec(t)?.[1] || '').length;
+  for (const w of words) {
+    if (/^\+[1lI|]\s?-\s?\d/.test(w.t)) { w.t = w.t.replace(/^\+[1lI|]\s?-\s?/, '+/- '); }
+    const m = /^(\d{1,4})([A-Z][a-z]{2,})([.,:;)]*)$/.exec(w.t) || /^(\p{Lu}\p{Ll}{2,})(\p{Lu}\p{Ll}{2,})([.,:;)]*)$/u.exec(w.t); if (m && known(m[2]) && (/^\d/.test(m[1]) || known(m[1])) && !known(m[1] + m[2])) w.t = `${m[1]} ${m[2]}${m[3]}`;
+    const k = core(w.t); if (!letters(k) || k.length < 2) continue;
+    if (w.d && !w.alt && known(k) && w.c >= 70) delete w.d; else if (!w.d && k.length > 3 && w.c < 93 && !known(k) && !k.split(/['’-]/).every(x => x.length < 3 || known(x))) w.d = 1;
+  }
+  const N = words.filter(w => num(w.t)).map(w => ({ w, x: Math.max(w.a[0], w.b[0]), x0: Math.min(w.a[0], w.b[0]), y: (w.a[1] + w.b[1]) / 2, flat: Math.abs(w.b[0] - w.a[0]) >= Math.abs(w.b[1] - w.a[1]) }));
+  for (const n of N) {
+    if (dec(n.w.t) || !n.flat || n.w.t.replace(/\D/g, '').length < 2) continue; const h = n.w.h, col = N.filter(o => o !== n && o.flat && Math.abs(o.w.h - h) < h * 0.5 && (Math.abs(o.x - n.x) < h * 1.2 || Math.abs(o.x + o.x0 - n.x - n.x0) < h * 1.6) && Math.abs(o.y - n.y) < h * 24 && Math.abs(o.y - n.y) > h * 0.5), with_ = col.filter(o => dec(o.w.t)); if (with_.length < 3 || with_.length < col.length * 0.6) continue;
+    const ds = with_.map(o => dec(o.w.t)), d = ds.sort((a, b) => ds.filter(x => x === b).length - ds.filter(x => x === a).length)[0], raw = /^([±+-]?)(\d+)(%?)$/.exec(n.w.t); n.w.d = 1; n.w.c = Math.min(n.w.c, 70); if (raw && raw[2].length > d) { const alt = raw[1] + raw[2].slice(0, -d) + '.' + raw[2].slice(-d) + raw[3], v = (t) => Math.abs(parseFloat(t.replace(/[±,]/g, ''))), big = Math.max(...with_.map(o => v(o.w.t))); if (v(alt) <= big * 2.5) n.w.alt = alt; }
+  }
+  // a page lying on its side: its lines in the order they are read, not as they come across the page
+  const by = new Map(); for (const w of words) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }
+  const L = [...by.values()].map(q => { const a = q[0].a, b = q[q.length - 1].b, n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { q, a, b, ux: (b[0] - a[0]) / n, uy: (b[1] - a[1]) / n, n: q.reduce((s, w) => s + w.t.length, 0), h: q[0].h }; }), all = L.reduce((s, l) => s + l.n, 0);
+  for (const way of [1, -1]) { const V = L.filter(l => l.uy * way > 0.9); if (V.reduce((s, l) => s + l.n, 0) < all * 0.65) continue; // (y grows upwards: way 1 = the text climbs)
+    const at = L.map(l => { const x = (l.a[0] + l.b[0]) / 2, y = (l.a[1] + l.b[1]) / 2; return { l, v: x * way, u: (l.uy * way > 0.9 ? l.a[1] : y) * way }; }).sort((p, q) => p.v - q.v), rows = []; for (const p of at) { const r = rows[rows.length - 1]; r && p.v - r[0].v < Math.max(3, r[0].l.h * 0.6) ? r.push(p) : rows.push([p]); }
+    const out = rows.flatMap(r => r.sort((p, q) => p.u - q.u)).flatMap(({ l }, i) => l.q.map(w => { w.l = i; return w; })); words.splice(0, words.length, ...out); break; }
+  return words;
+}
