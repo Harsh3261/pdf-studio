@@ -3,8 +3,8 @@
 // dark and how grainy the ink is. Words that were not changed are not retyped at all: they stay the scan's own pixels
 // (moved along when a word before them got longer). The new words are drawn in that ink. The result is a picture over the
 // cover, with the text itself written invisibly under it when saved – searchable, as on the rest of the scan.
-import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.7.1';
-import { frame, CANVAS_MAX, pagePic, solid, inked, easeMemory, freeCanvas, hexToRgb } from './lib.js?v=3.7.1';
+import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.7.2';
+import { frame, CANVAS_MAX, pagePic, solid, inked, easeMemory, freeCanvas, hexToRgb } from './lib.js?v=3.7.2';
 
 const CANDIDATES = ['sans', 'serif', 'mono', 'roboto', 'roboto-condensed', 'carlito', 'caladea', 'gelasio', 'open-sans', 'lato', 'source-sans-3', 'noto-sans', 'libre-franklin', 'pt-sans', 'eb-garamond', 'pagella', 'schola', 'bonum', 'adventor', 'montserrat', 'merriweather', 'dejavu-sans', 'inconsolata'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -254,6 +254,14 @@ const random = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F
 // which boxes hold a letter, from the page as it is on the screen
 export function boxesFilled(pv, B) {
   try { const cv = pagePic(pv), k = cv.width / pv.vp.width; if (!pv.entry.src) return null; return B.slice(0, -1).map((b, i) => { const c = B[i + 1], r = pv.vpRect([b[0] + 1.8, Math.max(b[1], c[1]) + 2.2, c[0] - 1.8, Math.min(b[2], c[2]) - 2.2]).map(v => Math.round(v * k)), d = cv.getContext('2d', { willReadFrequently: true }).getImageData(r[0], r[1], Math.max(1, r[2] - r[0]), Math.max(1, r[3] - r[1])).data; let lo = 255, hi = 0; for (let j = 0; j < d.length; j += 4) { const v = 0.3 * d[j] + 0.59 * d[j + 1] + 0.11 * d[j + 2]; lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo > 75; }); } catch { return null; }
+}
+// the ink in each box as a small picture of its own, black on white, its box lines left out (null: an empty box)
+export function boxPics(pv, B, full) {
+  const cv = pagePic(pv), k = cv.width / pv.vp.width, g = cv.getContext('2d', { willReadFrequently: true }), hs = B.map(b => b[2] - b[1]).sort((a, b) => a - b), all = [];
+  for (let i = 0; i + 1 < B.length; i++) { if (full && !full[i]) { all.push(null); continue; } const b = B[i], c = B[i + 1], r = pv.vpRect([b[0] + 1.7, Math.max(b[1], c[1]) + 1.8, c[0] - 1.7, Math.min(b[2], c[2]) - 1.8]).map(v => Math.round(v * k)), w = r[2] - r[0], h = r[3] - r[1]; if (w < 5 || h < 8) { all.push(null); continue; }
+    const im = g.getImageData(r[0], r[1], w, h), d = im.data, G = []; for (let q = 0; q < d.length; q += 4) G.push(0.3 * d[q] + 0.59 * d[q + 1] + 0.11 * d[q + 2]); const s = [...G].sort((a, b) => a - b), paper = s[Math.floor(s.length * 0.8)], ink = s[Math.floor(s.length * 0.01)], span = Math.max(40, paper - ink);
+    G.forEach((v, q) => { const t = Math.max(0, Math.min(255, 255 - (paper - v - span * 0.12) / (span * 0.75) * 255)); d[4 * q] = d[4 * q + 1] = d[4 * q + 2] = t; d[4 * q + 3] = 255; }); const c2 = document.createElement('canvas'); c2.width = w; c2.height = h; c2.getContext('2d').putImageData(im, 0, 0); all.push(c2); }
+  void hs; return all;
 }
 const boxOf = (o) => [o.rect[0] - 3, o.rect[1] - 3, o.rect[2] + 3, o.rect[3] + 3];
 // each box's inside on the scan's picture, its paper, and the ink in it

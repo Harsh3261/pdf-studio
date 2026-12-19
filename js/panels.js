@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as ScanInk from './scanink.js?v=3.7.1';
-import * as Symbols from './symbols.js?v=3.7.1';
-import * as Flow from './flow.js?v=3.7.1';
-import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.7.1';
-import { S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.7.1';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.7.1';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.7.1';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.7.1';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.7.1';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.7.1';
-import * as Basics from './basics.js?v=3.7.1';
-import * as Recent from './recent.js?v=3.7.1';
-import * as Ocr from './ocr.js?v=3.7.1';
-import * as DocFonts from './docfonts.js?v=3.7.1';
-import * as UserFonts from './userfonts.js?v=3.7.1';
-import * as Marks from './marks.js?v=3.7.1';
-import * as DocInfo from './docinfo.js?v=3.7.1';
-import { icon } from './icons.js?v=3.7.1';
-import * as Remote from './remote.js?v=3.7.1';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.7.1';
-import { startScan, adjustPage } from './scan.js?v=3.7.1';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.7.1';
+import * as ScanInk from './scanink.js?v=3.7.2';
+import * as Symbols from './symbols.js?v=3.7.2';
+import * as Flow from './flow.js?v=3.7.2';
+import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.7.2';
+import { S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.7.2';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.7.2';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.7.2';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.7.2';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.7.2';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.7.2';
+import * as Basics from './basics.js?v=3.7.2';
+import * as Recent from './recent.js?v=3.7.2';
+import * as Ocr from './ocr.js?v=3.7.2';
+import * as DocFonts from './docfonts.js?v=3.7.2';
+import * as UserFonts from './userfonts.js?v=3.7.2';
+import * as Marks from './marks.js?v=3.7.2';
+import * as DocInfo from './docinfo.js?v=3.7.2';
+import { icon } from './icons.js?v=3.7.2';
+import * as Remote from './remote.js?v=3.7.2';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.7.2';
+import { startScan, adjustPage } from './scan.js?v=3.7.2';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.7.2';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -57,7 +57,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=3.7.1').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=3.7.2').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -71,19 +71,19 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=3.7.1').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=3.7.1').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=3.7.2').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=3.7.2').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
-    case 'compare': return import('./compare.js?v=3.7.1').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
+    case 'compare': return import('./compare.js?v=3.7.2').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
     case 'headfoot': return Marks.openHeaderFooter();
     case 'control': return Marks.openControl();
     case 'bookmarks': return DocInfo.openBookmarks();
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
-    case 'pdfa': return import('./pdfa.js?v=3.7.1').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=3.7.1').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=3.7.2').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=3.7.2').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -187,7 +187,7 @@ export function commitInline() {
   if (inl) Symbols.close();
   if (!inl) return;
   const { ta, key, o, docked } = inl; inl.unsel?.(); inl.unaway?.(); inl = null; editing = null;
-  if (docked) setTimeout(() => { const i = S.pages.findIndex(p => p.key === key), t = findObj(key, o.id); if (i >= 0 && t) scrollToPage(i, t.rect); }, 60); // (the big box closed: the edited text back in view)
+  if (docked) setTimeout(() => { if (inl) return; const i = S.pages.findIndex(p => p.key === key), t = findObj(key, o.id); if (i >= 0 && t) scrollToPage(i, t.rect); }, 60); // (the big box closed: the edited text back in view)
   ta.remove(); S.editingId = null; S.editDocked = false; document.body.classList.remove('inl-open', 'inl-docked');
   const e = entryByKey(key), t = findObj(key, o.id);
   if (t && t.type === 'text' && !t.text.trim()) { if (t.keepEmpty) t.text = ''; else { e.objs = e.objs.filter(z => z.id !== t.id); if (V.selected === t.id) select(null, null); } }
@@ -508,12 +508,15 @@ export function openText(o, pv, isNew) {
   ta.addEventListener('blur', () => setTimeout(() => { if (inl && inl.ta === ta && document.activeElement !== ta && !(Date.now() < (inl.hold || 0))) commitInline(); }, 120));
   S.editingId = o.id; S.editDocked = docked; editing = { o, key }; document.body.classList.add('inl-open'); document.body.classList.toggle('inl-docked', docked); // the tip banner steps aside: its frosted glass over the line looked like doubled letters
   (docked ? document.body : pv.el).append(ta);
-  inl = { ta, o, key, place, docked };
+  inl = { ta, o, key, place, docked, at: performance.now() };
   // Escape or a click away closes the text even when the focus went to a button of the bar (2.41.5: it stayed open)
   const escAny = (ev) => { if (ev.key === 'Escape' && inl?.ta === ta && document.activeElement !== ta && !document.querySelector('#sheet:not([hidden])')?.offsetParent) { ev.preventDefault(); commitInline(); } };
   const away = (ev) => { if (inl?.ta !== ta || ev.target === ta || ev.target.closest?.('#propbar, #sheet, #toast, .sym-panel, .pick-cover, header, .topbar, #tabs, .sw, input, select, button')) return;
     // the grey around the pages: done – whether or not the box lost its focus (a pan on it keeps the focus) (2.43.10)
     if (!ev.target.closest?.('.page')) { setTimeout(() => { if (inl?.ta === ta) { commitInline(); select(null, null); } }, 0); return; }
+    // a tap on another line or row of boxes (3.7.2): this text is finished when the tap lands there, not as the finger comes down – the places to tap were drawn anew
+    // under the finger, the tap was lost, and a second one was needed
+    if (V.textEditMode && !ev.target.closest('.handle, .fw')) { inl.hold = Date.now() + 2500; const done = () => { clearTimeout(late); document.removeEventListener('pointerup', done, true); document.removeEventListener('pointercancel', done, true); setTimeout(() => { if (inl?.ta !== ta) return; inl.hold = 0; if (document.activeElement !== ta) commitInline(); }, 90); }; const late = setTimeout(done, 2600); document.addEventListener('pointerup', done, true); document.addEventListener('pointercancel', done, true); return; }
     if (document.activeElement !== ta) setTimeout(() => { if (inl?.ta === ta && document.activeElement !== ta) commitInline(); }, 0); };
   document.addEventListener('keydown', escAny, true); document.addEventListener('pointerdown', away, true);
   inl.unaway = () => { document.removeEventListener('keydown', escAny, true); document.removeEventListener('pointerdown', away, true); };
@@ -858,23 +861,29 @@ function editComb(pv, L, comb) {
   const size = Math.min(comb.pitch * 0.95, (box[3] - box[1]) * 0.62);
   const o = { type: 'textedit', comb, onScan: true, lineId: L.id, lineIds: mine.map(l => l.id), orig: text, text, family: 'sans', bold: false, italic: false, size: +size.toFixed(2), color: ink, ink0: ink, coverColor: '#ffffff', rot: 0, rect: box.map(v => +v.toFixed(2)), cover: box.map(v => +v.toFixed(2)), scan: { on: true, box, comb: true }, srcFont: { kind: 'scan', pdfName: '', short: 'Letters in boxes', note: `Letters in boxes: each letter you type goes into its own box (${n} boxes).` } };
   o.scan.own = { family: o.family, size: o.size }; addObj(e, o); openText(o, pv, true); toast(o.srcFont.note);
+  // letters are there, but the scan's own words say nothing of them (3.7.2): read here, and put in as long as nothing has been typed
+  if (text.includes('·')) (async () => { const cells = ScanInk.boxPics(pv, B, full), got = await Ocr.readCells(cells), t = findObj(e.key, o.id); if (!t || t.text !== text || !got.some(Boolean)) return; let v = [...text].map((c, i) => c === '·' ? got[i] || '·' : c); { const s = v.filter(c => /\S/.test(c)), dig = s.filter(c => /\d/.test(c)).length; if (dig >= 4 && dig > s.length * 0.55) v = v.map(c => ({ O: '0', o: '0', D: '0', Q: '0', l: '1', I: '1', '|': '1', i: '1', S: '5', s: '5', B: '8', Z: '2', z: '2' })[c] || c); } v = v.join(''); // (a number: letters that look like digits are digits)
+    t.text = t.orig = v; if (inl?.o.id === o.id) { const ta = inl.ta, a = ta.selectionStart === ta.selectionEnd ? v.length : ta.selectionStart, z = ta.selectionStart === ta.selectionEnd ? v.length : ta.selectionEnd; ta.value = v; inl.fresh?.(); try { ta.setSelectionRange(a, z); } catch { } inl.place?.(); } emit('objs', e.key); renderProps(); })().catch((err) => console.warn('boxes read', err));
   ScanInk.measureBoxes(e, o).then((r) => { const t = e.objs.find(x => x.id === o.id); if (!r || !t || t.size !== o.scan.own.size) return; t.size = r.size; t.scan = { ...t.scan, base: r.base, own: { family: t.family, size: r.size }, full: r.full }; if (r.color && t.color === t.ink0) t.color = t.ink0 = r.color; inl?.place?.(); emit('objs', e.key); renderProps(); }).catch(() => { });
 }
 export function editBoxesAt(pv, x, y) {
-  if (!readable(pv)) { if (!inl) whenReadable(pv, x, y); return; }
-  if (inl || !pv.entry.hiddenText && !pv.entry.ocr && pv.entry.src) return;
-  const had = pv.entry.objs.find(z => z.comb && x > z.rect[0] && x < z.rect[2] && y > z.rect[1] && y < z.rect[3]); if (had) { openText(had, pv); return; }
+  if (opened()) return true;
+  if (inl) { const o = findObj(inl.key, inl.o.id), q = o?.rect; if (inl.key === pv.entry.key && q && x > q[0] - 1 && x < q[2] + 1 && y > q[1] - 1 && y < q[3] + 1) return; commitInline(); } // (the one open now is finished first)
+  if (!readable(pv)) { whenReadable(pv, x, y); return; }
+  if (!pv.entry.hiddenText && !pv.entry.ocr && pv.entry.src) return;
+  const had = pv.entry.objs.find(z => z.comb && x > z.rect[0] && x < z.rect[2] && y > z.rect[1] && y < z.rect[3]); if (had) { openText(had, pv); return true; }
   const L = { id: 'B' + Math.round(x * 10) + '_' + Math.round(y * 10), str: '', x: x - 3, y: y - 3, w: 6, size: 10, angle: 0, rect: [x - 3, y - 4, x + 3, y + 4] }, c = combAt(pv, L); if (!(c && y > c.bars[0][1] - 2 && y < c.bars[0][2] + 2)) return false; { const l = (pv.lines || []).find(l => !(l.angle || 0) && Math.abs((l.rect[1] + l.rect[3]) / 2 - y) < 8 && l.x + l.w / 2 > c.bars[0][0] && l.x + l.w / 2 < c.bars.at(-1)[0]); editComb(pv, l || L, c); return true; }
 }
 // where the finger really came down (3.6.0): a phone gives a tap to the nearest thing that can be tapped. Right after a form was opened, with its rows of boxes not
 // found yet, a tap in the boxes of “Phone number” went to the label above them
-let down = null; if (typeof document !== 'undefined') document.addEventListener('pointerdown', (ev) => { down = ev.isPrimary === false ? null : { x: ev.clientX, y: ev.clientY, t: performance.now() }; }, { capture: true, passive: true });
+let down = null, downAt = 0; const opened = () => inl && inl.at > downAt && performance.now() - downAt < 1200; // (opened by this very tap, as the finger was lifted: the click that follows it is not for the label beside)
+if (typeof document !== 'undefined') document.addEventListener('pointerdown', (ev) => { down = ev.isPrimary === false ? null : { x: ev.clientX, y: ev.clientY, t: performance.now() }; if (down) downAt = down.t; }, { capture: true, passive: true });
 function beside(pv, L) { // the point of the page under the last touch, when it lies off this line
   if (!down || performance.now() - down.t > 900 || !pv.entry.hiddenText && !pv.entry.ocr || !pv.vp || !pv.el) return null; const r = pv.el.getBoundingClientRect(); if (!r.width) return null;
   const [x, y] = pv.vp.convertToPdfPoint((down.x - r.left) * pv.vp.width / r.width, (down.y - r.top) * pv.vp.height / r.height), m = 1.2; return x < L.rect[0] - m || x > L.rect[2] + m || y < L.rect[1] - m || y > L.rect[3] + m ? [x, y] : null;
 }
 export function editLine(pv, L) {
-  const e = pv.entry;
+  if (opened()) return; const e = pv.entry;
   { const p = beside(pv, L); if (p) { down = null; if (!readable(pv)) { whenReadable(pv, p[0], p[1], L, true); return; } if (editBoxesAt(pv, ...p)) return; } }
   if (!readable(pv)) { whenReadable(pv, (L.rect[0] + L.rect[2]) / 2, (L.rect[1] + L.rect[3]) / 2, L); return; }
   if (pictureWords(pv, L) && !(L.angle || 0)) { const c = combAt(pv, L); if (c) return editComb(pv, L, c); }
@@ -1834,7 +1843,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Word file…');
   try {
-    const W = await import('./word.js?v=3.7.1');
+    const W = await import('./word.js?v=3.7.2');
     const d = await W.pdfToDocx(await somePages(r, ask.idx), { plain: !ask.keep, onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const meta = d.pages ? `${d.pages} page${d.pages === 1 ? '' : 's'}${d.pageSize ? ' · ' + d.pageSize : ''}.` : '';
@@ -1849,7 +1858,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=3.7.1');
+    const X = await import('./toexcel.js?v=3.7.2');
     const d = await X.pdfToXlsx(await somePages(r, ask.idx), { numbers: ask.idx.map(i => i + 1), onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1905,7 +1914,7 @@ export async function offerUnlock(src, direct) {
 export async function unlockSource(src) {
   busy('Unlocking on this device…');
   try {
-    const { decryptPdf } = await import('./qpdf.js?v=3.7.1');
+    const { decryptPdf } = await import('./qpdf.js?v=3.7.2');
     const bytes = await decryptPdf(src.bytes, src.pw);
     await replaceSourceBytes(src, bytes);
     emit('all');
@@ -1967,7 +1976,7 @@ export function openSave(opts = {}) {
       let lockNote = opts._sanitize ? ' · sanitized' : '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=3.7.1');
+        const P = await import('./pdfa.js?v=3.7.2');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
@@ -1983,7 +1992,7 @@ export function openSave(opts = {}) {
       if (protOn()) {
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
-        try { const { protectPdf } = await import('./qpdf.js?v=3.7.1'); pr = await protectPdf(r.bytes, prot); }
+        try { const { protectPdf } = await import('./qpdf.js?v=3.7.2'); pr = await protectPdf(r.bytes, prot); }
         catch (pe) { if (my !== building) return; status.textContent = 'Could not add the protection: ' + pe.message; status.className = 'save-status err'; return; }
         if (my !== building) return;
         r.bytes = pr.bytes;
