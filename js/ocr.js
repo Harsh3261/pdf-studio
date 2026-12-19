@@ -267,7 +267,7 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     if (pre?.marks.length) { list = Prep.putBack(list, pre.marks); const first = new Map(); list.forEach((w, i) => { if (!first.has(w.li)) first.set(w.li, i); }); const at = list.map((w) => [first.get(w.li), w.bbox.x0, w]); at.sort((p, q) => p[0] - q[0] || (p[2].li === q[2].li && p[2].li ? p[1] - q[1] : 0)); list = at.map(x => x[2]); }
     if (pre) { pre.lab = pre.L = null; }
     // the stronger reader's lines, made one with these words: where they differ the word is marked, with the other reading beside it
-    const lines = pic ? await Reader.read(pic, later) : null; if (lines?.length) list = fuse(list, lines);
+    const lines = pic ? await Reader.read(pic, later, { upright: true }) : null; if (lines?.length) list = fuse(list, lines);
     take(list, false);
     const lp = await light; if (lp && !lines?.length) take(flat((await recog(lp, '11')).data), true);
     { const by = new Map(); for (const w of words) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }

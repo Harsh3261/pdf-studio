@@ -108,11 +108,28 @@ async function readLine(px, W, H, L) {
   const txt = chars.filter(q => q.c !== ' '); return { text: chars.map(q => q.c).join(''), p: txt.reduce((s, q) => s + q.p, 0) / txt.length, words, turn, w, h, t, cx, cy };
 }
 let stopped = new Set();
+// a drawing printed sideways on its page (3.6.0): most of its lines stand up. Turned first, its small type is found far better. → 1 (it runs downwards), -1 (upwards), 0
+async function sideways(px, W, H) {
+  const L = (await findLines(px, W, H, 960)).filter(l => Math.max(l.w, l.h) > Math.min(l.w, l.h) * 3), up = L.filter(l => l.h > l.w); if (up.length < 8 || up.length < L.length * 0.65) return 0;
+  let s = 0; for (const l of up.sort((a, b) => b.h - a.h).slice(0, 5)) s += (await readLine(px, W, H, l)).p - (await readLine(px, W, H, { ...l, up: true })).p; return s >= 0 ? 1 : -1;
+}
+function turned(px, W, H, way) { const a = new Uint32Array(px.buffer, px.byteOffset, W * H), b = new Uint32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) b[way > 0 ? (W - 1 - x) * H + y : x * H + H - 1 - y] = a[y * W + x]; return { px: new Uint8ClampedArray(b.buffer), W: H, H: W }; }
+function back(l, W, H, way) { const { cx, cy } = l; if (way > 0) { l.cx = H - cy; l.cy = cx; } else { l.cx = cy; l.cy = W - cx; } l.t += way * Math.PI / 2; l.turn = way; } // (W, H: of the turned page)
+// numbers are read a second time in a slightly different frame: a digit or a point that comes and goes is marked unsure, and the surer reading stands
+async function again(px, W, H, out) {
+  const key = (t) => t.replace(/^[^\d.]+/, '').replace(/[^\d.±+-]/g, '').replace(/[.+-]+$/, ''), bare = (t) => key(t).replace(/\./g, '');
+  for (const l of out) { if (!l.text || !/\d/.test(l.text) || l.text.length > 34) continue; const q = await readLine(px, W, H, { cx: l.cx, cy: l.cy, w: l.w + l.h * 0.5, h: l.h * 1.22, t: l.t }); if (!q.text || q.p < 0.5 || key(q.text) === key(l.text)) continue; const turn = l.turn, o = { ...l }; const point = bare(q.text) === bare(l.text), more = point && key(q.text).length > key(l.text).length && q.p > 0.75; if (point && !more) { if (q.p > 0.75) continue; } if (more || q.p > l.p + 0.02 || key(q.text).length > key(l.text).length && q.p > l.p - 0.03) { Object.assign(l, q, { turn }); l.other = o.text; } else l.other = q.text; }
+}
+// two lines taken for one (the limits 2.505 over 2.500): each half read by itself, kept when both are surely numbers
+async function halves(px, W, H, out) {
+  const hs = out.filter(l => l.text).map(l => l.h).sort((a, b) => a - b), mid = hs[hs.length >> 1] || 0, num = /^\(?\W*\d*\.\d+/;
+  for (const l of out.filter(l => l.text && l.h > mid * 1.75 && l.w > l.h * 1.2 && /\d/.test(l.text))) { const q = []; for (const k of [-1, 1]) q.push(await readLine(px, W, H, { cx: l.cx - k * l.h / 4 * Math.sin(l.t), cy: l.cy + k * l.h / 4 * Math.cos(l.t), w: l.w, h: l.h * 0.525, t: l.t })); if (q.every(r => r.p > 0.8 && num.test(r.text))) out.splice(out.indexOf(l), 1, ...q); }
+}
 onmessage = async ({ data: m }) => {
   try {
     if (m.init) { await init(m.init); postMessage({ id: m.id, ok: true }); return; }
     if (m.stop) { stopped.add(m.stop); return; }
-    if (m.find) { const L = await allLines(m.px, m.W, m.H, m.side || 1280); postMessage({ id: m.id, ok: true, lines: L }); self.page = { px: m.px, W: m.W, H: m.H }; return; }
-    if (m.read) { const { px, W, H } = self.page, out = []; let t = performance.now(); for (const L of m.read) { let r = await readLine(px, W, H, L); if (r.turn && r.p < 0.9) { const u = await readLine(px, W, H, { ...L, up: true }); if (u.p > r.p) r = u; } out.push(r); if (performance.now() - t > 250) { t = performance.now(); postMessage({ id: m.id, part: out.length / m.read.length }); await new Promise(r => setTimeout(r)); } if (stopped.has(m.id)) break; } postMessage({ id: m.id, ok: true, lines: out, mb: mem ? Math.round(mem.buffer.byteLength / 1048576) : 0 }); return; }
+    if (m.find) { let { px, W, H } = m, way = 0; if (m.upright) { way = await sideways(px, W, H); if (way) ({ px, W, H } = turned(px, W, H, way)); m.px = null; } const L = await allLines(px, W, H, m.side || 1280); self.page = { px, W, H, way }; postMessage({ id: m.id, ok: true, lines: L }); return; }
+    if (m.read) { const { px, W, H } = self.page, out = []; let t = performance.now(); for (const L of m.read) { let r = await readLine(px, W, H, L); if (r.turn && r.p < 0.9) { const u = await readLine(px, W, H, { ...L, up: true }); if (u.p > r.p) r = u; } out.push(r); if (performance.now() - t > 250) { t = performance.now(); postMessage({ id: m.id, part: out.length / m.read.length }); await new Promise(r => setTimeout(r)); } if (stopped.has(m.id)) break; } if (m.stacked) { await halves(px, W, H, out); await again(px, W, H, out); } if (self.page.way) for (const l of out) if (l.words) back(l, W, H, self.page.way); postMessage({ id: m.id, ok: true, lines: out, mb: mem ? Math.round(mem.buffer.byteLength / 1048576) : 0 }); return; }
   } catch (e) { postMessage({ id: m.id, err: String(e?.message || e) }); }
 };
