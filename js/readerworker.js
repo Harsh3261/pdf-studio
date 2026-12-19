@@ -60,10 +60,28 @@ async function findLines(px, W, H, side) {
 }
 // the lines of a page: found at one size – and where a line falls to pieces there (out of focus, shaken, faint), looked for once more on a smaller
 // picture, in which such print is sharper; the longer find of each place counts
+// very small print (3.8.0: terms and conditions on a card): on the picture made small for the search its lines touch, and two or three are found as one.
+// Looked for again larger, in strips from top to bottom, so it takes no more memory than before
+async function fine(L, px, W, H, side) {
+  const flat = L.filter(l => l.w > l.h * 3); if (flat.length < 50) return L; const k = side / Math.max(W, H), hs = flat.map(l => l.h * k).sort((a, b) => a - b), m = hs[hs.length >> 1]; if (m > 17.5 || k > 0.95) return L;
+  const k2 = Math.min(1, k * Math.min(2.4, 27 / m)), n = Math.min(6, Math.max(2, Math.ceil(W * k2 * H * k2 / 1.35e6))), hp = hs[hs.length >> 1] / k, over = Math.ceil(hp * 5), out = [];
+  for (let i = 0; i < n; i++) { const y0 = Math.max(0, Math.floor(H * i / n) - over), y1 = Math.min(H, Math.ceil(H * (i + 1) / n) + over), h = y1 - y0, q = await findLines(px.subarray(4 * W * y0, 4 * W * y1), W, h, Math.max(W, h) * k2), a = H * i / n, b = H * (i + 1) / n; for (const l of q) { const cy = l.cy + y0; if (cy >= a && cy < b) out.push({ ...l, cy }); } } // (each strip gives the lines whose middle lies in it)
+  return out.length > flat.length * 0.8 ? out : L;
+}
 async function allLines(px, W, H, side) {
-  const a = await findLines(px, W, H, side), one = join(a, px, W, H), broke = a.length - one.length; if (broke < 2 || broke < a.length * 0.04) return one;
-  const two = join(await findLines(px, W, H, Math.max(640, side * 0.62)), px, W, H), out = [], hit = (p, q) => { const c = Math.cos(q.t), s = Math.sin(q.t), x = p.cx - q.cx, y = p.cy - q.cy; return Math.abs(y * c - x * s) < q.h * 0.4 ? Math.max(0, Math.min(x * c + y * s + p.w / 2, q.w / 2) - Math.max(x * c + y * s - p.w / 2, -q.w / 2)) / p.w : 0; };
+  const a = await fine(await findLines(px, W, H, side), px, W, H, side), one = apart(join(a, px, W, H), px, W, H), broke = a.length - one.length; if (broke < 2 || broke < a.length * 0.04) return one;
+  const two = apart(join(await findLines(px, W, H, Math.max(640, side * 0.62)), px, W, H), px, W, H), out = [], hit = (p, q) => { const c = Math.cos(q.t), s = Math.sin(q.t), x = p.cx - q.cx, y = p.cy - q.cy; return Math.abs(y * c - x * s) < q.h * 0.4 ? Math.max(0, Math.min(x * c + y * s + p.w / 2, q.w / 2) - Math.max(x * c + y * s - p.w / 2, -q.w / 2)) / p.w : 0; };
   for (const l of [...one, ...two].sort((p, q) => Math.max(q.w, q.h) - Math.max(p.w, p.h))) if (!out.some(q => (q.h > q.w * 1.5) === (l.h > l.w * 1.5) ? (l.h > l.w * 1.5 ? Math.abs(l.cx - q.cx) < q.w * 0.5 && Math.abs(l.cy - q.cy) < q.h * 0.5 : hit(l, q) > 0.5) : Math.abs(l.cx - q.cx) < q.w / 2 && Math.abs(l.cy - q.cy) < q.h / 2)) out.push(l);
+  return out;
+}
+// two lines found as one across a narrow gap between columns (3.8.0: “may not always be recorded onin your Account”): parted where nothing at all is printed over more than a line's height
+function apart(L, px, W, H) {
+  const out = []; for (const l of L) {
+    if (l.w < l.h * 7) { out.push(l); continue; } const c = Math.cos(l.t), s = Math.sin(l.t), n = Math.floor(l.w), K = 11, V = new Float32Array(n * K), Y = (x, y) => { const i = 4 * (Math.min(H - 1, Math.max(0, Math.round(y))) * W + Math.min(W - 1, Math.max(0, Math.round(x)))); return 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]; };
+    for (let i = 0; i < n; i++) for (let k = 0; k < K; k++) { const u = i + 0.5 - l.w / 2, v = (k / (K - 1) - 0.5) * l.h * 0.7; V[i * K + k] = Y(l.cx + u * c - v * s, l.cy + u * s + v * c); }
+    const q = Float32Array.from(V).sort(), paper = q[Math.floor(q.length * 0.72)], ink = q[Math.floor(q.length * 0.04)]; if (paper - ink < 30) { out.push(l); continue; } const th = paper - (paper - ink) * 0.3, cuts = []; let from = -1;
+    for (let i = 0; i <= n; i++) { let on = i === n; for (let k = 0; k < K && !on; k++) if (V[i * K + k] < th) on = true; if (!on) { if (from < 0) from = i; continue; } if (from > l.h * 1.2 && i < n - l.h * 1.2 && i - from > l.h * 0.82) cuts.push([from, i]); from = -1; }
+    if (!cuts.length) { out.push(l); continue; } const pad = l.h * 0.2; let a = 0; for (const [p, r] of [...cuts, [n, n]]) { const b = Math.min(n, p + pad), m = (a + b) / 2 - l.w / 2; if (b - a > l.h * 0.4) out.push({ ...l, cx: l.cx + m * c, cy: l.cy + m * s, w: b - a }); a = Math.max(0, r - pad); } }
   return out;
 }
 // pieces of one line (blurred or faint print falls apart, and the letters between two pieces are then in neither): made one again, unless a ruled line

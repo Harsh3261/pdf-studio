@@ -5,14 +5,14 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.7.2** | **1.14.2** |
+| Version under test | **3.8.0** | **1.15.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
 
 ## 1. Your job and the rules
 
-- **This round: section 2f only**, then stop and report. The full plan is for a later round.
+- **This round: section 2g only**, then stop and report. The full plan is for a later round.
 - **Muse** (full round) tests the live sites in a real browser: sections 3 to 9, both apps.
 - **Gemini** (full round) tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
@@ -239,6 +239,25 @@ Part 3, **Muse**, Vista:
 |---|---|---|
 | R-03 | `drawing.pdf` and `scanned-drawing.pdf`: Balloon → Suggest | 10 dimensions. The title "BRACKET, SAMPLE - DWG …" is not ticked |
 | R-04 | Open a balloon's sheet, delete that balloon | The sheet closes with it |
+
+## 2g. Round 6: curled pages, tiny print, columns
+
+New in PDF Studio 3.8.0 and PDF Vista 1.15.0. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
+
+Both agents, both apps:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| P-01 | Scan → Photos → `bent-card.jpg` | The card is found, its four corners on the card's corners. The result has straight sides, no brown at the edges, level lines, height : width about 1.52 |
+| P-02 | The same, but drag the corners well inside the card before Straighten | Only the part you framed is kept. The sides are not pulled out to the card's edge |
+| P-03 | Your own sheet, curled on purpose, on a darker table. Three tries | Report for each: found or not, sides straight, lines level |
+| P-04 | A flat sheet, an ID card, a notebook page, a receipt | As good as before. Nothing bent that was straight |
+| P-05 | `tiny-print.jpg` as a photo page → Searchable with **Careful reading** → Copy text | More than 6,000 words, read down column 1, then 2, 3, 4. No line runs across two columns. It may take 2 to 4 minutes on a computer without much power |
+| P-06 | `report.pdf` page 2 printed or as a picture → Careful reading → Excel | The table's rows stay rows (a table is not read in columns) |
+| P-07 | `scan-form.pdf`: Edit text, open a line, close it without typing, the same with the boxes | Nothing is marked as edited, Select all finds nothing, the saved file is unchanged there |
+| P-08 | Change a line, close it, tap it once | It opens again with one tap |
+
+Gemini also: `node tests/bentpage.mjs` against both apps. All must pass.
 
 ## 3. Scanner (test this hard)
 

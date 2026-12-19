@@ -1,13 +1,13 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { flattenPage, hideFingers, crispness } from './curves.js?v=3.7.2';
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.7.2';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.7.2';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.7.2';
-import { icon } from './icons.js?v=3.7.2';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.7.2';
-import { scrollToPage } from './viewer.js?v=3.7.2';
-import * as Live from './livescan.js?v=3.7.2';
+import { edgesOf, bentAt, flattenPage, hideFingers, crispness } from './curves.js?v=3.8.0';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.8.0';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.8.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.8.0';
+import { icon } from './icons.js?v=3.8.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.8.0';
+import { scrollToPage } from './viewer.js?v=3.8.0';
+import * as Live from './livescan.js?v=3.8.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -37,6 +37,33 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
 }
 // Find the document: the largest bright region (paper vs. background), its hull, the best quadrilateral. null = not found.
 export function detectQuad(img, faint = true, min = 0.12) {
+  const q = quadStraight(img, faint, min); if (min < 0.12) return q; const b = quadBent(img); // (3.8.0) a curled sheet: no four straight lines – a line of its print was taken for a side, or nothing was found
+  return b && (!q || b.bent > 0.011 || area(q) < area(b) * 0.9 || q.faint && area(q) < area(b) * 1.25) ? b : q;
+}
+// a light sheet on something darker whose sides are bent: one solid shape with a clean, smooth outline; its corners are the four points of it that hold the most
+// between them. (the sides themselves are followed later, curves.js)
+export function quadBent(img) {
+  const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 2), t = otsu(g), N = w * h, mask = new Uint8Array(N), lab = new Uint8Array(N), st = []; for (let i = 0; i < N; i++) mask[i] = g[i] > t ? 1 : 0;
+  // the biggest light shape
+  let best = null; for (let i0 = 0; i0 < N; i0++) { if (!mask[i0] || lab[i0]) continue; const px = [i0]; lab[i0] = 1; let rim = 0; for (let k = 0; k < px.length; k++) { const p = px[k], x = p % w; if (x === 0 || x === w - 1 || p < w || p >= N - w) rim++; if (x && mask[p - 1] && !lab[p - 1]) { lab[p - 1] = 1; px.push(p - 1); } if (x < w - 1 && mask[p + 1] && !lab[p + 1]) { lab[p + 1] = 1; px.push(p + 1); } if (p >= w && mask[p - w] && !lab[p - w]) { lab[p - w] = 1; px.push(p - w); } if (p < N - w && mask[p + w] && !lab[p + w]) { lab[p + w] = 1; px.push(p + w); } } if (!best || px.length > best.px.length) best = { px, rim }; }
+  if (!best || best.px.length < N * 0.1 || best.rim > (w + h) * 0.06) return null; // (running out of the picture: its outline is not all there)
+  // filled (its print makes holes)
+  const me = new Uint8Array(N); for (const p of best.px) me[p] = 1; const out = new Uint8Array(N), q = []; for (let x = 0; x < w; x++) for (const p of [x, N - w + x]) if (!me[p] && !out[p]) { out[p] = 1; q.push(p); } for (let y = 0; y < h; y++) for (const p of [y * w, y * w + w - 1]) if (!me[p] && !out[p]) { out[p] = 1; q.push(p); }
+  while (q.length) { const p = q.pop(), x = p % w; if (x && !me[p - 1] && !out[p - 1]) { out[p - 1] = 1; q.push(p - 1); } if (x < w - 1 && !me[p + 1] && !out[p + 1]) { out[p + 1] = 1; q.push(p + 1); } if (p >= w && !me[p - w] && !out[p - w]) { out[p - w] = 1; q.push(p - w); } if (p < N - w && !me[p + w] && !out[p + w]) { out[p + w] = 1; q.push(p + w); } }
+  let full = 0; const rim = []; for (let p = 0; p < N; p++) { if (out[p]) continue; full++; const x = p % w; if (x === 0 || x === w - 1 || p < w || p >= N - w || out[p - 1] || out[p + 1] || out[p - w] || out[p + w]) rim.push([x, (p - x) / w]); }
+  const H0 = hull(rim); if (!H0 || H0.length < 4) return null; let H = H0; if (H.length > 72) { const s = H.length / 72; H = Array.from({ length: 72 }, (_, i) => H0[Math.floor(i * s)]); }
+  const n = H.length, tri = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2; let top = 0, Q = null; for (let i = 0; i < n; i++) for (let k = i + 2; k < n; k++) { let a = 0, A = -1, b = 0, B = -1; for (let j = i + 1; j < k; j++) { const v = tri(H[i], H[j], H[k]); if (v > a) { a = v; A = j; } } for (let j = k + 1; j < n + i; j++) { const v = tri(H[i], H[j % n], H[k]); if (v > b) { b = v; B = j % n; } } if (A >= 0 && B >= 0 && a + b > top) { top = a + b; Q = [H[i], H[A], H[k], H[B]]; } }
+  if (!Q || top < N * 0.12 || full / top > 1.14 || full / top < 0.9) return null; const o = orderQuad(Q.map(p => [...p])); for (let i = 0; i < 4; i++) if (cross(o[i], o[(i + 1) % 4], o[(i + 2) % 4]) <= 0) return null;
+  const sd = o.map((p, i) => Math.hypot(o[(i + 1) % 4][0] - p[0], o[(i + 1) % 4][1] - p[1])); if (Math.min(sd[0], sd[2]) / Math.max(sd[0], sd[2]) < 0.6 || Math.min(sd[1], sd[3]) / Math.max(sd[1], sd[3]) < 0.6) return null;
+  // each side: its outline runs along it from corner to corner, bent one way or the other but smoothly, and is a clear step from light to dark
+  let bent = 0; const mx = o.reduce((s, p) => s + p[0], 0) / 4, my = o.reduce((s, p) => s + p[1], 0) / 4; for (let i = 0; i < 4; i++) { const a = o[i], b = o[(i + 1) % 4], L = sd[i], ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; let nx = -uy, ny = ux; if (((a[0] + b[0]) / 2 - mx) * nx + ((a[1] + b[1]) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; }
+    const K = 40, d = new Float32Array(K).fill(NaN); for (const [x, y] of rim) { const u = (x - a[0]) * ux + (y - a[1]) * uy, v = (x - a[0]) * nx + (y - a[1]) * ny, s = Math.floor(u / L * K); if (s < 0 || s >= K || Math.abs(v) > L * 0.16 || Math.abs(v) > Math.min(w, h) * 0.12) continue; if (!(Math.abs(d[s]) > Math.abs(v) && d[s] > v)) d[s] = Number.isNaN(d[s]) ? v : Math.max(d[s], v); }
+    { const v = [...d].filter(x => !Number.isNaN(x)).sort((p, q) => p - q); if (v.length) bent = Math.max(bent, Math.abs(v[Math.floor(v.length * 0.8)]) / L, Math.abs(v[Math.floor(v.length * 0.2)]) / L); }
+    let have = 0, rough = 0, step = 0; for (let s = 0; s < K; s++) { if (Number.isNaN(d[s])) continue; have++; if (s && !Number.isNaN(d[s - 1]) && Math.abs(d[s] - d[s - 1]) > Math.max(3, L / K * 0.5)) rough++; const u = (s + 0.5) / K * L, at = (r) => { const x = Math.round(a[0] + ux * u + nx * r), y = Math.round(a[1] + uy * u + ny * r); return x < 0 || y < 0 || x >= w || y >= h ? null : g[y * w + x]; }, I = at(d[s] - 5), O = at(d[s] + 6); if (I == null || O == null || I - O > 24) step++; }
+    if (have < K * 0.9 || rough > K * 0.1 || step < K * 0.85) return null; }
+  o.bent = bent; return o;
+}
+function quadStraight(img, faint = true, min = 0.12) {
   if (min < 0.12) return quadByLight(img, faint, min); // (a card: its own rules)
   // (3.1.8) A shadow lying across the page, or the facing page of a notebook, is as strong a step in brightness as the page's own edge.
   // The four straight lines that meet as a page and run its whole length are not misled: they come first, if there are any.
@@ -349,8 +376,11 @@ export function aspectOf(q, imgW, imgH) {
   if (Math.abs(n2[2]) < 1e-6 || Math.abs(n3[2]) < 1e-6) return simple;
   const f2 = -((n2[0] * n3[0] - (n2[0] * n3[2] + n2[2] * n3[0]) * u0 + n2[2] * n3[2] * u0 * u0) + (n2[1] * n3[1] - (n2[1] * n3[2] + n2[2] * n3[1]) * v0 + n2[2] * n3[2] * v0 * v0)) / (n2[2] * n3[2]);
   if (!(f2 > 0)) return simple;
-  const f = Math.sqrt(f2);
-  if (f > 4 * Math.hypot(imgW, imgH)) return simple; // (a page seen almost straight on: the lens can't be worked out from it, and the measured shape is right – 2.44.3)
+  const diag = Math.hypot(imgW, imgH); let f = Math.sqrt(f2);
+  if (f > 4 * diag) return simple; // (a page seen almost straight on: the lens can't be worked out from it, and the measured shape is right – 2.44.3)
+  // (3.8.0) a phone's main camera sees about the same angle on every phone (24–28 mm: 0.55–0.65 of the picture's diagonal), twice that with the second lens. A page that is not
+  // quite flat, or corners a little off, give a lens no phone has, and with it a page too short or too long: then the usual one is taken
+  if (f < 0.5 * diag || (f > 0.78 * diag && f < 4 * diag)) f = 0.62 * diag; else f = 0.62 * diag + (f - 0.62 * diag) * 0.4;
   const q2 = (n) => { const a = (n[0] - u0 * n[2]) / f, b = (n[1] - v0 * n[2]) / f; return a * a + b * b + n[2] * n[2]; }; // nᵀ A⁻ᵀ A⁻¹ n
   const r = Math.sqrt(q2(n2) / q2(n3));
   return isFinite(r) && r > 0.05 && r < 20 && Math.abs(Math.log(r / simple)) < 1.2 ? r : simple;
@@ -367,14 +397,16 @@ export function outSize(q, maxSide = OUT_SIDE, imgW, imgH) {
 }
 // bilinear, inverse mapping. rot (degrees): the result is also turned by that much about its centre (the slope of the
 // text, found by skewOf), in the same single pass; what then falls outside the page is filled with fill (the paper).
-export function warp(img, q, W, H, { rot = 0, fill = null } = {}) {
+export function warp(img, q, W, H, { rot = 0, fill = null, bend = null } = {}) { // (bend: how far each side of the paper lies from straight, curves.js)
   const h = homography(q, W, H), out = new ImageData(W, H), s = img.data, d = out.data, sw = img.width, shh = img.height;
-  const r = -rot * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r), cx = W / 2, cy = H / 2;
+  const r = -rot * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r), cx = W / 2, cy = H / 2, line = (f, n) => Float32Array.from({ length: n + 1 }, (_, i) => f(i / n) * n);
+  const E = bend && { t: line((u) => bend.top(u) / W * H, W), f: line((u) => bend.foot(u) / W * H, W), l: line((v) => bend.left(v) / H * W, H), r: line((v) => bend.right(v) / H * W, H) };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let px = x, py = y;
     if (rot) { const dx = x + 0.5 - cx, dy = y + 0.5 - cy; px = cx + dx * cs - dy * sn - 0.5; py = cy + dx * sn + dy * cs - 0.5; }
     const o = (y * W + x) * 4;
     if (fill && (px < -0.5 || py < -0.5 || px > W - 0.5 || py > H - 0.5)) { d[o] = fill[0]; d[o + 1] = fill[1]; d[o + 2] = fill[2]; d[o + 3] = 255; continue; }
+    if (E) { const i = clamp(Math.round(px), 0, W), j = clamp(Math.round(py), 0, H), a = px / W, b = py / H; px += E.l[j] * (1 - a) + E.r[j] * a; py += E.t[i] * (1 - b) + E.f[i] * b; }
     const z = h[6] * px + h[7] * py + 1, u = (h[0] * px + h[1] * py + h[2]) / z, v = (h[3] * px + h[4] * py + h[5]) / z;
     const x0 = clamp(Math.floor(u), 0, sw - 1), y0 = clamp(Math.floor(v), 0, shh - 1), x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, shh - 1), fx = clamp(u - x0, 0, 1), fy = clamp(v - y0, 0, 1)
     const a = (y0 * sw + x0) * 4, b = (y0 * sw + x1) * 4, c = (y1 * sw + x0) * 4, e = (y1 * sw + x1) * 4;
@@ -387,21 +419,23 @@ export function warp(img, q, W, H, { rot = 0, fill = null } = {}) {
 // picture, when no edge was found) can leave the page sloping a few degrees, which the lines of text show (2.39.5).
 // → { flat, angle } (angle: degrees the page was turned by; 0 = the text already ran level, or there was too little)
 // (3.5.0) then a finger at the edge is painted over, and a page whose lines are bent (a book, a curled sheet) is pushed flat
-export function straighten(img, q, W, H) {
-  const r = level(img, q, W, H); if (scanKind.k === 'id') return r;
+export function straighten(img, q, W, H, hand = false) {
+  // (3.8.0) the paper's own edges first: a curled card, a lifted corner
+  let bend = null; if (scanKind.k !== 'id') try { const h1 = homography(q, 1, 1), E = edgesOf(img, (x, y) => { const z = h1[6] * x + h1[7] * y + 1; return [(h1[0] * x + h1[1] * y + h1[2]) / z, (h1[3] * x + h1[4] * y + h1[5]) / z]; }, H / W, hand); if (E && E.most > 0.005) { bend = E; const B = bentAt(E), at = (x, y) => { const z = h1[6] * x + h1[7] * y + 1; return [(h1[0] * x + h1[1] * y + h1[2]) / z, (h1[3] * x + h1[4] * y + h1[5]) / z]; }, n = outSize([[0, 0], [1, 0], [1, 1], [0, 1]].map(c => at(...B(...c))), Math.max(W, H), img.width, img.height); if (Math.abs(Math.log(n[1] * W / n[0] / H)) < 0.15) [W, H] = n; /* (the shape by the paper's real corners) */ } } catch (e) { console.warn('edges', e); }
+  const r = level(img, q, W, H, bend); r.bend = bend; if (scanKind.k === 'id') return r;
   try { if (Math.abs(r.angle) < 3) { const h = homography(q, W, H); r.flat = hideFingers(r.flat, img, (x, y) => { const z = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / z, (h[3] * x + h[4] * y + h[5]) / z]; }); } if (scanKind.k !== 'book') r.flat = flattenPage(r.flat); } catch (e) { console.warn('flat', e); }
   return r;
 }
 // → what is wrong with a page just taken, or '' (its print out of focus, or shaken)
 export function blurOf(flat) { try { const c = crispness(flat); return c?.blurred ? (c.shaken ? 'Shaken – hold the phone steady and take it again' : 'Out of focus – tap the page, then take it again') : ''; } catch { return ''; } }
-function level(img, q, W, H) {
-  const k = Math.min(1, 1000 / Math.max(W, H)), small = warp(img, q, Math.max(8, Math.round(W * k)), Math.max(8, Math.round(H * k)));
+function level(img, q, W, H, bend = null) {
+  const k = Math.min(1, 1000 / Math.max(W, H)), small = warp(img, q, Math.max(8, Math.round(W * k)), Math.max(8, Math.round(H * k)), { bend });
   const angle = skewOf(small);
-  if (!angle) return { flat: warp(img, q, W, H), angle: 0 };
+  if (!angle) return { flat: warp(img, q, W, H, { bend }), angle: 0 };
   // the paper's colour, for the corners the turn brings in from outside the page
   const g = gray(small), sorted = Float32Array.from(g).sort(), cut = sorted[Math.floor(g.length * 0.8)], fill = [0, 0, 0]; let n = 0;
   for (let i = 0, o = 0; i < g.length; i++, o += 4) if (g[i] >= cut) { fill[0] += small.data[o]; fill[1] += small.data[o + 1]; fill[2] += small.data[o + 2]; n++; }
-  return { flat: warp(img, q, W, H, { rot: angle, fill: fill.map(v => Math.round(v / Math.max(1, n))) }), angle };
+  return { flat: warp(img, q, W, H, { bend, rot: angle, fill: fill.map(v => Math.round(v / Math.max(1, n))) }), angle };
 }
 // The slope of the text on a straightened page, in degrees (what to turn it by so the lines run level), or 0 when
 // there is not enough text in lines to be sure. Lines of text make the row-by-row count of dark pixels peaky; the
@@ -813,15 +847,15 @@ function cropStage() {
     svg.addEventListener('pointerdown', (e) => { const t = e.target.closest?.('.scan-h'); const r = svg.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width * W, py = (e.clientY - r.top) / r.height * H;
       let i = t ? +t.dataset.i : -1; if (i < 0) { let bd = Infinity; st.quad.forEach((q, k) => { const dd = Math.hypot(q[0] - px, q[1] - py); if (dd < bd) { bd = dd; i = k; } }); if (bd > Math.max(W, H) * 0.12) return; }
       e.preventDefault(); drag = { i, id: e.pointerId }; try { svg.setPointerCapture(e.pointerId); } catch { } lp.show(st.quad[i][0], st.quad[i][1], e.clientX, e.clientY, W / r.width); });
-    svg.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; const r = svg.getBoundingClientRect(); st.quad[drag.i] = [clamp((e.clientX - r.left) / r.width * W, 0, W), clamp((e.clientY - r.top) / r.height * H, 0, H)]; draw();  lp.show(st.quad[drag.i][0], st.quad[drag.i][1], e.clientX, e.clientY, W / r.width); });
+    svg.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; st.hand = true; const r = svg.getBoundingClientRect(); st.quad[drag.i] = [clamp((e.clientX - r.left) / r.width * W, 0, W), clamp((e.clientY - r.top) / r.height * H, 0, H)]; draw();  lp.show(st.quad[drag.i][0], st.quad[drag.i][1], e.clientX, e.clientY, W / r.width); });
     const lp = loupe(st.canvas); const end = () => { drag = null; lp.hide(); }; svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
     const gone = new MutationObserver(() => { if (!document.contains(svg)) { lp.remove(); gone.disconnect(); } }); gone.observe(document.body, { childList: true, subtree: true });
     box.append(el('div', { class: 'scan-frame' }, img, svg)); draw();
     b.append(tell, box,
       kindControls((k) => { st.quad = autoQuad(); draw(); if (k === 'book') toast('Book: both facing pages framed – they become two pages.'); }, 'tg'), // (what it is: a book frames both pages – 2.44.9)
       el('div', { class: 'row' },
-        el('button', { type: 'button', class: 'btn small', 'data-act': 'redetect', text: 'Detect again', onclick: () => { st.quad = autoQuad(); draw(); toast(st.found ? 'Page found.' : 'No clear page edge – set the corners by hand.', !st.found); } }),
-        el('button', { type: 'button', class: 'btn small', 'data-act': 'whole', text: 'Whole photo', onclick: () => { st.quad = [[0, 0], [W, 0], [W, H], [0, H]]; draw(); } })),
+        el('button', { type: 'button', class: 'btn small', 'data-act': 'redetect', text: 'Detect again', onclick: () => { st.quad = autoQuad(); st.hand = false; draw(); toast(st.found ? 'Page found.' : 'No clear page edge – set the corners by hand.', !st.found); } }),
+        el('button', { type: 'button', class: 'btn small', 'data-act': 'whole', text: 'Whole photo', onclick: () => { st.quad = [[0, 0], [W, 0], [W, H], [0, H]]; st.hand = true; draw(); } })),
       el('div', { class: 'save-actions' }, next));
   }, { kind: 'scan', onClose: putAway });
 }
@@ -831,7 +865,7 @@ function releaseScan() { if (st) freeCanvas(st.canvas); st = null; flat = null; 
 function lookStage() {
   busy('Straightening…');
   setTimeout(() => {
-    try { st.quad = orderQuad(st.quad); const [W, H] = outSize(st.quad, OUT_SIDE, st.full.width, st.full.height); ({ flat, angle: st.angle } = straighten(st.full, st.quad, W, H)); } finally { busy(null); }
+    try { st.quad = orderQuad(st.quad); const [W, H] = outSize(st.quad, OUT_SIDE, st.full.width, st.full.height); ({ flat, angle: st.angle } = straighten(st.full, st.quad, W, H, !!st.hand)); } finally { busy(null); }
     { const b = blurOf(flat); if (b) setTimeout(() => toast(`This page is ${b.split(' – ')[0].toLowerCase()}: check that it can be read, or take the photo again.`, true), 60); }
     openSheet('Scan · look', (b) => {
       const prev = el('canvas', { class: 'scan-prev' });
@@ -870,7 +904,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.7.2'), St = await import('./state.js?v=3.7.2');
+  const Ocr = await import('./ocr.js?v=3.8.0'), St = await import('./state.js?v=3.8.0');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -879,7 +913,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.7.2'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.8.0'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -984,14 +1018,14 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.7.2');
+  const { cornerEditor } = await import('./corners.js?v=3.8.0');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
     const ed = cornerEditor(own || host, { canvas: c, quad: f ? f.quad : [[0, 0], [W, 0], [W, H], [0, H]],
       closed: () => { window.removeEventListener('keydown', esc, true); own?.remove(); setTimeout(() => { if (!set) { freeCanvas(c); res(null); } }, 0); },
       done: (q) => { set = true; busy('Straightening…'); setTimeout(() => { try {
-        const [ow, oh] = outSize(q, OUT_SIDE, W, H); let { flat } = straighten(img, q, ow, oh); for (let k = 0; k < (f?.turn || 0); k++) flat = turnImage(flat, 1);
+        const [ow, oh] = outSize(q, OUT_SIDE, W, H); let { flat } = straighten(img, q, ow, oh, true); for (let k = 0; k < (f?.turn || 0); k++) flat = turnImage(flat, 1);
         // (no whole picture: the page's own picture is now the whole one)
         res({ flat, frame: { ...(f ? { id: f.id } : { canvas: c }), quad: q, turn: f?.turn || 0 } });
       } catch (er) { rej(er); } finally { busy(null); } }, 20); } });
@@ -1195,7 +1229,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.7.2').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.8.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

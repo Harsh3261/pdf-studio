@@ -25,10 +25,11 @@ export function bendOf(img) {
     // smoothed along the line: tall and hanging letters average out
     const sp = pts.map((p, i) => { let a = 0, m = 0; for (let j = Math.max(0, i - 4); j <= Math.min(pts.length - 1, i + 4); j++) if (Math.abs(pts[j][0] - p[0]) < step * 5) { a += pts[j][1]; m++; } return [p[0], a / m]; }); L.push({ pts: sp, len });
   }
-  const long = L.filter(l => l.len > w * 0.28); if (long.length < 5) return null;
+  // (3.8.0: a page in narrow columns has no long lines, but very many short ones side by side: each tells the slope where it stands)
+  let far = w * 0.28, long = L.filter(l => l.len > far); if (long.length < 5) { far = w * 0.13; long = L.filter(l => l.len > far); if (long.length < 40) return null; }
   const ys = long.map(l => l.pts[0][1]).sort((a, b) => a - b), ya = ys[0], yb = ys[ys.length - 1], cov = new Uint8Array(50); for (const l of long) for (const p of l.pts) cov[Math.floor(p[0] / w * 50)] = 1; const wide = cov.reduce((a, b) => a + b, 0) / 50; if (wide < 0.5 || yb - ya < h * 0.2) return null;
   const U = (x) => 2 * x / w - 1, Vv = (y) => 2 * y / h - 1; let ws = L.map(l => l.pts.map(() => 1)), sol = null, P = K * 3;
-  const rms = (c) => { let s = 0, m = 0; const worst = []; for (const l of L) { const d = l.pts.map(p => p[1] - (c ? row(U(p[0]), Vv(p[1])).reduce((a, v, i) => a + v * c[i], 0) : 0)), a = d.reduce((x, y) => x + y, 0) / d.length; let q = 0; for (const v of d) q += (v - a) * (v - a); s += q; m += d.length; if (l.len > w * 0.28) worst.push(Math.sqrt(q / d.length)); } worst.sort((a, b) => a - b); return [Math.sqrt(s / m), worst[Math.floor(worst.length * 0.8)]]; };
+  const rms = (c) => { let s = 0, m = 0; const worst = []; for (const l of L) { const d = l.pts.map(p => p[1] - (c ? row(U(p[0]), Vv(p[1])).reduce((a, v, i) => a + v * c[i], 0) : 0)), a = d.reduce((x, y) => x + y, 0) / d.length; let q = 0; for (const v of d) q += (v - a) * (v - a); s += q; m += d.length; if (l.len > far) worst.push(Math.sqrt(q / d.length)); } worst.sort((a, b) => a - b); return [Math.sqrt(s / m), worst[Math.floor(worst.length * 0.8)]]; };
   for (let it = 0; it < 5; it++) {
     const A = Array.from({ length: P }, () => new Float64Array(P)), B = new Float64Array(P);
     L.forEach((l, li) => { const R = l.pts.map(p => row(U(p[0]), Vv(p[1]))), W = ws[li], tot = W.reduce((a, b) => a + b, 0) || 1, mr = new Float64Array(P); let my = 0; R.forEach((r, i) => { for (let j = 0; j < P; j++) mr[j] += W[i] * r[j]; my += W[i] * l.pts[i][1]; }); for (let j = 0; j < P; j++) mr[j] /= tot; my /= tot;
@@ -40,10 +41,45 @@ export function bendOf(img) {
   const dy = (x, y) => row(U(Math.min(xb, Math.max(xa, x))), Vv(Math.min(yb + h * 0.03, Math.max(ya - h * 0.03, y)))).reduce((a, v, i) => a + v * sol[i], 0);
   let most = 0; for (const y of [ya, (ya + yb) / 2, yb]) { const d = []; for (let i = 0; i <= 20; i++) d.push(dy(xa + (xb - xa) * i / 20, y)); most = Math.max(most, Math.max(...d) - Math.min(...d)); }
   const info = { r0, r1, w0, w1, most, lines: long.length, wide };
-  if (most < 4.5 || r0 < 1.2 || r1 > r0 * 0.5 || w1 > 2.2 || w1 > w0 * 0.55 || most > h * 0.12) return { flat: true, ...info };
+  if (most < 4.5 || r0 < (long.length >= 60 ? 0.5 : 0.75) || r1 > r0 * (long.length >= 60 ? 0.82 : 0.5) || w1 > 2.2 || w1 > w0 * (long.length >= 60 ? 0.86 : 0.55) || most > h * 0.12) return { flat: true, ...info };
   // the middle of the page stays where it is
   const mid = dy((xa + xb) / 2, h / 2); return { ...info, at: (x, y) => (dy(x * w, y * h) - mid) / h };
 }
+// ---------- the paper's own edges (3.8.0) ----------
+// A page seen from its four corners is taken to have straight sides. A card that curls, a sheet with a lifted corner has bent ones: the floor shows inside
+// the corners, and what is printed near them is bent with them. Each side is followed on the photo, a little way in and out from where it should run, as the
+// smoothest line between paper and what is not paper. → { top, foot, left, right: how far the side lies from straight at 0 … 1 along it (parts of the page's
+// height for top and foot, of its width for left and right), most } or null when the sides cannot be told or are straight
+// at(x, y): the photo's place of a point of the straight page (0 … 1 across and down, also a little outside)
+export function edgesOf(img, at, ratio, hand) { // (hand: the corners were set by hand – perhaps on purpose inside the paper: a side that runs elsewhere is left where it was put)
+  const k = Math.min(1, 1500 / Math.max(img.width, img.height)), sw = Math.round(img.width * k), sh = Math.round(img.height * k), S = new Float32Array(sw * sh * 3), s = img.data, st = 1 / k; // (a small copy, evened out)
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let r = 0, g = 0, b = 0, n = 0; const y0 = Math.floor(y * st), y1 = Math.max(y0 + 1, Math.min(img.height, Math.floor((y + 1) * st))), x0 = Math.floor(x * st), x1 = Math.max(x0 + 1, Math.min(img.width, Math.floor((x + 1) * st))); for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const o = 4 * (j * img.width + i); r += s[o]; g += s[o + 1]; b += s[o + 2]; n++; } const o = 3 * (y * sw + x); S[o] = r / n; S[o + 1] = g / n; S[o + 2] = b / n; }
+  const pick = (u, v, c) => { let [x, y] = at(u, v); x = x * k - 0.5; y = y * k - 0.5; if (x < 0 || y < 0 || x > sw - 1.001 || y > sh - 1.001) return false; const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, o = 3 * (j * sw + i); for (let z = 0; z < 3; z++) c[z] = (S[o + z] * (1 - a) + S[o + 3 + z] * a) * (1 - b) + (S[o + 3 * sw + z] * (1 - a) + S[o + 3 * sw + 3 + z] * a) * b; return true; };
+  const N = 72, long = Math.max(1, ratio), reach = 0.085, unit = 0.0016; // (parts of the page's width; one step in or out)
+  const side = (P, depth) => { // P(along, in): a point; in = parts of `depth` from the side inwards
+    const step = unit * long / Math.max(1, depth) , M = Math.round(reach / unit), IN = Math.round(M * 1.25), T = M + IN + 1, cost = new Float32Array(N * T).fill(-1e3), c = [0, 0, 0], ok = new Uint8Array(N);
+    for (let a = 0; a < N; a++) {
+      const al = (a + 0.5) / N, col = new Float32Array((T + 40) * 3), has = new Uint8Array(T + 40); for (let t = 0; t < T + 40; t++) if (pick(...P(al, (t - M - 8) * step), c)) { col.set(c, 3 * t); has[t] = 1; }
+      // the paper here: the light end of what lies further in
+      const L = []; for (let t = T - 8; t < T + 40; t++) if (has[t]) L.push([col[3 * t] + col[3 * t + 1] + col[3 * t + 2], t]); if (L.length < 20) continue; L.sort((p, q) => q[0] - p[0]); const near = L.slice(Math.floor(L.length * 0.1), Math.floor(L.length * 0.45)), pap = [0, 1, 2].map(z => near.reduce((m, [, t]) => m + col[3 * t + z], 0) / near.length);
+      const off = (t) => Math.max(Math.abs(col[3 * t] - pap[0]), Math.abs(col[3 * t + 1] - pap[1]), Math.abs(col[3 * t + 2] - pap[2])), sum = new Float32Array(T + 41), cnt = new Uint16Array(T + 41); for (let t = 0; t < T + 40; t++) { sum[t + 1] = sum[t] + (has[t] ? Math.min(90, off(t)) : 0); cnt[t + 1] = cnt[t] + has[t]; }
+      const mean = (p, q) => cnt[q] - cnt[p] < (q - p) * 0.6 ? null : (sum[q] - sum[p]) / (cnt[q] - cnt[p]); let best = -1e3;
+      for (let t = 0; t < T; t++) { const i = t + 8, out = mean(i - 7, i), inn = mean(i, i + 6), far = mean(i, i + 26); if (out == null || inn == null) continue; const v = out - inn * 1.2 - Math.max(0, (far ?? 0) - 30) * 0.5; cost[a * T + t] = v; if (v > best) best = v; } ok[a] = best > 16 ? 1 : 0;
+    }
+    // the smoothest strong line along the side
+    const D = new Float32Array(N * T).fill(-1e9), B = new Int8Array(N * T), J = 4; for (let t = 0; t < T; t++) D[t] = Math.max(-6, cost[t]); for (let a = 1; a < N; a++) for (let t = 0; t < T; t++) { let b = -1e9, w = 0; for (let j = -J; j <= J; j++) { const q = t + j; if (q < 0 || q >= T) continue; const v = D[(a - 1) * T + q] - Math.abs(j) * 2.2 - (Math.abs(j) > 2 ? 4 : 0); if (v > b) { b = v; w = j; } } D[a * T + t] = b + Math.max(-6, cost[a * T + t]); B[a * T + t] = w; }
+    let t = 0; for (let q = 1; q < T; q++) if (D[(N - 1) * T + q] > D[(N - 1) * T + t]) t = q; const path = new Float32Array(N), sure = new Uint8Array(N); for (let a = N - 1; a >= 0; a--) { path[a] = t; sure[a] = ok[a] && cost[a * T + t] > 14 && t > 1 && t < T - 2 ? 1 : 0; t += B[a * T + t]; }
+    const good = sure.reduce((p, q) => p + q, 0) / N; if (good < 0.62) return null;
+    // smoothed: at each place a short straight piece through the sure points around it
+    const R = 6.5, sm = (a) => { let w = 0, x = 0, y = 0, xx = 0, xy = 0; for (let i = 0; i < N; i++) { if (!sure[i]) continue; const d = (i - a) / R, g = Math.exp(-d * d / 2); if (g < 0.01) continue; w += g; x += g * (i - a); y += g * path[i]; xx += g * (i - a) * (i - a); xy += g * (i - a) * path[i]; } const q = w * xx - x * x; return w < 0.8 ? null : q > 1e-3 * w * w ? (y * xx - x * xy) / q : y / w; };
+    let o = Array.from({ length: N }, (_, a) => sm(a)); if (o.some(v => v == null)) return null; const left = []; for (let i = 0; i < N; i++) if (sure[i]) left.push(Math.abs(path[i] - o[i])); left.sort((p, q) => p - q); const lim = Math.max(1.6, left[left.length >> 1] * 3.5); for (let i = 0; i < N; i++) if (sure[i] && Math.abs(path[i] - o[i]) > lim) sure[i] = 0; o = Array.from({ length: N }, (_, a) => sm(a)); if (o.some(v => v == null) || left[Math.floor(left.length * 0.8)] > 5) return null;
+    const val = o.map(v => (v - M) * step); if (hand && (Math.abs(val[0]) > 0.018 || Math.abs(val[N - 1]) > 0.018 || val.reduce((p, q) => p + Math.abs(q), 0) / N > 0.03)) return null; return (u) => { const x = u * N - 0.5, i = Math.min(N - 2, Math.max(0, Math.floor(x))); return val[i] + (val[i + 1] - val[i]) * (x - i); }; // (straight on past the last point: the corner itself)
+  };
+  const H = Math.max(0.2, ratio), top = side((a, t) => [a, t / H], 1), foot = side((a, t) => [a, 1 - t / H], 1), left = side((a, t) => [t, a], 1), right = side((a, t) => [1 - t, a], 1), n = [top, foot, left, right].filter(Boolean).length; if (n < 2 || (n === 2 && !(top && foot) && !(left && right))) return null;
+  const z = () => 0, E = { top: top ? (u) => top(u) / H : z, foot: foot ? (u) => -foot(u) / H : z, left: left || z, right: right ? (u) => -right(u) : z, sides: n }; let most = 0; for (let i = 0; i <= 20; i++) { const u = i / 20; most = Math.max(most, Math.abs(E.top(u)) * H, Math.abs(E.foot(u)) * H, Math.abs(E.left(u)), Math.abs(E.right(u))); } E.most = most; return E; // (most: in parts of the width)
+}
+// where a point of the flat page (0 … 1) lies on the page with bent sides: between the two sides, in proportion
+export const bentAt = (E) => (u, v) => [u + E.left(v) * (1 - u) + E.right(v) * u, v + E.top(u) * (1 - v) + E.foot(u) * v];
 // → the page pushed flat, or the picture itself when it needs nothing
 export function flattenPage(img) {
   let B = null; try { B = bendOf(img); } catch (e) { console.warn('bend', e); } if (!B?.at) return img;

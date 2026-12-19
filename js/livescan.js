@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.7.2';
-import { S, emit } from './state.js?v=3.7.2';
-import { toast } from './ui.js?v=3.7.2';
-import { cornerEditor, quadArea, convex } from './corners.js?v=3.7.2';
-import { icon } from './icons.js?v=3.7.2';
-import { showEmpty, updateChrome } from './app.js?v=3.7.2';
-import { scrollToPage } from './viewer.js?v=3.7.2';
-import { blurOf, detectQuad, detectCard, MIN_CARD, refineQuad, refineCard, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.7.2';
-import * as Ocr from './ocr.js?v=3.7.2';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.8.0';
+import { S, emit } from './state.js?v=3.8.0';
+import { toast } from './ui.js?v=3.8.0';
+import { cornerEditor, quadArea, convex } from './corners.js?v=3.8.0';
+import { icon } from './icons.js?v=3.8.0';
+import { showEmpty, updateChrome } from './app.js?v=3.8.0';
+import { scrollToPage } from './viewer.js?v=3.8.0';
+import { blurOf, detectQuad, detectCard, MIN_CARD, refineQuad, refineCard, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.8.0';
+import * as Ocr from './ocr.js?v=3.8.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -559,7 +559,7 @@ export function openAdjust(box, rerender) {
   box.classList.add('adjusting');
   cornerEditor(box, { canvas: S0.canvas, quad: S0.quad, closed: () => box.classList.remove('adjusting'), done: (qq) => {
     const img = S0.canvas.getContext('2d').getImageData(0, 0, W, H);
-    const [ow, oh] = outSize(qq, OUT_SIDE, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh);
+    const [ow, oh] = outSize(qq, OUT_SIDE, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh, true);
     let ft = flat; for (let k = 0; k < (p.turn || 0); k++) ft = turnImage(ft, 1); // (a quarter turn chosen before stays)
     p.flat = ft; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
     rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
