@@ -1,0 +1,13 @@
+// 3.7.1 / 1.14.1: Edit picked in the very moment a file's pages appear: it stays on, and the places to tap on the page come and stay. node tests/pickedit.mjs [base]
+import { fileURLToPath } from 'node:url';
+const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
+const BASE = process.argv[2] || 'http://localhost:8080/', F = fileURLToPath(new URL('./files/scan-form.pdf', import.meta.url)); let good = 0, bad = 0; const ok = (c, m) => { c ? good++ : bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); }, errs = [];
+const b = await chromium.launch(process.env.PW ? {} : { executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+let kept = 0, gaps = 0, N = 12; for (let k = 0; k < N; k++) {
+  const p = await (await b.newContext({ serviceWorkers: 'block' })).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.waitForFunction(() => window.__pdfstudio);
+  await p.evaluate((w) => { const A = window.__pdfstudio; window.seen = { was: false, gap: 0 }; const i = setInterval(() => { if (!A.S.pages.length) return; clearInterval(i); setTimeout(async () => { A.setTab('edit', true); await A.setTool('edittext'); window.chosen = performance.now(); setInterval(() => { const n = document.querySelectorAll('.tbox').length; if (n > 5) seen.was = true; else if (seen.was) seen.gap++; }, 20); }, w); }, 1); }, [0, 0, 5, 20][k % 4]);
+  await p.setInputFiles('#fileOpen', F); await p.waitForFunction(() => window.chosen && performance.now() - window.chosen > 3500, null, { timeout: 40000 }); const r = await p.evaluate(() => ({ tool: window.__pdfstudio.V.tool, on: window.__pdfstudio.V.textEditMode, ...seen })); if (r.tool === 'edittext' && r.on && r.was) kept++; if (r.gap) gaps++; await p.context().close(); }
+ok(kept === N, `Edit stays on and the page can be tapped (${kept} of ${N})`); ok(!gaps, `the places to tap do not go away again (${gaps} of ${N} times)`);
+// the next file opens to be read, as before
+{ const p = await (await b.newContext({ serviceWorkers: 'block' })).newPage(); await p.goto(BASE); await p.waitForFunction(() => window.__pdfstudio); await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await p.setInputFiles('#fileOpen', F); await p.waitForFunction(() => window.__pdfstudio.S.pages.length && document.querySelector('#busy').hidden); await p.waitForTimeout(800); ok(await p.evaluate(() => window.__pdfstudio.V.tool) === 'hand', 'a file opened while Edit was on from before opens to be read'); }
+ok(!errs.length, 'no errors ' + errs.slice(0, 2).join(' | ')); console.log(`\n${good} passed, ${bad} failed`); await b.close(); process.exit(bad ? 1 : 0);

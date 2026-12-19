@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.7.0';
-import { drawMarks } from './marks.js?v=3.7.0';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.7.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.7.0';
+import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.7.1';
+import { drawMarks } from './marks.js?v=3.7.1';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.7.1';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.7.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -327,12 +327,13 @@ class PageView {
       this.forms.append(ln);
     }
   }
-  async buildTextBoxes() {
-    this.textBoxes.innerHTML = '';
+  async buildTextBoxes(keep) { // (keep: the page has not moved – the places to tap stay until the new ones are there, 3.7.1: for a second or more a tap on a line did nothing)
+    const turn = this._tbTurn = (this._tbTurn || 0) + 1; if (!keep || !V.textEditMode) this.textBoxes.innerHTML = '';
     if (!V.textEditMode || !this.vp) return;
     // a scan or photo page: its OCR words make the lines (or it offers to read them first)
     let lines = this.entry.src ? await textLines(this.entry).catch(unlessClosed([])) : [];
     if (!lines.length && this.entry.ocr?.words?.length) lines = ocrLines(this.entry);
+    if (turn !== this._tbTurn || !V.textEditMode) return; // (asked for again meanwhile: that one does it)
     this.textBoxes.innerHTML = '';
     if (!lines.length && !this.entry.ocr?.words?.length && (isPhotoPage(this.entry) || (this.entry.src && (await V.hooks.isPicture?.(this.entry))))) {
       const b = el('button', { type: 'button', class: 'tbox-ocr btn small', 'data-act': 'edit-scan-ocr', text: 'Read the text on this page to edit it' });
