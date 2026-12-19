@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.4.0';
-import { drawMarks } from './marks.js?v=3.4.0';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.4.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.4.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.4.1';
+import { drawMarks } from './marks.js?v=3.4.1';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.4.1';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.4.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -98,12 +98,28 @@ class PageView {
     if (this.entry.flowBlocks?.length) this.drawOverlay(); // (moved blocks are pictures of the page as now rendered)
     V.hooks.rendered?.(this);
   }
+  // drawn, as the page now is (3.4.1)
+  get drawn() { return !this.entry.src || !!(this.renderedScale && this.canvas?.width && this.renderedKey === this.renderKey()); }
+  async whenDrawn(ms = 20000) { for (const t0 = Date.now(); !this.drawn && this.vp && Date.now() - t0 < ms;) { if (!this.task && !this.drawn) this.render(); await new Promise(r => setTimeout(r, 30)); } return this.drawn; }
+  // a scan is read from a picture fine enough for its thin lines: the one on screen, or – small on a plain screen – one drawn aside
+  get fine() { return !this.entry.src || !this.vp || this.canvas.width / (this.vp.width / this.vp.scale) >= 2.05 || this._fine?.key === this.renderedKey; }
+  get sharp() { return this._fine && this._fine.key === this.renderedKey ? this._fine.c : null; }
+  async makeFine() {
+    if (this.fine) return; const key = this.renderedKey; if (this._fining?.key === key) return this._fining.p;
+    const p = (async () => {
+      const pts = this.vp.width / this.vp.scale * this.vp.height / this.vp.scale, vp = viewport(this.entry, this.meta, Math.min(2.4, Math.sqrt(MAX_PIX / pts)), V.tool === 'crop'), c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      try { await this.meta.page.render({ canvasContext: g, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise; } catch { freeCanvas(c); return; }
+      if (this.renderedKey !== key) { freeCanvas(c); return; } freeCanvas(this._fine?.c); this._fine = { key, c };
+    })().finally(() => { this._fining = null; });
+    this._fining = { key, p }; return p;
+  }
   flushCanvas() { if (this._pending) { const old = this.canvas; old.replaceWith(this._pending); this.canvas = this._pending; this._pending = null; freeCanvas(old); } }
   renderKey() { return `${this.entry.src}:${this.entry.idx}:${this.entry.rot}:${(V.tool === 'crop' ? null : this.entry.crop)?.join(',')}`; }
   release() {
     if (this.task) { try { this.task.cancel(); } catch { } this.task = null; }
     const c = el('canvas', { class: 'pcanvas' }), old = this.canvas; old.replaceWith(c); this.canvas = c; freeCanvas(old);
-    freeCanvas(this._pending); this._pending = null;
+    freeCanvas(this._pending); this._pending = null; freeCanvas(this._fine?.c); this._fine = null;
     try { this.meta?.page?.cleanup?.(); } catch { } // let pdf.js drop the page's decoded images too
     this.renderedScale = 0; this.forms.innerHTML = ''; this.textBoxes.innerHTML = '';
   }

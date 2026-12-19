@@ -114,6 +114,7 @@ for (const mobile of [false, true]) {
   await tap('[data-act="cam-adjust-cancel"]');
   // Keep: the corrected page is what gets added
   await tap('[data-act="cam-review-keep"]'); [s] = await until(s => s.count === 1 && !s.reviewing, 4000);
+  await p.waitForFunction(() => window.__pdfstudio.S.pages.at(-1)?.objs.some(o => o.base), null, { timeout: 15000 }); // (the page is added once its picture is made)
   const pg = await p.evaluate(() => { const e = window.__pdfstudio.S.pages.at(-1); const im = e.objs.find(o => o.base); const a = window.__pdfstudio.S.assets.get(im.asset); return [a.w, a.h]; });
   ok(s.count === 1 && Math.abs(pg[0] / pg[1] - 1920 / 1440) < 0.02, `${tag} Keep adds the page as straightened (${pg.join('×')}, the full frame's shape)`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);

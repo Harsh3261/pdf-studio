@@ -3,8 +3,8 @@
 // dark and how grainy the ink is. Words that were not changed are not retyped at all: they stay the scan's own pixels
 // (moved along when a word before them got longer). The new words are drawn in that ink. The result is a picture over the
 // cover, with the text itself written invisibly under it when saved – searchable, as on the rest of the scan.
-import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.4.0';
-import { frame, CANVAS_MAX, freeCanvas, hexToRgb } from './lib.js?v=3.4.0';
+import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.4.1';
+import { frame, CANVAS_MAX, pagePic, freeCanvas, hexToRgb } from './lib.js?v=3.4.1';
 
 const CANDIDATES = ['sans', 'serif', 'mono', 'roboto', 'roboto-condensed', 'carlito', 'caladea', 'gelasio', 'open-sans', 'lato', 'source-sans-3', 'noto-sans', 'libre-franklin', 'pt-sans', 'eb-garamond', 'pagella', 'schola', 'bonum', 'adventor', 'montserrat', 'merriweather', 'dejavu-sans', 'inconsolata'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -62,7 +62,21 @@ function drawInk(W, H, put, face, px, d = 0, tilt = 0) {
   freeCanvas(c); return A;
 }
 const mctx = document.createElement('canvas').getContext('2d');
-const boxAt = (t, face) => { mctx.font = `${face.style} ${face.weight} 100px "${face.family}"`; const m = mctx.measureText(t); return { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, up: m.actualBoundingBoxAscent, dn: m.actualBoundingBoxDescent, w: m.width }; };
+// (3.4.1: Safari gives a word's advance as its inked box – the space beside its letters counted in – so every comparison was a little off and upright
+// words were taken for slanted ones: there the ink itself is measured, once for each word)
+let honest = null; const inkBoxes = new Map();
+function inkBox(t, font, w) {
+  const k = font + '|' + t; if (inkBoxes.has(k)) return inkBoxes.get(k);
+  const c = document.createElement('canvas'), W = Math.ceil(w) + 120, H = 220; c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.font = font; g.fillText(t, 60, 140);
+  const d = g.getImageData(0, 0, W, H).data; freeCanvas(c); let l = W, r = -1; const col = new Float32Array(W); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = d[4 * (y * W + x) + 3]; if (a > col[x]) col[x] = a; } for (let x = 0; x < W; x++) if (col[x] > 24) { if (x < l) l = x; r = x; }
+  const out = r < 0 ? null : { l: l + 1 - col[l] / 255 - 60, r: r + col[r] / 255 - 60 }; if (inkBoxes.size > 3000) inkBoxes.clear(); inkBoxes.set(k, out); return out;
+}
+const boxAt = (t, face) => {
+  mctx.font = `${face.style} ${face.weight} 100px "${face.family}"`; const m = mctx.measureText(t);
+  if (honest === null) { const was = mctx.font; mctx.font = '100px "Arimo", Arial, sans-serif'; honest = mctx.measureText('H').actualBoundingBoxLeft < -3; mctx.font = was; }
+  if (!honest) { const q = inkBox(t, mctx.font, m.width); if (q) return { ...q, up: m.actualBoundingBoxAscent, dn: m.actualBoundingBoxDescent, w: m.width }; }
+  return { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, up: m.actualBoundingBoxAscent, dn: m.actualBoundingBoxDescent, w: m.width };
+};
 const load = (f) => document.fonts.load(`${f.style} ${f.weight} 24px "${f.family}"`, 'Ag1').catch(() => { });
 const faceOf = (family, bold, italic) => cssFont({ family, bold, italic });
 
@@ -234,7 +248,7 @@ const random = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F
 // ---- letters in boxes (3.4.0) ----
 // which boxes hold a letter, from the page as it is on the screen
 export function boxesFilled(pv, B) {
-  try { const cv = pv.canvas, k = cv.width / pv.vp.width; if (!pv.entry.src) return null; return B.slice(0, -1).map((b, i) => { const c = B[i + 1], r = pv.vpRect([b[0] + 1.8, Math.max(b[1], c[1]) + 2.2, c[0] - 1.8, Math.min(b[2], c[2]) - 2.2]).map(v => Math.round(v * k)), d = cv.getContext('2d', { willReadFrequently: true }).getImageData(r[0], r[1], Math.max(1, r[2] - r[0]), Math.max(1, r[3] - r[1])).data; let lo = 255, hi = 0; for (let j = 0; j < d.length; j += 4) { const v = 0.3 * d[j] + 0.59 * d[j + 1] + 0.11 * d[j + 2]; lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo > 75; }); } catch { return null; }
+  try { const cv = pagePic(pv), k = cv.width / pv.vp.width; if (!pv.entry.src) return null; return B.slice(0, -1).map((b, i) => { const c = B[i + 1], r = pv.vpRect([b[0] + 1.8, Math.max(b[1], c[1]) + 2.2, c[0] - 1.8, Math.min(b[2], c[2]) - 2.2]).map(v => Math.round(v * k)), d = cv.getContext('2d', { willReadFrequently: true }).getImageData(r[0], r[1], Math.max(1, r[2] - r[0]), Math.max(1, r[3] - r[1])).data; let lo = 255, hi = 0; for (let j = 0; j < d.length; j += 4) { const v = 0.3 * d[j] + 0.59 * d[j + 1] + 0.11 * d[j + 2]; lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo > 75; }); } catch { return null; }
 }
 const boxOf = (o) => [o.rect[0] - 3, o.rect[1] - 3, o.rect[2] + 3, o.rect[3] + 3];
 // each box's inside on the scan's picture, its paper, and the ink in it

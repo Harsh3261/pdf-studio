@@ -2,7 +2,7 @@
 // as 7 or 9 – so these marks are found by their shape, taken out of the copy the engine gets, and put back into the words
 // by their place. Grain is smoothed away first (a grainy photo read as nothing at all), and marks of ink that no word
 // covered, or that were read unsurely, are read a second time by themselves.
-import { freeCanvas } from './lib.js?v=3.4.0';
+import { freeCanvas } from './lib.js?v=3.4.1';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 const N = 20; // (shapes are compared on a 20 × 20 grid, with their width : height)
@@ -57,7 +57,7 @@ export async function prepare(canvas, { symbols = true } = {}) {
     const lab = new Int32Array(W * H), par = [0], find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (L[i] >= cut) continue; let m = 0; for (const j of [x ? i - 1 : -1, y ? i - W : -1, x && y ? i - W - 1 : -1, y && x < W - 1 ? i - W + 1 : -1]) { if (j < 0 || !lab[j]) continue; const r = find(lab[j]); if (!m) m = r; else if (r !== m) { if (r < m) { par[m] = r; m = r; } else par[r] = m; } } if (!m) { m = par.length; par.push(m); } lab[i] = m; }
     const box = new Map(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let l = lab[y * W + x]; if (!l) continue; l = find(l); lab[y * W + x] = l; const b = box.get(l); if (!b) box.set(l, { l, x0: x, y0: y, x1: x + 1, y1: y + 1, n: 1 }); else { b.n++; if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; b.y1 = y + 1; } }
-    const all = [...box.values()].filter(b => b.n > 5 && b.x1 - b.x0 < W * 0.3 && b.y1 - b.y0 < H * 0.3), hs = all.map(b => b.y1 - b.y0).filter(h => h >= 8 && h < 150); out.shapes = all; out.H = hs.length ? med(hs) : 0;
+    out.spots = [...box.values()].filter(b => b.n > 2 && b.x1 - b.x0 < 60 && b.y1 - b.y0 < 60); const all = [...box.values()].filter(b => b.n > 5 && b.x1 - b.x0 < W * 0.3 && b.y1 - b.y0 < H * 0.3), hs = all.map(b => b.y1 - b.y0).filter(h => h >= 8 && h < 150); out.shapes = all; out.H = hs.length ? med(hs) : 0;
     // specks left of the grain: anything far smaller than the letters' strokes, standing alone
     if (grain > 7 && out.H) { const tiny = new Set([...box.values()].filter(b => b.n < out.H * out.H * 0.01).map(b => b.l)); if (tiny.size) for (let i = 0; i < lab.length; i++) if (lab[i] && tiny.has(lab[i])) { L[i] = 255; lab[i] = 0; } }
     if (symbols && out.H && all.length < 8000) {
@@ -105,6 +105,35 @@ export function leftover(p, words) {
   const { W, Hh: H, L, lab, paper } = p, O = new Uint8ClampedArray(W * H).fill(paper);
   for (const b of left) for (let y = Math.max(0, b.y0 - 2); y < Math.min(H, b.y1 + 2); y++) for (let x = Math.max(0, b.x0 - 2); x < Math.min(W, b.x1 + 2); x++) { const i = y * W + x; if (!lab[i] || lab[i] === b.l) O[i] = Math.min(O[i], L[i]); }
   return toCanvas(O, W, H);
+}
+// a decimal point the engine passed over (3.4.1: 25.4 on a scanned drawing was read as 254 – worse than nothing read). The
+// points are there as ink: a small solid spot on the line between two digits that stand apart for it. → the words, with it
+export function points(words, p) {
+  if (!p?.shapes?.length) return words;
+  return words.map(w => {
+    const tx = w.text, { x0, y0, x1, y1 } = w.bbox, hw = y1 - y0; if (!/\d/.test(tx) || hw < 8) return w;
+    const on = (b) => Math.min(b.y1, y1 + 2) - Math.max(b.y0, y0 - 2) > (b.y1 - b.y0) * 0.6;
+    const big = p.shapes.filter(b => b.y1 - b.y0 > hw * 0.6 && b.y1 - b.y0 < hw * 1.4 && b.x0 > x0 - 3 && b.x1 < x1 + 3 && on(b)).sort((a, b) => a.x0 - b.x0); if (!big.length) return w;
+    const hd = med(big.map(b => b.y1 - b.y0)), base = med(big.map(b => b.y1)), chars = [...tx], solid = chars.filter(c => !/[.,'’:;]/.test(c)).length; let out = null;
+    const syms = w.symbols || [], mid = (s) => (s.bbox.x0 + s.bbox.x1) / 2;
+    for (const s of p.spots || []) {
+      const sw = s.x1 - s.x0, sh = s.y1 - s.y0; if (s.x1 < x0 - hd * 0.5 || s.x0 > x1 || sw < hd * 0.06 || sw > hd * 0.26 || sh < hd * 0.06 || sh > hd * 0.42 || s.n < sw * sh * 0.5 || s.y0 < base - hd * 0.3 || s.y1 < base - hd * 0.12 || s.y1 > base + hd * 0.3) continue;
+      const l = big.filter(b => (b.x0 + b.x1) / 2 < s.x0).pop(), r = big.find(b => (b.x0 + b.x1) / 2 > s.x1); if (!r || s.x1 > r.x0 + 1 || (l && s.x0 < l.x1 - 1)) continue;
+      const mark = sh > sw * 1.45 && s.y1 > base + hd * 0.08 ? ',' : '.'; let k = -1;
+      if (!l) { // .250 – a number that starts with its point
+        if (!/^\d/.test(tx) || r.x0 - s.x1 > hd * 0.22 || p.shapes.some(b => b !== s && b.x1 <= s.x0 && s.x0 - b.x1 < hd * 0.35 && on(b) && b.y1 - b.y0 > hd * 0.5) || mark === ',') continue; k = 0;
+      } else {
+        if (r.x0 - l.x1 < sw + hd * 0.05) continue; // (no room was left for it: a speck)
+        if (big.length === solid) { let n = big.indexOf(r); k = chars.findIndex(c => !/[.,'’:;]/.test(c) && n-- === 0); }
+        else if (syms.length === chars.length) k = syms.findIndex((q, i) => i && mid(q) > s.x1 && mid(syms[i - 1]) < s.x0);
+        if (k < 1 || !/\d/.test(chars[k]) || !/\d/.test(chars[k - 1])) continue; // (already there, or not inside a number)
+      }
+      (out ??= []).push({ k, mark, s });
+    }
+    if (!out || out.length > 2) return w;
+    const t2 = [...chars], s2 = syms.length === chars.length ? [...syms] : null; for (const o of out.sort((a, b) => b.k - a.k)) { t2.splice(o.k, 0, o.mark); s2?.splice(o.k, 0, { text: o.mark, confidence: 80, bbox: { x0: o.s.x0, y0: o.s.y0, x1: o.s.x1, y1: o.s.y1 } }); }
+    return { ...w, text: t2.join(''), symbols: s2 || w.symbols, bbox: { ...w.bbox, x0: Math.min(x0, ...out.map(o => o.s.x0)) } };
+  });
 }
 // the marks put back: Ø and ± before the number on their right, ° after the one on their left; a word read across one is
 // parted there. words: the engine's { text, confidence, bbox, symbols, li } – a new list comes back

@@ -4,8 +4,8 @@
 // The copy is deleted as soon as the document is saved, closed or discarded.
 // (3.3.1) Each document has its own copy. There was one for the whole app: a file opened in a second tab wiped the copy of the work in the
 // first, which then could not come back (“a file of the document is missing from the copy”). A document open in another tab is not offered.
-import { idbTx, idbReq, el } from './lib.js?v=3.4.0';
-import { S, addSource, undoDepth } from './state.js?v=3.4.0';
+import { idbTx, idbReq, el } from './lib.js?v=3.4.1';
+import { S, addSource, undoDepth } from './state.js?v=3.4.1';
 
 const STORE = 'recover', LAST = 'pdfstudio.recoverLast', OPEN = 'pdfstudio.open.', KEEP_DAYS = 21, KEEP_MAX = 4;
 const lastKey = (doc) => LAST + '.' + doc, pre = (rec) => (rec.old ? '' : rec.doc + '|'); // (old: a copy from a version before this one)
