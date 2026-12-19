@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>PDF Studio – phone test</title><meta name="robots" content="noindex"><link rel="icon" href="icons/icon.svg"><link rel="stylesheet" href="css/fonts.css">
+<style>
+:root { color-scheme: dark; --bg: #070304; --panel: #190c11; --line: #5d3a45; --text: #f7efe9; --dim: #cbb3ae; --foil: #ecd8b8; --ok: #9fd8a5; --bad: #ffb4a8; }
+* { box-sizing: border-box; } body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 'Instrument Sans', system-ui, sans-serif; padding: max(20px, env(safe-area-inset-top)) 18px 40px; }
+main { max-width: 560px; margin: 0 auto; } h1 { font: 400 34px/1.1 'Bodoni Moda', Georgia, serif; margin: 8px 0 10px; } p { margin: 0 0 14px; color: var(--dim); }
+button { font: 600 17px 'Instrument Sans', system-ui, sans-serif; min-height: 52px; width: 100%; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); margin: 4px 0; }
+button.go { background: linear-gradient(100deg, #f3e3c3, #fbf4e6 40%, #e6c3ae 70%, #f0e0c0); color: #1b0c10; border: 0; } button:disabled { opacity: .5; } button:focus-visible { outline: 3px solid var(--foil); outline-offset: 2px; }
+.bar { height: 8px; border-radius: 4px; background: #2b171e; overflow: hidden; margin: 14px 0; } .bar span { display: block; height: 100%; width: 0; background: var(--foil); transition: width .2s; }
+#verdict { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 16px; margin: 16px 0; } #verdict strong { display: block; font-size: 20px; margin-bottom: 4px; } #verdict.ok strong { color: var(--ok); } #verdict.bad strong { color: var(--bad); }
+ol { list-style: none; padding: 0; margin: 12px 0; } li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 2px; border-bottom: 1px solid #2b171e; } li span:last-child { text-align: right; color: var(--dim); } li.bad span:last-child { color: var(--bad); } [hidden] { display: none !important; }
+</style></head><body><main>
+<h1>Phone test</h1>
+<p>This checks whether careful reading, the stronger text reader, runs well on this phone. It reads ten made-up pages in a row and takes a few minutes. Nothing of yours is used, and nothing is sent anywhere.</p>
+<p id="size">It downloads 13 MB the first time, so Wi-Fi is best. Keep this page open and the screen on.</p>
+<button class="go" id="go" type="button">Start the test</button>
+<div id="run" hidden><div class="bar"><span id="fill"></span></div><p id="now" role="status" aria-live="polite"></p></div>
+<div id="verdict" hidden role="status"><strong></strong><span></span></div>
+<ol id="list"></ol>
+<button id="copy" type="button" hidden>Copy the result</button>
+<button id="open" type="button" hidden>Open PDF Studio</button>
+</main>
+<script type="module">
+const $ = (s) => document.getElementById(s), KEY = 'pdfstudio.phonetest', N = 10, rows = [];
+const get = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }, put = (v) => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch { } };
+const row = (a, b, bad) => { rows.push(`${a}: ${b}`); const l = document.createElement('li'); if (bad) l.className = 'bad'; const x = document.createElement('span'), y = document.createElement('span'); x.textContent = a; y.textContent = b; l.append(x, y); $('list').append(l); };
+const verdict = (ok, head, text) => { const v = $('verdict'); v.hidden = false; v.className = ok ? 'ok' : 'bad'; v.children[0].textContent = head; v.children[1].textContent = text; rows.unshift(`RESULT: ${head} ${text}`); $('copy').hidden = false; $('open').hidden = !ok; $('run').hidden = true; $('go').hidden = false; $('go').disabled = false; $('go').textContent = 'Test again'; };
+const phone = () => { const u = navigator.userAgent, v = /OS (\d+)[_.](\d+)/.exec(u), s = /Version\/([\d.]+)/.exec(u); return `${/iPhone/.test(u) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : 'Computer'}${v ? `, iOS ${v[1]}.${v[2]}` : ''}${s ? `, Safari ${s[1]}` : ''}, screen ${screen.width} × ${screen.height} at ${devicePixelRatio}×`; };
+// left over: the phone shut this page down in the middle of a test
+{ const was = get(); if (was) { put(null); row('Phone', phone()); row('It got as far as', was.at); verdict(false, 'The phone closed the page.', `It ran out of memory ${was.page ? `while reading page ${was.page} of ${N}` : 'while starting the reader'}. Careful reading stays off here, and the usual reader goes on working.`); try { localStorage.setItem('pdfstudio.reader', 'stopped'); localStorage.removeItem('pdfstudio.reader.busy'); } catch { } } }
+const T = ['The bearing housing is pressed into the end plate before the seal kit is fitted.', 'Check the bore with a plug gauge and write the reading on the traveller, not on the part.', 'Invoice 20418 was paid on 14 March 2025; the balance of $1,286.40 is due in 30 days.', 'Hold test pressure at 3,000 psi for 60 seconds. A drop of more than 25 psi is a fail.', 'Bore 101.62  Rod 38.10  Stroke 609.6  Wall 12.70  Depth 0.125  Lot L2509-114', 'Please keep this copy for your records and return the signed page within ten business days.'];
+function page(n) { // a letter page at 200 dots an inch, out of focus and unevenly lit, a little different each time
+  const c = document.createElement('canvas'); c.width = 1700; c.height = 2200; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, 1700, 2200); g.fillStyle = '#25252a'; g.font = '30px "Arimo", Arial, sans-serif'; g.save(); g.rotate((n % 5 - 2) * 0.004);
+  for (let i = 0; i < 18; i++) { const t = T[(i + n) % T.length]; for (const [dx, a] of n % 2 ? [[0, 0.4], [1, 0.4], [2, 0.35]] : [[0, 1]]) { g.globalAlpha = a; g.fillText(t, 150 + dx, 220 + i * 100, 1400); } } g.restore(); const s = g.createLinearGradient(0, 0, 1700, 2200); s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(1, 'rgba(20,14,6,.45)'); g.fillStyle = s; g.fillRect(0, 0, 1700, 2200); return c;
+}
+const words = (s) => s.split(/\s+/).map(w => w.replace(/^[.,;:()]+|[.,;:()]+$/g, '')).filter(Boolean);
+const right = (lines, n) => { const have = words(lines.map(l => l.text).join(' ')), want = words(Array.from({ length: 18 }, (_, i) => T[(i + n) % T.length]).join(' ')); let k = 0; for (const w of want) { const i = have.indexOf(w); if (i >= 0) { have.splice(i, 1); k++; } } return k / want.length; };
+$('go').onclick = async () => {
+  $('go').disabled = true; $('go').hidden = true; $('list').textContent = ''; rows.length = 0; $('verdict').hidden = true; $('copy').hidden = $('open').hidden = true; $('run').hidden = false;
+  const now = (t, f) => { $('now').textContent = t; if (f != null) $('fill').style.width = (f * 100).toFixed(1) + '%'; }, sec = (t) => (t / 1000).toFixed(1) + ' s'; let lock = null; navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => { });
+  row('Phone', phone()); let R; const times = [], good = [];
+  try {
+    const { version } = await (await fetch('version.json', { cache: 'no-store' })).json(); R = await import(`./js/reader.js?v=${version}`); row('PDF Studio', version);
+    if (!R.supported) { verdict(false, 'This browser is too old for it.', 'The usual reader goes on working.'); return; }
+    let t = performance.now(); const had = await R.have(); put({ at: 'the download' }); await R.turnOn((f) => now(`Getting the reader… ${Math.round(f * 100)}%`, f * 0.2)); row('Download', had ? 'already here' : sec(performance.now() - t)); await document.fonts.load('30px "Arimo"').catch(() => { });
+    for (let i = 0; i < N; i++) {
+      put({ at: i ? `${i} of ${N} pages read` : 'starting the reader', page: i ? i + 1 : 0 }); now(i ? `Reading page ${i + 1} of ${N}…` : 'Starting the reader, then page 1…', 0.2 + 0.8 * i / N); t = performance.now(); const c = page(i), pic = R.snap(c); c.width = c.height = 0; const L = await R.read(pic); if (!L) throw new Error(R.lastError || 'the reader gave no answer'); const ms = performance.now() - t; times.push(ms); const q = right(L, i); good.push(q);
+      row(`Page ${i + 1}${i ? '' : ' (with the start)'}`, `${sec(ms)}, ${Math.round(q * 100)}% of the words right`, q < 0.9); if (!L.length) throw new Error('the pages came back empty');
+    }
+    R.stop(); put(null); const avg = times.slice(1).reduce((s, v) => s + v, 0) / (N - 1), q = good.reduce((s, v) => s + v, 0) / N; row('Memory used', `${R.memory} MB`); now('', 1);
+    verdict(q > 0.9, q > 0.9 ? 'It works on this phone.' : 'It runs, but reads badly here.', `${N} pages in a row, about ${(avg / 1000).toFixed(1)} seconds each, ${Math.round(q * 100)}% of the words right.${q > 0.9 ? ' Careful reading is now switched on in PDF Studio.' : ''}`); if (q <= 0.9) await R.turnOff();
+  } catch (e) { put(null); try { R?.stop(); await R?.turnOff(); } catch { } row('Stopped at', `${times.length} of ${N} pages`, true); row('Reason', String(e?.message || e), true); verdict(false, 'It does not run here.', 'Careful reading stays off, and the usual reader goes on working.'); }
+  finally { lock?.release?.().catch(() => { }); }
+};
+$('copy').onclick = async () => { const t = rows.join('\n'); try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Copied'; } catch { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); $('copy').textContent = 'Copied'; } setTimeout(() => { $('copy').textContent = 'Copy the result'; }, 2000); };
+$('open').onclick = () => { location.href = './'; };
+</script></body></html>

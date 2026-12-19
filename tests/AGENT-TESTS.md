@@ -5,14 +5,14 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.4.0** | **1.11.0** |
+| Version under test | **3.5.0** | **1.12.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
 
 ## 1. Your job and the rules
 
-- **This round: section 2c only**, then stop and report. The full plan is for a later round.
+- **This round: section 2d only**, then stop and report. The full plan is for a later round.
 - **Muse** (full round) tests the live sites in a real browser: sections 3 to 9, both apps.
 - **Gemini** (full round) tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
@@ -29,7 +29,7 @@ One block per failure, nothing for passes except the totals at the end:
 
 ```
 ID:        S-04
-App:       Studio 3.4.0
+App:       Studio 3.5.0
 Screen:    390 x 844, touch, Chrome 14x / Safari 26
 Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
 Steps:     1... 2... 3...
@@ -140,6 +140,44 @@ Part 3, **Muse**:
 | R-32 | `wide-sheet.xlsx` to PDF | All 26 columns are there, nothing cut off |
 | R-33 | Merge with the long-named PDF from `tests/files/` | One neat row, the name cut with "…" |
 | R-34 | N-12 again in Studio, with one tab, then with two | Work comes back each time |
+
+## 2d. Round 3: careful reading and better scans
+
+New in this version. Pictures for it in `tests/files/`: `blurred-page.jpg` (out of focus, poor light), `bent-page.jpg` (a page running into a spine), `finger-page.jpg` (fingers at both edges), `scanned-drawing.pdf`, `scan-form.pdf`. All invented.
+
+Part 1, both agents, both apps:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| C-01 | Photos to PDF with `blurred-page.jpg`, then Searchable (OCR), **Careful reading off** | Reads as before. Nothing is downloaded. It offers to read the page again carefully |
+| C-02 | The same page with **Careful reading on** | Gets 13 MB once, with a progress bar. At least 9 of 10 words right, 20418, $1,286.40 and 609.6 among them. `76.20`, written upwards, is found |
+| C-03 | After C-02: **Check … doubtful words** | Each word is shown as a cut-out of the page, numbers first. Correct one, tap ✓, then Search finds the corrected word |
+| C-04 | C-02 again after reloading with no connection | Works without the network |
+| C-05 | Press **Stop** during the download, and during the reading | Stops at once. Reading again works |
+| C-06 | Record the network while C-02 runs | Only the site's own address. No part of the page leaves the device |
+| C-07 | Careful reading on a clean page (`scan-form.pdf` turned into a picture, or a page of your own) | No word gets worse than without it. Report any that does |
+| C-08 | Edit text on the page read in C-02: tap a line, change a word, save, reopen | The line opens whole, the rest of the page is untouched |
+| S-30 | Scan edges or Photos on `bent-page.jpg` | The lines of text come out straight. No dark dashes at the top or foot |
+| S-31 | `finger-page.jpg` | Both fingers are gone, all the text is still there |
+| S-32 | Your own photo of a page with a coloured logo or stamp right at its edge | The logo stays |
+| S-33 | A blurred or shaken photo of a page | It says so, and offers to take it again (camera) or tells you (photo) |
+| S-34 | Ten ordinary pages of your own making, flat and sharp | Come out exactly as before: nothing bent, nothing painted over. Report how many of 10 |
+
+Part 2, **Gemini**, WebKit 26, 390 × 844, touch:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| W-01 | E-01 to E-07 again, 5 times each, tapping **at once** after the page opens | Every time as in Chrome: no “I” for a box line, white stays white on the black band, slanted words stay slanted |
+| W-02 | C-01 to C-05 | Same as in Chrome. Write down the time for a page and the memory |
+| W-03 | `phone-test.html` on the Studio site | Ends with “It works on this phone.” Report all its lines |
+
+Part 3, **Muse**, Vista:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| M-01 | R-03 again: close with unsaved work, open | The “Unsaved work found” box is **seen**, in front of the hills, light and dark |
+| M-02 | 10 balloons on `scanned-drawing.pdf`, three rounds, on and beside the dimensions | Report how many of 30 are right. 25.4 must never be 254 |
+| M-03 | A 250-letter name in Save | The message wraps inside the panel |
 
 ## 3. Scanner (test this hard)
 
@@ -321,11 +359,11 @@ Try to break it. Anything that loses work is severity 1.
 | A-09 | Fill the storage, then open and save | Saving still works. Recent may be dropped, the document may not |
 | A-10 | Scan 20 pages, change the corners of all 20, save, then measure memory | No steady climb. The browser does not reload the page by itself |
 
-## 12. For Harsh: 12 checks on the iPhone
+## 12. For Harsh: 15 checks on the iPhone
 
 No agent can do these for you, because they need your phone's real camera.
 
-1. Close both apps fully and open them again. The versions should be **3.4.0** and **1.11.0**.
+1. Close both apps fully and open them again. The versions should be **3.5.0** and **1.12.0**.
 2. Scan a page on **Original**. Does it look like what you saw in the camera?
 3. Scan the **same white page on a white table** three times. Count how often it finds the page.
 4. Scan a card on the carpet. Is the carpet gone?
@@ -337,5 +375,9 @@ No agent can do these for you, because they need your phone's real camera.
 10. Open the pages panel while the tools are open. Does only one stay?
 11. Edit a line, choose one word, change its font, then its size. Does the text stay open the whole time?
 12. With a document open, pull the screen down hard. Does your work stay?
+
+13. Open https://harsh3261.github.io/pdf-studio/phone-test.html and tap **Start the test**. Send the result with **Copy the result**.
+14. Turn on **Careful reading** (Searchable text) and read one of your own notes. How many words are wrong?
+15. Photograph a page of an open book. Do its lines come out straight?
 
 Write down pass or fail, and take a screenshot of anything odd. Cover any personal details in the screenshot first.

@@ -91,6 +91,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   if (url.pathname.endsWith('/version.json')) return; // always from the network
+  if (url.pathname.includes('/vendor/reader/') && !url.pathname.endsWith('.mjs')) return; // (kept by js/reader.js in a store of its own)
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
       .then(r => { if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put('./', copy)); } return r; })

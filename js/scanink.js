@@ -3,27 +3,31 @@
 // dark and how grainy the ink is. Words that were not changed are not retyped at all: they stay the scan's own pixels
 // (moved along when a word before them got longer). The new words are drawn in that ink. The result is a picture over the
 // cover, with the text itself written invisibly under it when saved – searchable, as on the rest of the scan.
-import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.4.1';
-import { frame, CANVAS_MAX, pagePic, freeCanvas, hexToRgb } from './lib.js?v=3.4.1';
+import { textLines, ocrLines, effView, S, cssFont, layoutLines, lineH, measure, ASC, FAMILIES, charOffsets, pageMeta } from './state.js?v=3.5.0';
+import { frame, CANVAS_MAX, pagePic, solid, easeMemory, freeCanvas, hexToRgb } from './lib.js?v=3.5.0';
 
 const CANDIDATES = ['sans', 'serif', 'mono', 'roboto', 'roboto-condensed', 'carlito', 'caladea', 'gelasio', 'open-sans', 'lato', 'source-sans-3', 'noto-sans', 'libre-franklin', 'pt-sans', 'eb-garamond', 'pagella', 'schola', 'bonum', 'adventor', 'montserrat', 'merriweather', 'dejavu-sans', 'inconsolata'];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 
 // ---- the page's picture under a box (page units), about 300 dpi, unturned ----
-async function crop(e, r) {
+async function crop(e, r, less = 1) {
+  const p = await crop0(e, r, less); if (!p || solid(p.c)) return p; freeCanvas(p.c); await easeMemory(); // (an empty canvas: tried again with more room, and smaller)
+  if (less > 0.4) return crop(e, r, less * 0.7); throw new Error('not enough memory to read the page’s picture');
+}
+async function crop0(e, r, less) {
   const base = !e.src && (e.objs || []).find(o => o.base && o.type === 'image' && !(o.rot || 0)), w = r[2] - r[0], h = r[3] - r[1];
   if (w < 1 || h < 1) return null;
   const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
   if (base) {
     const a = S.assets.get(base.asset); if (!a?.url) return null;
     const img = new Image(); img.src = a.url; await img.decode();
-    const R = base.rect, k = clamp(img.naturalWidth / (R[2] - R[0]), 1.5, 400 / 72);
+    const R = base.rect, k = clamp(img.naturalWidth / (R[2] - R[0]), 1.5, 400 / 72) * less;
     c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
     g.drawImage(img, (R[0] - r[0]) * k, (r[3] - R[3]) * k, (R[2] - R[0]) * k, (R[3] - R[1]) * k); img.src = '';
     return { c, g, k, r };
   }
   if (!e.src) return null;
-  const m = await pageMeta(e), k = Math.min(300 / 72, Math.sqrt(Math.min(CANVAS_MAX, 8e6) / (w * h))), vp = m.page.getViewport({ scale: k, rotation: 0 }), [x1, y1] = vp.convertToViewportPoint(r[0], r[3]), low = (v) => Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.floor(v), x = low(x1), y = low(y1); r = [r[0] + (x - x1) / k, r[1], r[2], r[3] + (y1 - y) / k]; // (cut on whole dots: a picture laid between two was drawn up to one aside, 3.4.0 – r: the place it really has)
+  const m = await pageMeta(e), k = Math.min(300 / 72, Math.sqrt(Math.min(CANVAS_MAX, 8e6) / (w * h))) * less, vp = m.page.getViewport({ scale: k, rotation: 0 }), [x1, y1] = vp.convertToViewportPoint(r[0], r[3]), low = (v) => Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.floor(v), x = low(x1), y = low(y1); r = [r[0] + (x - x1) / k, r[1], r[2], r[3] + (y1 - y) / k]; // (cut on whole dots: a picture laid between two was drawn up to one aside, 3.4.0 – r: the place it really has)
   c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await m.page.render({ canvasContext: g, viewport: vp, transform: [1, 0, 0, 1, -x, -y], annotationMode: 0 }).promise;
   return { c, g, k, r };

@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.4.1';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.4.1';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.5.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.5.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.4.1', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.5.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.4.1', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.5.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -167,6 +167,14 @@ export async function bytesOf(c, mime, q) {
 // the page as drawn, for reading colours, letters and box lines from it (3.4.1): null while it is not drawn yet. Safari takes longer, and a
 // quick tap read an empty canvas – white words in a black band came out dark, a form's box lines were taken for letters and wiped.
 export const pagePic = (pv) => !pv ? null : 'drawn' in pv ? (pv.drawn ? pv.sharp || pv.canvas : null) : pv.canvas || null;
+// short of memory, Safari hands back an empty canvas and says nothing (3.5.0): a page painted white is not white then but see-through. Asked once for each canvas.
+const firm = new WeakMap(); export const memory = { ease: null }; // (ease: lets go of the pages drawn that are not in view – set by the viewer)
+export function solid(c) {
+  if (!c?.width || !c.height) return false; if (firm.has(c)) return firm.get(c); let ok = true;
+  try { const g = c.getContext('2d', { willReadFrequently: true }); for (const [x, y] of [[0, 0], [c.width >> 1, c.height >> 1], [c.width - 1, c.height - 1]]) if (!g.getImageData(x, y, 1, 1).data[3]) ok = false; } catch { ok = false; }
+  firm.set(c, ok); return ok;
+}
+export async function easeMemory() { try { memory.ease?.(); } catch { } await new Promise(r => setTimeout(r, 160)); }
 export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 export const capScale = (w, h, scale, max = CANVAS_MAX) => (w * h * scale * scale > max ? Math.sqrt(max / (w * h)) * 0.998 : scale); // 0.998: rounding up the pixel size must not tip it over
 // Older browsers: minimal fallbacks for APIs the app relies on.
