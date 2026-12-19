@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>if (!/^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent)) document.querySelector('meta[name=viewport]').content += ', interactive-widget=resizes-content';/* (Safari does not know it and says so on every load) */</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PDF Studio">
@@ -19,7 +20,7 @@
   d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#ffffff' : '#150d10';
   d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
 </script>
-<link rel="stylesheet" href="css/app.css?v=3.5.0">
+<link rel="stylesheet" href="css/app.css?v=3.6.0">
 </head>
 <body>
 <div id="app">
@@ -117,6 +118,6 @@
 <input type="file" id="fileImages" accept="image/*" multiple hidden>
 <input type="file" id="fileScan" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileScanPick" accept="image/*" hidden>
-<script type="module" src="js/app.js?v=3.5.0"></script>
+<script type="module" src="js/app.js?v=3.6.0"></script>
 </body>
 </html>

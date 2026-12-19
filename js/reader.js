@@ -1,7 +1,7 @@
 // The stronger text reader (3.5.0): asked for once (13 MB, kept on this device), then it reads every scanned page a second time, beside the first
 // engine; ocrfuse.js makes one reading of the two. It runs in a worker of its own, one page at a time, and is ended afterwards so that its memory goes
 // back. If the browser ever shuts the page down while it reads (an iPhone short of memory), it is switched off by itself and the first engine goes on alone.
-import { setWords } from './ocrfuse.js?v=3.5.0';
+import { setWords } from './ocrfuse.js?v=3.6.0';
 const ON = 'pdfstudio.reader', BUSY = 'pdfstudio.reader.busy', STORE = 'reader.pdfstudio.1', BASE = new URL('../vendor/reader/', import.meta.url).href, VER = new URL(import.meta.url).search;
 const FILES = { wasm: ['ort.wasm.gz', 3799585], det: ['det.onnx.gz', 3600992], rec: ['rec.onnx.gz', 5437247], words: ['words.gz', 97668], chars: ['chars.json', 2565] };
 export const SIZE = Math.round(Object.values(FILES).reduce((s, f) => s + f[1], 0) / 1e6); // MB
@@ -13,16 +13,26 @@ export function state() { if (!supported) return 'none'; const s = get(ON); retu
 { const b = get(BUSY); if (b) { put(BUSY, null); if (Date.now() - +b < 864e5) put(ON, 'stopped'); } addEventListener('pagehide', () => { if (busy) put(BUSY, null); }); }
 let busy = false, files = null, w = null, ready = null, n = 0; const wait = new Map();
 const open = () => caches.open(STORE), urlOf = (f) => BASE + f[0];
-export async function have() { try { const c = await open(); for (const k in FILES) if (!(await c.match(urlOf(FILES[k])))) return false; return true; } catch { return false; } }
+// Where the files are kept on this device. A Safari after a reload was seen not to find them in the browser's cache and to ask for the download again – no
+// good without a connection (3.6.0, Gemini C-04). So: looked for twice there, and Safari keeps a second copy in the app's own storage.
+const DB = 'reader-files.pdfstudio', SAFARI = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+const own = (mode, fn) => new Promise((res, rej) => { let r; const t = setTimeout(() => rej(new Error('storage is busy')), 4000); try { r = indexedDB.open(DB, 1); } catch (e) { clearTimeout(t); rej(e); return; } r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onerror = () => { clearTimeout(t); rej(r.error); }; r.onsuccess = () => { clearTimeout(t); const d = r.result; try { const x = d.transaction('f', mode), q = fn(x.objectStore('f')); x.oncomplete = () => { d.close(); res(q?.result); }; x.onerror = x.onabort = () => { d.close(); rej(x.error); }; } catch (e) { d.close(); rej(e); } }; });
+async function kept(f) {
+  const u = urlOf(f); for (let i = 0; i < 2; i++) { try { const hit = await (await open()).match(u); if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === f[1]) return b; } } catch { } if (i === 0) await new Promise(r => setTimeout(r, 120)); if (!SAFARI) break; }
+  if (SAFARI) try { const v = await own('readonly', (s) => s.get(f[0])); if (v?.byteLength === f[1]) return new Uint8Array(v); } catch { }
+  return null;
+}
+async function keep(f, b) { try { await (await open()).put(urlOf(f), new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } })); } catch { } if (SAFARI) try { await own('readwrite', (s) => s.put(b.slice().buffer, f[0])); } catch { } }
+export async function have() { for (const k in FILES) if (!(await kept(FILES[k]))) return false; return true; }
 async function load(progress, signal) {
-  if (files) return files; const c = await open().catch(() => null), out = {}, total = Object.values(FILES).reduce((s, f) => s + f[1], 0); let got = 0;
+  if (files) return files; const out = {}, total = Object.values(FILES).reduce((s, f) => s + f[1], 0); let got = 0;
   for (const k in FILES) {
-    const f = FILES[k], u = urlOf(f), hit = await c?.match(u).catch(() => null); let b = hit ? new Uint8Array(await hit.arrayBuffer()) : null; if (b && b.length !== f[1]) b = null;
+    const f = FILES[k], u = urlOf(f); let b = await kept(f);
     if (!b) {
       const r = await fetch(u, { signal }); if (!r.ok) throw new Error('the stronger reader could not be downloaded'); const parts = []; let m = 0;
       if (r.body?.getReader) { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); m += value.length; progress?.(Math.min(1, (got + m) / total)); } } else { parts.push(new Uint8Array(await r.arrayBuffer())); m = parts[0].length; }
       b = new Uint8Array(m); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; } if (b.length !== f[1]) throw new Error('the download of the stronger reader was cut short');
-      await c?.put(u, new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => { });
+      await keep(f, b);
     }
     out[k] = b; got += f[1]; progress?.(got / total);
   }
@@ -31,7 +41,7 @@ async function load(progress, signal) {
 }
 // asked for: downloaded, tried once, and on from now
 export async function turnOn(progress, signal) { if (!supported) throw new Error('this browser cannot run it'); await load(progress, signal); navigator.storage?.persist?.().catch(() => { }); put(ON, '1'); }
-export async function turnOff(forget) { put(ON, null); stop(); files = null; if (forget) await caches.delete(STORE).catch(() => { }); }
+export async function turnOff(forget) { put(ON, null); stop(); files = null; if (forget) { await caches.delete(STORE).catch(() => { }); try { indexedDB.deleteDatabase(DB); } catch { } } }
 function ask(m, tr, part) { return new Promise((r, no) => { const id = ++n; wait.set(id, { r, no, part }); w.postMessage({ id, ...m }, tr || []); }); }
 async function start() {
   if (ready) return ready; const f = await load(); busy = true; put(BUSY, String(Date.now()));

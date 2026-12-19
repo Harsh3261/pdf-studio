@@ -1,26 +1,26 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as ScanInk from './scanink.js?v=3.5.0';
-import * as Symbols from './symbols.js?v=3.5.0';
-import * as Flow from './flow.js?v=3.5.0';
-import { pagePic, solid, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.5.0';
-import { S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.5.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.5.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.5.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.5.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.5.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.5.0';
-import * as Basics from './basics.js?v=3.5.0';
-import * as Recent from './recent.js?v=3.5.0';
-import * as Ocr from './ocr.js?v=3.5.0';
-import * as DocFonts from './docfonts.js?v=3.5.0';
-import * as UserFonts from './userfonts.js?v=3.5.0';
-import * as Marks from './marks.js?v=3.5.0';
-import * as DocInfo from './docinfo.js?v=3.5.0';
-import { icon } from './icons.js?v=3.5.0';
-import * as Remote from './remote.js?v=3.5.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.5.0';
-import { startScan, adjustPage } from './scan.js?v=3.5.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.5.0';
+import * as ScanInk from './scanink.js?v=3.6.0';
+import * as Symbols from './symbols.js?v=3.6.0';
+import * as Flow from './flow.js?v=3.6.0';
+import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.6.0';
+import { S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.6.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.6.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.6.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.6.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.6.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.6.0';
+import * as Basics from './basics.js?v=3.6.0';
+import * as Recent from './recent.js?v=3.6.0';
+import * as Ocr from './ocr.js?v=3.6.0';
+import * as DocFonts from './docfonts.js?v=3.6.0';
+import * as UserFonts from './userfonts.js?v=3.6.0';
+import * as Marks from './marks.js?v=3.6.0';
+import * as DocInfo from './docinfo.js?v=3.6.0';
+import { icon } from './icons.js?v=3.6.0';
+import * as Remote from './remote.js?v=3.6.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.6.0';
+import { startScan, adjustPage } from './scan.js?v=3.6.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.6.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -57,7 +57,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=3.5.0').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=3.6.0').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -71,19 +71,19 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=3.5.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=3.5.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=3.6.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=3.6.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
-    case 'compare': return import('./compare.js?v=3.5.0').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
+    case 'compare': return import('./compare.js?v=3.6.0').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
     case 'headfoot': return Marks.openHeaderFooter();
     case 'control': return Marks.openControl();
     case 'bookmarks': return DocInfo.openBookmarks();
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
-    case 'pdfa': return import('./pdfa.js?v=3.5.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=3.5.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=3.6.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=3.6.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -552,14 +552,17 @@ export function hiddenKnown(e) { // is the page's text the invisible words of a 
   looking.set(e.key, p); return p;
 }
 // can the page be read from its picture now (3.4.1)? Drawn, known to be a scan or not, and a scan's picture fine enough
-const readable = (pv) => pv.aside || !('drawn' in pv) || pv.drawn && (!pv.entry.src || pv.entry.hiddenText !== undefined && solid(pagePic(pv))) && !looking.has(pv.entry.key) && (!pv.entry.hiddenText || pv.fine);
-async function makeReadable(pv) { if (!(await pv.whenDrawn())) return false; const scan = await hiddenKnown(pv.entry).catch(() => false); pv.entry.hiddenText ??= false; if (scan) await pv.makeFine(); return true; }
+const readable = (pv) => pv.aside || !('drawn' in pv) || pv.drawn && (!pv.entry.src || pv.entry.hiddenText !== undefined && solid(pagePic(pv))) && !looking.has(pv.entry.key) && (!pv.entry.hiddenText || pv.fine && inked(pagePic(pv)));
+async function makeReadable(pv) { if (!(await pv.whenDrawn())) return false; const scan = await hiddenKnown(pv.entry).catch(() => false); pv.entry.hiddenText ??= false; if (scan) {
+    for (let i = 0; i < 4 && !inked(pv.canvas) && pv.el?.isConnected; i++) { await new Promise(r => setTimeout(r, 120 + 250 * i)); try { if (!pv.task) pv.meta?.page?.cleanup?.(); } catch { } await pv.render(true); await pv.whenDrawn(); } // (drawn without its picture: once more)
+    await pv.makeFine(); if (pv.sharp && !inked(pv.sharp)) { pv.dropFine(); await new Promise(r => setTimeout(r, 250)); await pv.makeFine(); }
+  } return true; }
 // tapped before that (a page still being drawn): opened as soon as it is – the last tap only, on the line that is there then
 let waitTap = 0;
-async function whenReadable(pv, x, y, L) {
+async function whenReadable(pv, x, y, L, off) { // (off: the touch was beside the line L – boxes there come first)
   const my = ++waitTap, e = pv.entry; await makeReadable(pv); if (my !== waitTap || inl || !V.textEditMode || !pv.el?.isConnected || viewFor(e.key) !== pv) return;
   if (!readable(pv)) { toast('This page is still being drawn – tap the line again in a moment.'); return; }
-  const ls = await linesOn(e); if (my !== waitTap || inl) return; pv.lines = ls;
+  const ls = await linesOn(e); if (my !== waitTap || inl) return; pv.lines = ls; if (off && editBoxesAt(pv, x, y)) return;
   const hit = L && ls.find(l => l.id === L.id && l.str === L.str) || ls.find(l => !(l.angle || 0) && x >= l.rect[0] - 1 && x <= l.rect[2] + 1 && y >= l.rect[1] - 1 && y <= l.rect[3] + 1);
   if (hit) editLine(pv, hit); else editBoxesAt(pv, x, y);
 }
@@ -570,7 +573,7 @@ async function viewOrDrawn(e, aside) {
   if (aside.has(e.key)) return aside.get(e.key);
   const meta = await pageMeta(e), vp = viewport(e, meta, Math.min(2, Math.sqrt(5e6 / Math.max(1, (meta.view[2] - meta.view[0]) * (meta.view[3] - meta.view[1]))))), c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
   const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  if (meta.page) await meta.page.render({ canvasContext: g, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
+  const scan = meta.page && await hiddenKnown(e).catch(() => false); for (let i = 0; meta.page && i < 4; i++) { await meta.page.render({ canvasContext: g, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise; if (!scan || inked(c)) break; await new Promise(r => setTimeout(r, 150 + 250 * i)); }
   const q = { entry: e, key: e.key, meta, vp, canvas: c, renderCount: 1, aside: true, lines: await linesOn(e), vpRect: (r) => { const z = vp.convertToViewportRectangle(r); return [Math.min(z[0], z[2]), Math.min(z[1], z[3]), Math.max(z[0], z[2]), Math.max(z[1], z[3])]; } };
   aside.set(e.key, q); return q;
 }
@@ -848,7 +851,7 @@ function editComb(pv, L, comb) {
   const had = e.objs.find(z => z.comb && z.lineIds?.includes(L.id)); if (had) return openText(had, pv);
   // what stands in each box, as far as the scan's reading tells (a box line read as l, I or | is none)
   const at = new Array(n).fill(''); for (const l of mine) { const off = charOffsets(l); [...l.str].forEach((c, i) => { if (!c.trim() || /[|[\]{}]/.test(c)) return; const x = ((off[i] ?? l.x) + (off[i + 1] ?? l.x + l.w)) / 2, j = B.findIndex((b, q) => q < n && x >= b[0] && x < B[q + 1][0]); if (j < 0) return; const bar = /[lI1!]/.test(c); if (!at[j] || /[lI1!]/.test(at[j]) && !bar) at[j] = c; }); }
-  const { ink } = sampleColors(pv, [box[0] + 1.5, box[1] + 2, Math.min(box[2], box[0] + comb.pitch * 6), box[3] - 2]);
+  let { ink, cover: under } = sampleColors(pv, [box[0] + 1.5, box[1] + 2, Math.min(box[2], box[0] + comb.pitch * 6), box[3] - 2]); { const l = (h) => parseInt(h.slice(1, 3), 16) * 0.3 + parseInt(h.slice(3, 5), 16) * 0.59 + parseInt(h.slice(5, 7), 16) * 0.11; if (Math.abs(l(ink) - l(under)) < 70) ink = l(under) > 128 ? '#1e1e20' : '#ffffff'; else if (l(ink) > 200) ink = under; } // (mostly paper there: the letters stood white on white for a moment, until measured)
   const full = ScanInk.boxesFilled(pv, B);
   { const ls = mine.slice().sort((a, b) => a.x - b.x).flatMap(l => [...l.str].filter(c => c.trim() && !/[|[\]{}lI1!]/.test(c))), fi = full?.map((f, i) => f ? i : -1).filter(i => i >= 0) || []; if (ls.length && ls.length === fi.length) { at.fill(''); fi.forEach((i, n) => { at[i] = ls[n]; }); } } // (as many letters as filled boxes: in order)
   let text = at.map((c, i) => full && !full[i] ? ' ' : c || (full?.[i] ? (mine.length ? 'l' : '·') : ' ')).join('').replace(/\s+$/, '').replace(/(?<=[a-z])I(?=[a-z]|$)/g, 'l').replace(/(?<=^\S)I(?=[a-z])/, 'l'); // (· : a letter is there, not read)
@@ -861,10 +864,18 @@ export function editBoxesAt(pv, x, y) {
   if (!readable(pv)) { if (!inl) whenReadable(pv, x, y); return; }
   if (inl || !pv.entry.hiddenText && !pv.entry.ocr && pv.entry.src) return;
   const had = pv.entry.objs.find(z => z.comb && x > z.rect[0] && x < z.rect[2] && y > z.rect[1] && y < z.rect[3]); if (had) { openText(had, pv); return; }
-  const L = { id: 'B' + Math.round(x * 10) + '_' + Math.round(y * 10), str: '', x: x - 3, y: y - 3, w: 6, size: 10, angle: 0, rect: [x - 3, y - 4, x + 3, y + 4] }, c = combAt(pv, L); if (c && y > c.bars[0][1] - 2 && y < c.bars[0][2] + 2) { const l = (pv.lines || []).find(l => !(l.angle || 0) && Math.abs((l.rect[1] + l.rect[3]) / 2 - y) < 8 && l.x + l.w / 2 > c.bars[0][0] && l.x + l.w / 2 < c.bars.at(-1)[0]); editComb(pv, l || L, c); }
+  const L = { id: 'B' + Math.round(x * 10) + '_' + Math.round(y * 10), str: '', x: x - 3, y: y - 3, w: 6, size: 10, angle: 0, rect: [x - 3, y - 4, x + 3, y + 4] }, c = combAt(pv, L); if (!(c && y > c.bars[0][1] - 2 && y < c.bars[0][2] + 2)) return false; { const l = (pv.lines || []).find(l => !(l.angle || 0) && Math.abs((l.rect[1] + l.rect[3]) / 2 - y) < 8 && l.x + l.w / 2 > c.bars[0][0] && l.x + l.w / 2 < c.bars.at(-1)[0]); editComb(pv, l || L, c); return true; }
+}
+// where the finger really came down (3.6.0): a phone gives a tap to the nearest thing that can be tapped. Right after a form was opened, with its rows of boxes not
+// found yet, a tap in the boxes of “Phone number” went to the label above them
+let down = null; if (typeof document !== 'undefined') document.addEventListener('pointerdown', (ev) => { down = ev.isPrimary === false ? null : { x: ev.clientX, y: ev.clientY, t: performance.now() }; }, { capture: true, passive: true });
+function beside(pv, L) { // the point of the page under the last touch, when it lies off this line
+  if (!down || performance.now() - down.t > 900 || !pv.entry.hiddenText && !pv.entry.ocr || !pv.vp || !pv.el) return null; const r = pv.el.getBoundingClientRect(); if (!r.width) return null;
+  const [x, y] = pv.vp.convertToPdfPoint((down.x - r.left) * pv.vp.width / r.width, (down.y - r.top) * pv.vp.height / r.height), m = 1.2; return x < L.rect[0] - m || x > L.rect[2] + m || y < L.rect[1] - m || y > L.rect[3] + m ? [x, y] : null;
 }
 export function editLine(pv, L) {
   const e = pv.entry;
+  { const p = beside(pv, L); if (p) { down = null; if (!readable(pv)) { whenReadable(pv, p[0], p[1], L, true); return; } if (editBoxesAt(pv, ...p)) return; } }
   if (!readable(pv)) { whenReadable(pv, (L.rect[0] + L.rect[2]) / 2, (L.rect[1] + L.rect[3]) / 2, L); return; }
   if (pictureWords(pv, L) && !(L.angle || 0)) { const c = combAt(pv, L); if (c) return editComb(pv, L, c); }
   // a line pushed down by an edit above (Flow): it is edited where it now is, never twice (a tap on its old place)
@@ -1820,7 +1831,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Word file…');
   try {
-    const W = await import('./word.js?v=3.5.0');
+    const W = await import('./word.js?v=3.6.0');
     const d = await W.pdfToDocx(await somePages(r, ask.idx), { plain: !ask.keep, onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const meta = d.pages ? `${d.pages} page${d.pages === 1 ? '' : 's'}${d.pageSize ? ' · ' + d.pageSize : ''}.` : '';
@@ -1835,7 +1846,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=3.5.0');
+    const X = await import('./toexcel.js?v=3.6.0');
     const d = await X.pdfToXlsx(await somePages(r, ask.idx), { numbers: ask.idx.map(i => i + 1), onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1890,7 +1901,7 @@ export async function offerUnlock(src, direct) {
 export async function unlockSource(src) {
   busy('Unlocking on this device…');
   try {
-    const { decryptPdf } = await import('./qpdf.js?v=3.5.0');
+    const { decryptPdf } = await import('./qpdf.js?v=3.6.0');
     const bytes = await decryptPdf(src.bytes, src.pw);
     await replaceSourceBytes(src, bytes);
     emit('all');
@@ -1952,7 +1963,7 @@ export function openSave(opts = {}) {
       let lockNote = opts._sanitize ? ' · sanitized' : '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=3.5.0');
+        const P = await import('./pdfa.js?v=3.6.0');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
@@ -1968,7 +1979,7 @@ export function openSave(opts = {}) {
       if (protOn()) {
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
-        try { const { protectPdf } = await import('./qpdf.js?v=3.5.0'); pr = await protectPdf(r.bytes, prot); }
+        try { const { protectPdf } = await import('./qpdf.js?v=3.6.0'); pr = await protectPdf(r.bytes, prot); }
         catch (pe) { if (my !== building) return; status.textContent = 'Could not add the protection: ' + pe.message; status.className = 'save-status err'; return; }
         if (my !== building) return;
         r.bytes = pr.bytes;
@@ -2080,7 +2091,7 @@ function openExport(focus = 'save') {
     const cp = el('div', { class: 'section', id: 'sec-compress' }, el('h3', { text: 'Compress' }));
     let level = 'medium';
     cp.append(el('div', { class: 'row' }, seg(Object.entries(COMPRESS).map(([k, v]) => [k, v.label]), level, (v) => { level = v; })));
-    cp.append(el('div', { class: 'note info', text: 'Balanced: re-encodes large JPEG photos (max 1800 px). Strong: max 1200 px, lower quality, and also converts large uncompressed-looking images to JPEG. Text and vector graphics are never rasterised. Results depend on the file – some PDFs are already compact.' }));
+    cp.append(el('div', { class: 'note info', text: 'Balanced: re-encodes large JPEG photos (max 1800 px). Strong: max 1200 px, lower quality, and also converts large uncompressed-looking images to JPEG. Scans: a scanned page of print is taken apart into ink and paper – the smallest, with sharp letters; photos go as in Strong. Text and vector graphics are never rasterised. Results depend on the file – some PDFs are already compact.' }));
     const cres = el('div', { class: 'result' });
     cp.append(el('div', { class: 'row' }, el('button', {
       type: 'button', class: 'btn primary', html: icon('compress') + '<span>Compress & download</span>', onclick: async () => {

@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.5.0';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.5.0';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.5.0';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.5.0';
-import * as ScanInk from './scanink.js?v=3.5.0';
-import * as Flow from './flow.js?v=3.5.0';
-import * as SH from './shapes.js?v=3.5.0';
-import * as UserFonts from './userfonts.js?v=3.5.0';
-import * as DocFonts from './docfonts.js?v=3.5.0';
-import * as Marks from './marks.js?v=3.5.0';
-import * as DocInfo from './docinfo.js?v=3.5.0';
-import * as Measure from './measure.js?v=3.5.0';
+import { SYMBOL_CHARS } from './symchars.js?v=3.6.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.6.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.6.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.6.0';
+import * as ScanInk from './scanink.js?v=3.6.0';
+import * as Flow from './flow.js?v=3.6.0';
+import * as SH from './shapes.js?v=3.6.0';
+import * as UserFonts from './userfonts.js?v=3.6.0';
+import * as DocFonts from './docfonts.js?v=3.6.0';
+import * as Marks from './marks.js?v=3.6.0';
+import * as DocInfo from './docinfo.js?v=3.6.0';
+import * as Measure from './measure.js?v=3.6.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -149,7 +149,7 @@ async function finishFonts(doc, cache) {
 }
 // (a light test: the shaper and its fonts are fetched only for text that needs them)
 const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
-let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.5.0').catch(e => { shP = null; throw e; });
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.6.0').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -388,7 +388,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.5.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.6.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -718,7 +718,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.5.0');
+        const TS = await import('./textstrip.js?v=3.6.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -935,7 +935,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=3.5.0'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=3.6.0'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);
@@ -989,8 +989,9 @@ async function redactAsPictures(doc, pdf, byPage, progress) {
 
 // ---------- image recompression ----------
 // Fit for email (2.45.0): steps from light to strong, tried in turn until the file is under the size asked for
-export const FIT_STEPS = [{ noOrig: true }, { max: 2400, q: 0.8 }, { max: 1800, q: 0.72 }, { max: 1500, q: 0.65, flate: true }, { max: 1200, q: 0.6, flate: true }, { max: 1000, q: 0.52, flate: true }, { max: 800, q: 0.45, flate: true }];
-export const COMPRESS = { medium: { max: 1800, q: 0.72, flate: false, label: 'Balanced' }, strong: { max: 1200, q: 0.6, flate: true, label: 'Strong' } };
+export const FIT_STEPS = [{ noOrig: true }, { max: 2400, q: 0.8 }, { max: 1800, q: 0.72 }, { max: 1500, q: 0.65, flate: true, layers: true }, { max: 1200, q: 0.6, flate: true, layers: true }, { max: 1000, q: 0.52, flate: true, layers: true }, { max: 800, q: 0.45, flate: true, layers: true }];
+// (layers: a scanned page of print is taken apart into ink and paper, layers.js – smaller than Strong, and its letters stay sharp, 3.6.0)
+export const COMPRESS = { medium: { max: 1800, q: 0.72, flate: false, label: 'Balanced' }, strong: { max: 1200, q: 0.6, flate: true, label: 'Strong' }, scan: { max: 1500, q: 0.6, flate: true, layers: true, label: 'Scans' } };
 function a85(u8) {
   const s = new TextDecoder('latin1').decode(u8).replace(/\s+/g, '').replace(/^<~/, '').replace(/~>.*$/, '');
   const out = []; let i = 0;
@@ -1013,6 +1014,24 @@ function ahx(u8) {
 async function inflate(bytes) {
   const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(ds).arrayBuffer());
+}
+// a picture of a page → a small form that draws it in layers: the paper, what is kept as it was, the faint marks, the ink (layers.js). null: not such a page, or not smaller
+async function layered(ctx, bitmap, W, H, was) {
+  const { takeApart, jbig2 } = await import('./layers.js?v=3.6.0'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
+  const px = g.getImageData(0, 0, W, H).data, q = takeApart(px, W, H, { sharp: W < 1900 ? 2 : 1 }), free = () => { c.width = c.height = 0; };
+  if (!q || q.share > 0.2 || q.share < 0.0004 || q.kept > 0.4 || q.soft > 0.56) { free(); return null; } // (a photo, an empty page, a page out of focus)
+  const jpg = async (w, h, put, Q) => { const k = document.createElement('canvas'); k.width = w; k.height = h; put(k.getContext('2d')); const b = await canvasToBytes(k, 'image/jpeg', Q); k.width = k.height = 0; return b; }, pic = (a) => (g) => g.putImageData(new ImageData(a.rgba, a.w, a.h), 0, 0);
+  const img = (data, w, h, extra) => ctx.register(PDFRawStream.of(ctx.obj({ Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ...extra }), data)), J = (w, h, data, more = {}) => img(data, w, h, { ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode', ...more }), mask = (bits, w, h) => { const b = jbig2(bits, w, h); size += b.length; return img(b, w, h, { ImageMask: true, BitsPerComponent: 1, Filter: 'JBIG2Decode' }); };
+  let size = 900; const X = {}, n = (v) => +v.toFixed(5), col = (v) => v.map(t => n(t / 255)).join(' '); let ops = '';
+  const bg = await jpg(q.bg.w, q.bg.h, pic(q.bg), 0.55), parts = []; size += bg.length;
+  for (const [x0, y0, x1, y1] of q.keep) { const b = await jpg(x1 - x0, y1 - y0, (k) => k.drawImage(c, -x0, -y0), 0.62); size += b.length; parts.push([x0, y0, x1, y1, b]); } free();
+  const fg = q.fg && await jpg(q.fg.w, q.fg.h, pic(q.fg), 0.7); if (fg) size += fg.length; if (size > was * 0.7) return null;
+  X.P = J(q.bg.w, q.bg.h, bg, { Interpolate: true }); ops += '/P Do\n';
+  parts.forEach(([x0, y0, x1, y1, b], i) => { X['K' + i] = J(x1 - x0, y1 - y0, b); ops += `q ${n((x1 - x0) / W)} 0 0 ${n((y1 - y0) / H)} ${n(x0 / W)} ${n(1 - y1 / H)} cm /K${i} Do Q\n`; });
+  if (q.faint) { X.F = mask(q.faint, W, H); ops += `${col(q.fcol)} rg /F Do\n`; }
+  const ink = mask(q.ink, q.IW, q.IH); if (q.one) { X.I = ink; ops += `${col(q.one)} rg /I Do\n`; } else { X.I = J(q.fg.w, q.fg.h, fg, { Mask: ink }); ops += '/I Do\n'; }
+  if (size > was * 0.7) return null; // (what was registered is swept away when the file is written)
+  const body = new TextEncoder().encode(ops); return { size, stream: PDFRawStream.of(ctx.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1], Resources: { XObject: X } }), body) };
 }
 async function recompressImages(doc, presetKey, warn) {
   const P = typeof presetKey === 'object' ? presetKey : COMPRESS[presetKey]; if (!P) return; // (a level of its own: Fit for email, 2.45.0)
@@ -1063,6 +1082,10 @@ async function recompressImages(doc, presetKey, warn) {
         }
         bitmap = await createImageBitmap(id);
       } else continue;
+      if (P.layers && Math.min(W, H) >= 900 && !d.get(N('SMask'))) { // a page of print: in layers, where it is one and that is smaller
+        const F = await layered(ctx, bitmap, W, H, obj.contents.length).catch((e) => { console.warn('layers', e); return null; });
+        if (F) { bitmap.close?.(); saved += obj.contents.length - F.size; done++; ctx.assign(ref, F.stream); await new Promise(r => setTimeout(r)); continue; }
+      }
       const k = Math.min(1, P.max / Math.max(W, H));
       const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
       const c = document.createElement('canvas'); c.width = w; c.height = h;

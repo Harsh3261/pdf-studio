@@ -3,23 +3,23 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.5.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.5.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.5.0';
-import { icon } from './icons.js?v=3.5.0';
-import { V, scrollToPage } from './viewer.js?v=3.5.0';
-import * as Reader from './reader.js?v=3.5.0';
-import { fuse } from './ocrfuse.js?v=3.5.0';
-import * as Prep from './ocrprep.js?v=3.5.0';
-import { updateChrome } from './app.js?v=3.5.0';
+import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.6.0';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.6.0';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.6.0';
+import { icon } from './icons.js?v=3.6.0';
+import { V, scrollToPage } from './viewer.js?v=3.6.0';
+import * as Reader from './reader.js?v=3.6.0';
+import { fuse, finish } from './ocrfuse.js?v=3.6.0';
+import * as Prep from './ocrprep.js?v=3.6.0';
+import { updateChrome } from './app.js?v=3.6.0';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.5.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.5.0', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.6.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.6.0', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -271,7 +271,8 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     take(list, false);
     const lp = await light; if (lp && !lines?.length) take(flat((await recog(lp, '11')).data), true);
     { const by = new Map(); for (const w of words) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }
-      for (const ln of by.values()) { ln.sort((a, b) => a.a[0] - b.a[0]); fixLine(ln.map(w => w.t)).forEach((t, i) => { ln[i].t = t; }); } }
+      for (const ln of by.values()) { const q = ln[ln.length >> 1], ux = q.b[0] - q.a[0], uy = q.b[1] - q.a[1]; ln.sort((a, b) => (a.a[0] - b.a[0]) * ux + (a.a[1] - b.a[1]) * uy); /* (along the line, also one that stands up) */ fixLine(ln.map(w => w.t)).forEach((t, i) => { ln[i].t = t; }); } }
+    if (lines?.length) finish(words);
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
   } finally { onProgress = null; freeCanvas(canvas); }
 }
@@ -418,11 +419,12 @@ async function cutWords(e, list, onCut) {
   } finally { freeCanvas(canvas); }
 }
 export function openDoubts(pages) {
-  const all = doubts(pages).sort((p, q) => /\d/.test(q.w.t) - /\d/.test(p.w.t) || S.pages.indexOf(p.e) - S.pages.indexOf(q.e) || p.i - q.i), SHOW = 60; if (!all.length) { toast('No doubtful words.'); return; }
+  const all = doubts(pages).sort((p, q) => /\d/.test(q.w.t) - /\d/.test(p.w.t) || S.pages.indexOf(p.e) - S.pages.indexOf(q.e) || p.i - q.i), STEP = 60; let SHOW = STEP; if (!all.length) { toast('No doubtful words.'); return; }
   let marked = false, gone = false; const mark = () => { if (!marked) { checkpoint(); marked = true; } };
   openSheet('Check the reading', (b) => {
-    const head = el('p', { class: 'hint', role: 'status' }), list = el('div', { class: 'col doubts' }), left = () => all.filter(x => !x.done).length;
-    const tell = () => { const n = left(); head.textContent = n ? `${n} word${n > 1 ? 's' : ''} to look at, numbers first. Fix what is wrong, or tap ✓ when it is right. The page itself does not change – this is the text that Search, Copy and Edit use.` : 'All checked.'; };
+    let at = 0; const head = el('p', { class: 'hint', role: 'status' }), list = el('div', { class: 'col doubts' }), left = () => all.filter(x => !x.done).length;
+    const rest = el('button', { type: 'button', class: 'btn wide', 'data-act': 'doubts-more', onclick: () => { SHOW += STEP; more(); tell(); } });
+    const tell = () => { const n = left(), later = all.length - at; rest.hidden = !later; rest.textContent = `Show the other ${later}`; head.textContent = n ? `${n} word${n > 1 ? 's' : ''} to look at, numbers first. Fix what is wrong, or tap ✓ when it is right. The page itself does not change – this is the text that Search, Copy and Edit use.${later ? ` (The first ${n - later} are shown; the other ${later} come as you go, or with the button below the list.)` : ''}` : 'All checked.'; };
     const settle = (it, t) => {
       const e = S.pages.find(p => p.key === it.e.key), w = e?.ocr?.words[it.i]; if (w && w.a[0] === it.w.a[0]) { mark(); const { d, alt, ...rest } = w; e.ocr = { ...e.ocr, words: e.ocr.words.map((q, i) => i === it.i ? { ...rest, t: t || w.t, c: Math.max(95, w.c) } : q) }; S.dirty = true; emit('pages'); updateChrome(); }
       it.done = true; it.row.classList.add('done'); const nx = all.find(x => !x.done && x.row); setTimeout(() => { it.row.remove(); more(); tell(); if (nx && document.activeElement === document.body && !isTouch) nx.inp.focus(); }, 160);
@@ -432,11 +434,11 @@ export function openDoubts(pages) {
       inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); settle(it, inp.value.trim()); } });
       return it.row = el('div', { class: 'doubt', 'data-doubt': '' }, pic, el('div', { class: 'doubt-line' }, inp, ...(it.w.alt ? [el('button', { type: 'button', class: 'btn small', 'data-act': 'doubt-alt', title: 'The other reading', text: it.w.alt, onclick: () => { inp.value = it.w.alt; settle(it, it.w.alt); } })] : []), el('button', { type: 'button', class: 'btn small primary', 'data-act': 'doubt-ok', 'aria-label': `“${it.w.t}” is right`, text: '✓', onclick: () => settle(it, inp.value.trim()) })));
     };
-    let at = 0; const cuts = []; let cutting = false;
+    const cuts = []; let cutting = false;
     const cut = async () => { if (cutting) return; cutting = true; while (cuts.length && !gone) { const e = cuts[0].e, part = cuts.filter(x => x.e === e); cuts.splice(0, cuts.length, ...cuts.filter(x => x.e !== e)); await cutWords(e, part, (it, v) => { v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'The word on the page'); it.pic?.append(v); }).catch((err) => console.warn(err)); } cutting = false; };
     const more = () => { while (at < all.length && all.slice(0, at).filter(x => !x.done).length < SHOW) { const it = all[at++]; list.append(row(it)); cuts.push(it); } cut(); };
-    b.append(head, list, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn big wide', 'data-act': 'doubts-done', text: 'Done', onclick: () => closeSheet() }), el('button', { type: 'button', class: 'btn big wide', 'data-act': 'doubts-all', text: 'The rest is right', onclick: () => { for (const it of all) if (!it.done) { const e = S.pages.find(p => p.key === it.e.key), w = e?.ocr?.words[it.i]; if (w?.d) { mark(); e.ocr = { ...e.ocr, words: e.ocr.words.map((q, i) => { if (i !== it.i) return q; const { d, alt, ...r } = q; return r; }) }; } } S.dirty = true; emit('pages'); updateChrome(); closeSheet(); } })));
-    tell(); more();
+    b.append(head, list, rest, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn big wide', 'data-act': 'doubts-done', text: 'Done', onclick: () => closeSheet() }), el('button', { type: 'button', class: 'btn big wide', 'data-act': 'doubts-all', text: 'The rest is right', onclick: () => { for (const it of all) if (!it.done) { const e = S.pages.find(p => p.key === it.e.key), w = e?.ocr?.words[it.i]; if (w?.d) { mark(); e.ocr = { ...e.ocr, words: e.ocr.words.map((q, i) => { if (i !== it.i) return q; const { d, alt, ...r } = q; return r; }) }; } } S.dirty = true; emit('pages'); updateChrome(); closeSheet(); } })));
+    more(); tell();
   }, { kind: 'doubts', onClose: () => { gone = true; } });
 }
 // after a camera scan: offer to make the new pages searchable

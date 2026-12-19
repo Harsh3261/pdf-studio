@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.5.0';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.5.0';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.6.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.6.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.5.0', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.6.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.5.0', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.6.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -173,6 +173,12 @@ export function solid(c) {
   if (!c?.width || !c.height) return false; if (firm.has(c)) return firm.get(c); let ok = true;
   try { const g = c.getContext('2d', { willReadFrequently: true }); for (const [x, y] of [[0, 0], [c.width >> 1, c.height >> 1], [c.width - 1, c.height - 1]]) if (!g.getImageData(x, y, 1, 1).data[3]) ok = false; } catch { ok = false; }
   firm.set(c, ok); return ok;
+}
+// Safari now and then draws a scanned page without its picture, at once after it was opened, and says nothing (3.6.0): paper, all white, with no scan on it. A tap read
+// that – a white patch over a black band, no boxes in a form. Is there anything on it? (looked at anew each time: the next drawing has it)
+export function inked(c) {
+  if (!c?.width || !c.height) return false;
+  try { const g = c.getContext('2d', { willReadFrequently: true }), n = Math.min(28, c.height); for (let i = 0; i < n; i++) { const d = g.getImageData(0, Math.min(c.height - 1, Math.floor((i + 0.5) * c.height / n)), c.width, 1).data; for (let x = 0; x < d.length; x += 4) if (d[x] < 225 || d[x + 1] < 225 || d[x + 2] < 225) return true; } return false; } catch { return false; }
 }
 export async function easeMemory() { try { memory.ease?.(); } catch { } await new Promise(r => setTimeout(r, 160)); }
 export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
