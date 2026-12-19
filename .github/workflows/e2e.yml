@@ -44,4 +44,4 @@ jobs:
       - run: |
           (cd ../.. && python3 -m http.server 8123 >/dev/null 2>&1 &)
           sleep 3
-          cd ../.. && PW=tests/e2e/webkit.mjs node tests/quicktap.mjs http://localhost:8123/ 5
+          cd ../.. && PW=./tests/e2e/webkit.mjs node tests/quicktap.mjs http://localhost:8123/ 5

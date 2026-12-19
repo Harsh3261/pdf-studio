@@ -2,7 +2,7 @@
 // Safari's engine, where both went wrong (W-01, C-04): GitHub runs it in WebKit on every update (.github/workflows/e2e.yml).
 // node tests/quicktap.mjs [base] [times]   ·   PW=<module> for another engine, e.g. PW=tests/e2e/webkit.mjs
 import { fileURLToPath, pathToFileURL } from 'node:url'; import path from 'node:path';
-const PW = process.env.PW, { chromium } = await import(PW ? (/^[./]/.test(PW) ? pathToFileURL(path.resolve(PW)).href : PW) : '/home/claude/deps/node_modules/playwright/index.mjs');
+const PW = process.env.PW, { chromium } = await import(PW ? (/^[./]|\.m?js$/.test(PW) ? pathToFileURL(path.resolve(PW)).href : PW) : '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || 'http://localhost:8080/', N = +process.argv[3] || 6, F = fileURLToPath(new URL('./files/scan-form.pdf', import.meta.url)), D = fileURLToPath(new URL('./files/blurred-page.jpg', import.meta.url));
 let good = 0, bad = 0; const ok = (c, m) => { c ? good++ : bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const b = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), ...(PW ? {} : { args: ['--no-sandbox'] }) });
