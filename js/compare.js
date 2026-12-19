@@ -3,11 +3,11 @@
 // pages are paired even when pages were added or removed, and each pair is overlaid: only in the older version red,
 // only in the newer one blue, unchanged grey. A comparison report (PDF) can be saved, and the changes can be added to
 // this document as comments. Nothing leaves the phone.
-import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=3.3.0';
-import { S, linesFromContent, lineSpans, checkpoint, emit } from './state.js?v=3.3.0';
-import { toast, modal, deliverFile } from './ui.js?v=3.3.0';
-import { icon } from './icons.js?v=3.3.0';
-import * as Remote from './remote.js?v=3.3.0';
+import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=3.3.1';
+import { S, linesFromContent, lineSpans, checkpoint, emit } from './state.js?v=3.3.1';
+import { toast, modal, deliverFile } from './ui.js?v=3.3.1';
+import { icon } from './icons.js?v=3.3.1';
+import * as Remote from './remote.js?v=3.3.1';
 
 export const RED = [214, 40, 40], BLUE = [31, 95, 214];
 const MAX_PAGES = 400;
@@ -28,15 +28,23 @@ export function wordsOf(lines, p, lineBase = 0) {
   return out;
 }
 // words of a whole document; a word broken by a line-end hyphen is joined back ("compa-" + "rison")
-export async function docWords(pdf, onPage) {
-  const words = [], pages = [];
-  let lineBase = 0;
+export const docWords = async (pdf, onPage) => wordsFrom(await docLines(pdf, onPage));
+async function docLines(pdf, onPage) {
+  const pages = [];
   for (let i = 0; i < pdf.numPages; i++) {
     const page = await pdf.getPage(i + 1);
     const lines = linesFromContent(await page.getTextContent());
     const vp = page.getViewport({ scale: 1 });
-    const ws = wordsOf(lines, i, lineBase); lineBase += lines.length;
-    pages.push({ w: vp.width, h: vp.height, words: ws.length, view: page.view.slice(), rotate: page.rotate || 0 });
+    pages.push({ w: vp.width, h: vp.height, lines, view: page.view.slice(), rotate: page.rotate || 0 });
+    page.cleanup();
+    onPage?.(i);
+  }
+  return pages;
+}
+function wordsFrom(pages) {
+  const words = []; let lineBase = 0;
+  for (const [i, pg] of pages.entries()) {
+    const ws = wordsOf(pg.lines, i, lineBase); lineBase += pg.lines.length; pg.words = ws.length;
     for (const w of ws) {
       const prev = words[words.length - 1];
       if (prev && prev.line !== w.line && /[A-Za-z]-$/.test(prev.t) && /^[a-z]/.test(w.t) && prev.line === w.line - 1) {
@@ -44,10 +52,24 @@ export async function docWords(pdf, onPage) {
       }
       words.push(w);
     }
-    page.cleanup();
-    onPage?.(i);
   }
   return { words, pages };
+}
+// A line retyped in an editor is written at the end of its page (3.3.1): the same page then read in another order, and one changed word was
+// told as a whole line gone, another added and the page number moved. The newer page's lines take the older one's order: each goes
+// where the same line was, or the line at the same place; lines that are new stay behind the one they follow.
+function orderLike(a, b) {
+  if (!a.length || !b.length || a.length > 3000 || b.length > 3000) return null;
+  const key = (L) => norm(L.str).replace(/\s+/g, ' ').trim(), taken = new Set(), rank = new Array(b.length).fill(-1);
+  const at = (L, M) => Math.abs(L.rect[0] - M.rect[0]) < 3 && Math.abs(L.y - M.y) < 2.5 && (L.angle || 0) === (M.angle || 0), by = new Map(), nb = new Map();
+  a.forEach((L, i) => { const k = key(L); by.has(k) ? by.get(k).push(i) : by.set(k, [i]); }); for (const L of b) nb.set(key(L), (nb.get(key(L)) || 0) + 1);
+  const take = (j, i) => { rank[j] = i; taken.add(i); };
+  b.forEach((L, j) => { const i = (by.get(key(L)) || []).find(x => !taken.has(x) && at(a[x], L)); if (i !== undefined) take(j, i); });
+  b.forEach((L, j) => { if (rank[j] >= 0) return; const k = key(L), c = by.get(k); if (c?.length === 1 && nb.get(k) === 1 && !taken.has(c[0])) take(j, c[0]); });
+  b.forEach((L, j) => { if (rank[j] >= 0) return; const i = a.findIndex((M, x) => !taken.has(x) && at(M, L)); if (i >= 0) take(j, i); });
+  let last = -1, right = true; for (const r of rank) if (r >= 0) { if (r < last) { right = false; break; } last = r; } if (right) return null; // (already the same order)
+  const runs = []; b.forEach((L, j) => { if (rank[j] >= 0 || !runs.length) runs.push({ r: rank[j], ls: [L] }); else runs.at(-1).ls.push(L); });
+  return runs.map((x, n) => ({ ...x, n })).sort((p, q) => p.r - q.r || p.n - q.n).flatMap(x => x.ls);
 }
 
 // ---------- diff ----------
@@ -260,8 +282,12 @@ export async function compareDocs(oldBytes, newBytes, { progress = () => { }, st
   if (stop()) return null;
   for (const D of [A, B]) { D.byPage = []; for (const w of D.words) for (const pg of w.pages || [w.p]) (D.byPage[pg] ??= []).push(w); }
   progress('Comparing the text…'); await new Promise(r => setTimeout(r, 0));
-  const dict = new Map(), ta = ids(A.words, dict), tb = ids(B.words, dict);
-  const regions = slide(diff(ta, tb), A.words, B.words, ta, tb);
+  const look = () => { const dict = new Map(), ta = ids(A.words, dict), tb = ids(B.words, dict); return slide(diff(ta, tb), A.words, B.words, ta, tb); };
+  let regions = look();
+  if (regions.length) { // (pages that go together, read in the same order)
+    let moved = false; for (const { a, b } of pairPages(A.words, B.words, pa.numPages, pb.numPages, regions, A.pages, B.pages)) { if (a === null || b === null) continue; const ls = orderLike(A.pages[a].lines, B.pages[b].lines); if (ls) { B.pages[b].lines = ls; moved = true; } }
+    if (moved) { Object.assign(B, wordsFrom(B.pages)); B.byPage = []; for (const w of B.words) for (const pg of w.pages || [w.p]) (B.byPage[pg] ??= []).push(w); regions = look(); }
+  }
   const changes = textChanges(A.words, B.words, regions);
   const pairs = pairPages(A.words, B.words, pa.numPages, pb.numPages, regions, A.pages, B.pages);
   for (let k = 0; k < pairs.length; k++) {
@@ -542,7 +568,7 @@ async function saveReport() {
   try {
     const bytes = await reportBytes(R, (i, n) => { if (say) say.textContent = `Making the report… page ${i + 1} of ${n}`; });
     if (say) say.textContent = was;
-    (await import('./panels.js?v=3.3.0')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
+    (await import('./panels.js?v=3.3.1')).offerFile(bytes, `${baseName(R.names[1])} - comparison.pdf`, 'application/pdf', '', 'Save the comparison report');
   } catch (e) { if (say) say.textContent = was; toast('The report could not be made: ' + (e.message || e), true); }
   finally { if (btn) btn.disabled = false; }
 }

@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.3.0';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.3.0';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.3.1';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.3.1';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.3.0', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.3.1', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.3.0', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.3.1', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -48,6 +48,12 @@ export async function idbTx(store, mode, fn, again = true) {
   return new Promise((res, rej) => { const st = t.objectStore(store); let out; Promise.resolve(fn(st)).then(v => { out = v; }); t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
 }
 export const idbReq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+// a name every phone and computer takes: what it cannot hold becomes a dash, and is told (bad); not longer than a file system allows
+export function safeName(raw, spare = 'document') {
+  const t = String(raw || '').trim(), bad = [...new Set(t.match(/[\\/:*?"<>|]/g) || [])]; let n = t.replace(/[\\/:*?"<>|]+/g, '-').replace(/[\x00-\x1f]/g, '').replace(/^\.+/, ''), long = false;
+  const size = (s) => new TextEncoder().encode(s).length; if (size(n) > 200) { long = true; const c = [...n]; while (size(c.join('')) > 200) c.pop(); n = c.join('').trimEnd(); }
+  return { name: n || spare, bad, long, note: [bad.length ? `A file name can’t hold ${bad.join(' ')} – a dash is used instead.` : '', long ? 'The name was too long for a file and was shortened.' : ''].filter(Boolean).join(' ') };
+}
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const uid = (p = 'o') => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);

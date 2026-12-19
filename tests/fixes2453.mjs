@@ -30,7 +30,7 @@ const errs = [];
   // a copy that holds no change: said so, not "with your changes"
   // (made by hand: the copy taken as if the page closed before any change was kept) – changed on the start screen
   await p.goto(BASE); await p.waitForSelector('[data-act="recover-restore"]', { timeout: 10000 });
-  await p.evaluate(() => { const v = JSON.parse(localStorage.getItem('pdfstudio.recoverLast') || 'null'); if (v) { v.edits = 0; v.t = Date.now() + 60000; v.state.pages[0].objs = []; localStorage.setItem('pdfstudio.recoverLast', JSON.stringify(v)); } });
+  await p.evaluate(() => { const key = Object.keys(localStorage).find(k => k.startsWith('pdfstudio.recoverLast')), v = JSON.parse(localStorage.getItem(key) || 'null'); if (v) { v.edits = 0; v.t = Date.now() + 60000; v.state.pages[0].objs = []; localStorage.setItem(key, JSON.stringify(v)); } });
   await p.reload(); await p.waitForSelector('[data-act="recover-restore"]', { timeout: 10000 }); await p.click('[data-act="recover-restore"]'); await p.waitForTimeout(1500);
   ok(/no changes had been kept yet/.test(await p.textContent('#toast')), `a copy with no change says so ("${(await p.textContent('#toast')).slice(0, 70)}…")`);
   await ctx.close(); }

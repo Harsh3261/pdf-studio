@@ -1,10 +1,10 @@
 // Quick Command Palette (Ctrl/⌘+K) and Keyboard Shortcuts modal (?) for PDF Studio.
-import { $, el } from './lib.js?v=3.3.0';
-import { icon } from './icons.js?v=3.3.0';
-import { modal } from './ui.js?v=3.3.0';
+import { $, el } from './lib.js?v=3.3.1';
+import { icon } from './icons.js?v=3.3.1';
+import { modal } from './ui.js?v=3.3.1';
 
 const SYNONYMS = {
-  '@ocr': 'searchable scan text reader tesseract',
+  '@ocr': 'searchable scan text reader tesseract recognise recognize read words',
   '@protect': 'password encrypt lock security aes',
   '@unlock': 'decrypt remove password restrictions',
   '@compress': 'shrink optimize reduce file size email',
@@ -69,6 +69,12 @@ export function initCommandUI(ctx) {
           run: () => ctx.launchTile(id),
         });
       }
+      // (typed for: the tools that work on an open document are found too, 3.3.1)
+      const have = new Set(ctx.tiles.map(t => t[1].toLowerCase()));
+      for (const tab of ctx.tabs) for (const [t, label, ic] of tab.tools) {
+        if (!t.startsWith('@') || have.has(label.toLowerCase())) continue; have.add(label.toLowerCase());
+        out.push({ id: `${tab.id}:${t}`, label, sub: `Open a file first – then it is under ${tab.label}`, tag: tab.label, ic, typed: true, kw: `${label} ${tab.label} ${t.replace('@', '')} ${SYNONYMS[t] || ''}`.toLowerCase(), run: () => ctx.open() });
+      }
     }
     const isLight = ctx.currentTheme() === 'light';
     out.push(
@@ -94,7 +100,7 @@ export function initCommandUI(ctx) {
     const q = inp.value.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
     const all = buildItems();
-    items = terms.length ? all.filter(it => terms.every(t => it.kw.includes(t))) : all;
+    items = terms.length ? all.filter(it => terms.every(t => it.kw.includes(t))) : all.filter(it => !it.typed);
     if (idx >= items.length) idx = 0;
     if (!items.length) {
       list.replaceChildren(el('div', { class: 'cmd-empty', text: `No tools matching “${q}”.` }));

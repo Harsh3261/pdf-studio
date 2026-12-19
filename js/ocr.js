@@ -3,21 +3,21 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.3.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.3.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.3.0';
-import { icon } from './icons.js?v=3.3.0';
-import { V, scrollToPage } from './viewer.js?v=3.3.0';
-import * as Prep from './ocrprep.js?v=3.3.0';
-import { updateChrome } from './app.js?v=3.3.0';
+import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.3.1';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.3.1';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.3.1';
+import { icon } from './icons.js?v=3.3.1';
+import { V, scrollToPage } from './viewer.js?v=3.3.1';
+import * as Prep from './ocrprep.js?v=3.3.1';
+import { updateChrome } from './app.js?v=3.3.1';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.3.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.3.0', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.3.1').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.3.1', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -349,12 +349,14 @@ export async function openOcr({ pages: only, auto = false } = {}) {
       body.replaceChildren(status, bar, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-stop', text: 'Stop', onclick: () => { st.stop = true; status.textContent = 'Stopping…'; st.abort?.(new Error('stopped')); stop(); } })));
       const results = new Map(); let failed = null;
       for (let i = 0; i < targets.length && !st.stop; i++) {
-        const e = targets[i], show = (f) => { const t = (i + f) / targets.length; bar.firstChild.style.width = (t * 100).toFixed(1) + '%'; status.textContent = `Reading page ${S.pages.indexOf(e) + 1}${targets.length > 1 ? ` (${i + 1} of ${targets.length})` : ''}… ${Math.round(t * 100)}%`; };
+        const e = targets[i], show = (f) => { const t = (i + f) / targets.length; bar.firstChild.style.width = (t * 100).toFixed(1) + '%'; status.textContent = `Reading page ${Math.max(0, S.pages.findIndex(p => p.key === e.key)) + 1}${targets.length > 1 ? ` (${i + 1} of ${targets.length})` : ''}… ${Math.round(t * 100)}%`; };
         show(0);
         try { results.set(e, await Promise.race([readPage(e, show), stopped])); }
         catch (err) { if (!st.stop) { failed = err; console.warn(err); } break; }
       }
       await stop(); st.running = false; // hand the engine's memory back
+      // (Undo while it read: the pages are other objects now – found again by their key, 3.3.1; “Page 0 was hard to read”)
+      for (const [e, r] of [...results]) { const now = S.pages.find(p => p.key === e.key); if (now !== e) { results.delete(e); if (now) results.set(now, r); } }
       if (results.size) { checkpoint(); for (const [e, r] of results) e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; S.dirty = true; emit('pages'); updateChrome(); }
       const words = [...results.values()].reduce((s, r) => s + r.words.length, 0), weak = [...results].filter(([, r]) => r.words.length && r.conf < 70).map(([e]) => S.pages.indexOf(e) + 1), none = [...results].filter(([, r]) => !r.words.length).map(([e]) => S.pages.indexOf(e) + 1);
       const msg = (results.size ? `Read ${results.size} page${results.size > 1 ? 's' : ''}: ${fmt(words)} word${words === 1 ? '' : 's'} found.` : 'Nothing was read.')
