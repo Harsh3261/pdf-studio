@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.4.1';
-import { drawMarks } from './marks.js?v=3.4.1';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.4.1';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.4.1';
+import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.5.0';
+import { drawMarks } from './marks.js?v=3.5.0';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.5.0';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.5.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -23,6 +23,8 @@ function trimCanvases(keep) {
   for (const v of live) { if (sum <= ALL_PIX * 0.8) break; if (v === keep || v.visible) continue; sum -= v.canvas.width * v.canvas.height; v.release(); }
 }
 let io;
+memory.ease = () => { for (const v of V.views.values()) if (!v.visible) { if (v.renderedScale) v.release(); } else if (v._fine) { freeCanvas(v._fine.c); v._fine = null; } };
+const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent);
 
 class PageView {
   constructor(entry) {
@@ -64,9 +66,9 @@ class PageView {
     return this.vp.convertToPdfPoint((clientX - r.left) * sx, (clientY - r.top) * sy);
   }
   vpRect(rect) { const r = this.vp.convertToViewportRectangle(rect); return [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]; }
-  async render(force) {
+  async render(force, less = 1) {
     if (!this.vp) return;
-    let scale = V.zoom * DPR();
+    let scale = V.zoom * DPR() * less;
     const base = this.vp.width / V.zoom * this.vp.height / V.zoom;
     if (base * scale * scale > MAX_PIX) scale = Math.sqrt(MAX_PIX / base);
     if (!force && Math.abs(this.renderedScale - scale) < 0.01 && this.renderedKey === this.renderKey()) return;
@@ -86,6 +88,7 @@ class PageView {
       clearTimeout(busyT); this.el.querySelector(':scope > .page-busy')?.remove();
       this.task = null; this.renderCount = (this.renderCount || 0) + 1; // (colours read from the canvas are read again)
     }
+    if (SAFARI && this.entry.src && !solid(c)) { freeCanvas(c); if (less > 0.5) { await easeMemory(); return this.render(true, less * 0.7); } console.warn('no memory to draw the page'); return; }
     c.className = 'pcanvas';
     if (V.dragging === this.key) { if (this._pending !== c) freeCanvas(this._pending); this._pending = c; this.renderedScale = scale; this.renderedKey = key; return; } // never swap the canvas under a finger
     const old = this.canvas; old.replaceWith(c); this.canvas = c; freeCanvas(old);
@@ -100,7 +103,7 @@ class PageView {
   }
   // drawn, as the page now is (3.4.1)
   get drawn() { return !this.entry.src || !!(this.renderedScale && this.canvas?.width && this.renderedKey === this.renderKey()); }
-  async whenDrawn(ms = 20000) { for (const t0 = Date.now(); !this.drawn && this.vp && Date.now() - t0 < ms;) { if (!this.task && !this.drawn) this.render(); await new Promise(r => setTimeout(r, 30)); } return this.drawn; }
+  async whenDrawn(ms = 20000) { if (this.drawn && this.entry.src && !solid(this.canvas)) { await easeMemory(); await this.render(true, 0.8); } for (const t0 = Date.now(); !this.drawn && this.vp && Date.now() - t0 < ms;) { if (!this.task && !this.drawn) this.render(); await new Promise(r => setTimeout(r, 30)); } return this.drawn; }
   // a scan is read from a picture fine enough for its thin lines: the one on screen, or – small on a plain screen – one drawn aside
   get fine() { return !this.entry.src || !this.vp || this.canvas.width / (this.vp.width / this.vp.scale) >= 2.05 || this._fine?.key === this.renderedKey; }
   get sharp() { return this._fine && this._fine.key === this.renderedKey ? this._fine.c : null; }
@@ -110,6 +113,7 @@ class PageView {
       const pts = this.vp.width / this.vp.scale * this.vp.height / this.vp.scale, vp = viewport(this.entry, this.meta, Math.min(2.4, Math.sqrt(MAX_PIX / pts)), V.tool === 'crop'), c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
       const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       try { await this.meta.page.render({ canvasContext: g, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise; } catch { freeCanvas(c); return; }
+      if (!solid(c)) { freeCanvas(c); await easeMemory(); return; }
       if (this.renderedKey !== key) { freeCanvas(c); return; } freeCanvas(this._fine?.c); this._fine = { key, c };
     })().finally(() => { this._fining = null; });
     this._fining = { key, p }; return p;

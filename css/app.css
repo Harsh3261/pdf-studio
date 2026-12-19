@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.4.1');
+@import url('fonts.css?v=3.5.0');
 :root {
   /* PDF Studio — champagne foil on damson (3.2.0). The app is a black with wine in it; one material carries the light: a champagne
      foil for the name, the main action and the edge of what is chosen, stamped on wine-dark satin. (Every text ≥ 4.5:1) */
@@ -1022,3 +1022,15 @@ body.night-pages .page { filter: invert(.91) hue-rotate(180deg) contrast(.96); }
 #cam .look-modes.more-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
 #cam .look-modes.more-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px); mask-image: linear-gradient(90deg, transparent, #000 44px); }
 #cam .look-modes.more-l.more-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
+
+/* careful reading, and the words worth a look (3.5.0) */
+label.chk { text-transform: none; letter-spacing: normal; color: var(--text); font-size: 14px; font-weight: 600; } .chk small { font-weight: 400; }
+.doubts { gap: 8px; }
+.doubt { border: 1px solid var(--line2); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 8px; background: var(--raised); }
+.doubt.done { opacity: .3; transition: opacity .15s; }
+.doubt-pic { background: #fff; border-radius: 8px; min-height: 60px; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+.doubt-pic canvas { max-width: 100%; height: auto; display: block; }
+.doubt-line { display: flex; gap: 8px; align-items: stretch; }
+.doubt-line .field { flex: 1 1 0; min-width: 0; font-size: 17px; }
+.doubt-line .btn { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doubt-line .btn.primary { flex: none; }

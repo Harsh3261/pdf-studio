@@ -1,0 +1,5 @@
+The stronger text reader.
+- PP-OCRv6 small text detection and recognition models, (c) PaddlePaddle Authors / Baidu, Apache License 2.0 (https://github.com/PaddlePaddle/PaddleOCR); ONNX files by RapidOCR (Apache License 2.0). Changed here: weights stored in half precision / 8 bits, and the output limited to Latin and Greek letters and symbols.
+- ONNX Runtime Web, (c) Microsoft Corporation, MIT License (https://github.com/microsoft/onnxruntime).
+- words.gz: from SCOWL (see WORDS-LICENSE.txt).
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

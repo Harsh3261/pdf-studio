@@ -3,31 +3,35 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas } from './lib.js?v=3.4.1';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.4.1';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.4.1';
-import { icon } from './icons.js?v=3.4.1';
-import { V, scrollToPage } from './viewer.js?v=3.4.1';
-import * as Prep from './ocrprep.js?v=3.4.1';
-import { updateChrome } from './app.js?v=3.4.1';
+import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.5.0';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.5.0';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.5.0';
+import { icon } from './icons.js?v=3.5.0';
+import { V, scrollToPage } from './viewer.js?v=3.5.0';
+import * as Reader from './reader.js?v=3.5.0';
+import { fuse } from './ocrfuse.js?v=3.5.0';
+import * as Prep from './ocrprep.js?v=3.5.0';
+import { updateChrome } from './app.js?v=3.5.0';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.4.1').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.4.1', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.5.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.5.0', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
   })).then(w => { up = true; pulse?.(); return w; });
 }
+// is a word worth a look? Both readings did not agree on it, and it holds a number, or neither was sure of it
+const doubt = (t, w) => /[\p{L}\p{N}]/u.test(t) && (/\d/.test(t) ? w.confidence < 93 : w.confidence < 85);
 // Hand the engine's memory back. Never under a page still being read – by whoever asked for it: that read would wait for an
 // answer for ever (3.1.3: Edit's own reading ended and the panel stood at “Reading page 1… 100%”). Then the last one does it.
 export async function stop() {
   if (reading.size) { letGo = true; return; }
-  const w = wk; wk = null; psmNow = null; letGo = false; up = false;
+  const w = wk; wk = null; psmNow = null; letGo = false; up = false; Reader.stop();
   if (w) try { await (await w).terminate(); } catch { }
 }
 
@@ -60,8 +64,12 @@ async function looksBlank(e) {
 
 // ---- one page → upright canvas + mapping from canvas pixels back to page units ----
 async function pageImage(e) {
+  const r = await pageImage0(e); if (solid(r.canvas)) return r; freeCanvas(r.canvas); await easeMemory();
+  const q = await pageImage0(e, 0.7); if (solid(q.canvas)) return q; freeCanvas(q.canvas); throw new Error('this page is too large to read on this device right now');
+}
+async function pageImage0(e, less = 1) {
   const rot = (((e.src ? (await pageMeta(e)).rotate : 0) + (e.rot || 0)) % 360 + 360) % 360;
-  const cap = (w, h, k) => Math.min(k, MAX_SIDE / Math.max(w, h), Math.sqrt(Math.min(CANVAS_MAX, 12e6) / (w * h)));
+  const cap = (w, h, k) => less * Math.min(k, MAX_SIDE / Math.max(w, h), Math.sqrt(Math.min(CANVAS_MAX, 12e6) / (w * h)));
   const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
   if (e.src) {
     const m = await pageMeta(e), vp0 = m.page.getViewport({ scale: 1, rotation: rot }), k = cap(vp0.width, vp0.height, DPI / 72), vp = m.page.getViewport({ scale: k, rotation: rot });
@@ -195,10 +203,11 @@ export function readPage(e, progress) {
 async function alive(work) {
   let quiet = 0, t = 0; pulse = () => { quiet = 0; };
   try {
-    return await Promise.race([work(pulse), new Promise((_, no) => { t = setInterval(() => { if (up && ++quiet >= 60) { const w = wk; wk = null; up = false; psmNow = null; w?.then(x => x.terminate()).catch(() => { }); no(new Error('it stopped answering – please try again')); } }, 1000); })]);
+    return await Promise.race([work(pulse), new Promise((_, no) => { t = setInterval(() => { if (up && ++quiet >= 100) { const w = wk; wk = null; up = false; psmNow = null; w?.then(x => x.terminate()).catch(() => { }); no(new Error('it stopped answering – please try again')); } }, 1000); })]);
   } finally { clearInterval(t); pulse = null; }
 }
 async function readNow(e, progress) {
+  let later = null;
   if (!e.src && !basePic(e) && !(e.objs || []).some(x => x.type === 'image' && x.asset && x.rect)) {
     progress?.(1);
     return { words: [], conf: 0 };
@@ -214,7 +223,8 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     // light words on a coloured or dark band (a white label on a purple button, 2.44.1): the engine reads the page as it
     // is and misses them, so the light pixels alone are read again as dark words on white – only where the page has
     // some light marks but is not mostly light paper (a plain scanned letter skips this and costs nothing more)
-    const light = lightMarks(canvas);
+    const light = lightMarks(canvas), pic = Reader.state() === 'on' ? Reader.snap(canvas) : null; // (the stronger reader's own picture of the page, 3.5.0)
+    if (pic && progress) { const p0 = progress; progress = (f) => p0(f * 0.5); onProgress = progress; later = (f) => p0(0.5 + f * 0.5); }
     freeCanvas(canvas);
     const recog = (img, psm) => { const job = (async () => { const w = await worker(); await dpiTo(w, dpi); await psmTo(w, psm); return w.recognize(img, {}, { text: true, blocks: true }); })(); return job; };
     const words = [], boxes = []; let line = 0;
@@ -224,13 +234,13 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
       let was = null, any = false;
       for (const w of list) {
         if (w.li !== was) { if (any) line++; was = w.li; any = false; }
-        const li = w.li, t = fixWord(w.text), { x0, y0, x1, y1 } = w.bbox; if (!t || w.confidence < 20) continue;
+        const li = w.li, t = w.base ? w.text : fixWord(w.text), { x0, y0, x1, y1 } = w.bbox; if (!t || w.confidence < 20) continue;
         if (skip && boxes.some(q => (x0 + x1) / 2 > q[0] && (x0 + x1) / 2 < q[2] && (y0 + y1) / 2 > q[1] && (y0 + y1) / 2 < q[3])) continue; // (read already)
         if (skip && w.confidence < 60) continue;
         const by = Math.min(y1, Math.max(y0, (li?.baseline?.y0 ?? y1) + ((li?.baseline?.y1 ?? y1) - (li?.baseline?.y0 ?? y1)) * ((x0 + x1) / 2 - (li?.baseline?.x0 ?? x0)) / Math.max(1, (li?.baseline?.x1 ?? x1) - (li?.baseline?.x0 ?? x0))));
-        const a = toPage(x0, by), b = toPage(x1, by), top = toPage(x0, y0), bot = toPage(x0, y1);
+        const a = w.base ? toPage(w.base[0], w.base[1]) : toPage(x0, by), b = w.base ? toPage(w.base[2], w.base[3]) : toPage(x1, by), top = w.base ? toPage(0, 0) : toPage(x0, y0), bot = w.base ? toPage(0, w.tall) : toPage(x0, y1);
         const r = (v) => Math.round(v * 100) / 100;
-        words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line });
+        words.push({ t, a: a.map(r), b: b.map(r), h: r(Math.hypot(top[0] - bot[0], top[1] - bot[1])), c: Math.round(w.confidence), l: line, ...(w.two === false && doubt(t, w) ? { d: 1, ...(w.alt && w.alt !== t ? { alt: w.alt } : {}) } : {}) });
         if (!skip) boxes.push([x0, y0, x1, y1]); any = true;
       }
       if (any) line++;
@@ -256,8 +266,10 @@ const pre = await Prep.prepare(even || canvas).catch((err) => { console.warn('oc
     list = Prep.points(list, pre);
     if (pre?.marks.length) { list = Prep.putBack(list, pre.marks); const first = new Map(); list.forEach((w, i) => { if (!first.has(w.li)) first.set(w.li, i); }); const at = list.map((w) => [first.get(w.li), w.bbox.x0, w]); at.sort((p, q) => p[0] - q[0] || (p[2].li === q[2].li && p[2].li ? p[1] - q[1] : 0)); list = at.map(x => x[2]); }
     if (pre) { pre.lab = pre.L = null; }
+    // the stronger reader's lines, made one with these words: where they differ the word is marked, with the other reading beside it
+    const lines = pic ? await Reader.read(pic, later) : null; if (lines?.length) list = fuse(list, lines);
     take(list, false);
-    const lp = await light; if (lp) take(flat((await recog(lp, '11')).data), true);
+    const lp = await light; if (lp && !lines?.length) take(flat((await recog(lp, '11')).data), true);
     { const by = new Map(); for (const w of words) { if (!by.has(w.l)) by.set(w.l, []); by.get(w.l).push(w); }
       for (const ln of by.values()) { ln.sort((a, b) => a.a[0] - b.a[0]); fixLine(ln.map(w => w.t)).forEach((t, i) => { ln[i].t = t; }); } }
     return { words, conf: words.length ? Math.round(words.reduce((s, w) => s + w.c, 0) / words.length) : 0 };
@@ -339,16 +351,28 @@ export async function openOcr({ pages: only, auto = false } = {}) {
       opts.push(['this', `This page (${S.pages.indexOf(cur) + 1})`]);
       if (!opts.some(o => o[0] === st.scope)) st.scope = opts[0][0];
       const g = el('div', { class: 'seg wrap', role: 'group' }, ...opts.map(([v, l]) => el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(st.scope === v), text: l, onclick: () => { st.scope = v; for (const x of g.children) x.setAttribute('aria-pressed', String(x.dataset.v === v)); } })));
-      body.append(g, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'ocr-run', html: icon('search') + '<span>Read text</span>', onclick: () => run() })));
+      const left = doubts().length;
+      body.append(g, careful(), ...(left ? [el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-check', html: icon('view') + `<span>Check ${left} doubtful word${left > 1 ? 's' : ''}</span>`, onclick: () => openDoubts() })] : []), el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'ocr-run', html: icon('search') + '<span>Read text</span>', onclick: () => run() })));
+    };
+    // careful reading: a second, stronger reader beside the usual one (3.5.0)
+    const careful = () => {
+      const s = Reader.state(); if (s === 'none') return ''; st.careful ??= s === 'on';
+      const c = el('input', { type: 'checkbox', 'data-act': 'ocr-careful' }); c.checked = !!st.careful; const note = el('small', { text: s === 'on' ? 'A second, stronger reader checks every word. A page takes a few seconds longer.' : s === 'stopped' ? 'Switched off: this browser closed the page the last time it ran (too little memory). You can try it again.' : `A second, stronger reader checks every word: far better on blurred, dark, small or handwritten text. Gets ${Reader.SIZE} MB the first time, then works offline. Nothing leaves this device.` });
+      c.onchange = () => { st.careful = c.checked; if (!c.checked) Reader.turnOff(); }; return el('label', { class: 'chk' }, c, el('span', {}, el('span', { text: 'Careful reading' }), note));
     };
     const run = async () => {
-      const targets = st.scope === 'given' ? only : st.scope === 'todo' ? todo : st.scope === 'all' ? pics : [cur];
+      const targets = st.again ? st.again : st.scope === 'given' ? only : st.scope === 'todo' ? todo : st.scope === 'all' ? pics : [cur];
       st.running = true; st.stop = false;
       // Stop ends the wait itself: a read the engine is shut down in the middle of never finishes on its own
       const stopped = new Promise((_, rej) => { st.abort = rej; }); stopped.catch(() => { });
       const bar = el('div', { class: 'ocr-bar' }, el('span')), status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite', text: 'Starting the text reader…' });
       body.replaceChildren(status, bar, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-stop', text: 'Stop', onclick: () => { st.stop = true; status.textContent = 'Stopping…'; st.abort?.(new Error('stopped')); stop(); } })));
-      const results = new Map(); let failed = null;
+      const results = new Map(); let failed = null, got = '';
+      if (st.careful && Reader.state() !== 'on') { // asked for, not here yet: fetched first (once)
+        const ab = new AbortController(); stopped.catch(() => ab.abort());
+        try { await Promise.race([Reader.turnOn((f) => { bar.firstChild.style.width = (f * 100).toFixed(1) + '%'; status.textContent = `Getting the stronger reader (${Reader.SIZE} MB, only this once)… ${Math.round(f * 100)}%`; }, ab.signal), stopped]); }
+        catch (err) { if (!st.stop) { console.warn(err); got = ` The stronger reader could not be fetched (${navigator.onLine === false ? 'no connection' : err.message || err}) – read with the usual one.`; } }
+      }
       for (let i = 0; i < targets.length && !st.stop; i++) {
         const e = targets[i], show = (f) => { const t = (i + f) / targets.length; bar.firstChild.style.width = (t * 100).toFixed(1) + '%'; status.textContent = `Reading page ${Math.max(0, S.pages.findIndex(p => p.key === e.key)) + 1}${targets.length > 1 ? ` (${i + 1} of ${targets.length})` : ''}… ${Math.round(t * 100)}%`; };
         show(0);
@@ -362,10 +386,14 @@ export async function openOcr({ pages: only, auto = false } = {}) {
       const words = [...results.values()].reduce((s, r) => s + r.words.length, 0), weak = [...results].filter(([, r]) => r.words.length && r.conf < 70).map(([e]) => S.pages.indexOf(e) + 1), none = [...results].filter(([, r]) => !r.words.length).map(([e]) => S.pages.indexOf(e) + 1);
       const msg = (results.size ? `Read ${results.size} page${results.size > 1 ? 's' : ''}: ${fmt(words)} word${words === 1 ? '' : 's'} found.` : 'Nothing was read.')
         + (st.stop && results.size < targets.length ? ` Stopped – ${targets.length - results.size} page${targets.length - results.size > 1 ? 's' : ''} not read.` : '')
+        + got + (Reader.state() === 'on' && Reader.lastError && results.size ? ' The stronger reader could not run this time; the usual one did the reading.' : '')
         + (failed ? ` The text reader failed: ${failed.message || failed}.` : '')
         + (none.length ? ` No text found on page${none.length > 1 ? 's' : ''} ${none.join(', ')}.` : '')
         + (weak.length ? ` Page${weak.length > 1 ? 's' : ''} ${weak.join(', ')} ${weak.length > 1 ? 'were' : 'was'} hard to read (blurred, small or faint text) – some words may be missed.` : '');
+      const unsure = doubts([...results.keys()]).length, low = [...results.values()].reduce((s, r) => s + r.words.filter(w => w.c < 78).length, 0), hard = weak.length || unsure > Math.max(6, words * 0.08) || low > Math.max(3, words * 0.12);
       body.replaceChildren(el('p', { class: 'hint ocr-result', text: msg }),
+        ...(hard && words && Reader.supported && Reader.state() !== 'on' ? [el('p', { class: 'hint', text: 'Careful reading does much better on pages like this: a second, stronger reader checks every word.' }), el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-careful-again', text: `Read again carefully (gets ${Reader.SIZE} MB, once)`, onclick: () => { st.careful = true; st.again = targets; run(); } })] : []),
+        ...(unsure ? [el('button', { type: 'button', class: 'btn big wide', 'data-act': 'ocr-check', html: icon('view') + `<span>Check ${unsure} doubtful word${unsure > 1 ? 's' : ''}</span>`, onclick: () => openDoubts([...results.keys()]) })] : []),
         ...(words ? [el('p', { class: 'hint', text: 'Search and Copy text now find these words; save to keep them in the PDF (searchable in any app). Undo removes them.' })] : []),
         el('div', { class: 'save-actions' },
           ...(words ? [el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'ocr-search', html: icon('search') + '<span>Search</span>', onclick: () => { closeSheet(); window.__pdfstudio?.Panels.action('search'); } })] : []),
@@ -375,6 +403,41 @@ export async function openOcr({ pages: only, auto = false } = {}) {
     b.append(body); intro();
     if (auto) run();
   }, { kind: 'ocr', onClose: () => { if (st.running) { st.stop = true; st.abort?.(new Error('stopped')); stop(); } } });
+}
+// ---- words worth a look (3.5.0): where the two readings differ, or neither was sure – numbers first ----
+export const doubts = (pages = S.pages) => pages.flatMap(e => (e.ocr?.words || []).map((w, i) => ({ e, w, i })).filter(x => x.w.d));
+// the word cut out of the page's picture, with a little of what is around it
+async function cutWords(e, list, onCut) {
+  const { canvas, toPage } = await pageImage(e);
+  try { // (page → picture: the other way round, from three points)
+    const o = toPage(0, 0), x = toPage(100, 0), y = toPage(0, 100), a = (x[0] - o[0]) / 100, b = (x[1] - o[1]) / 100, c = (y[0] - o[0]) / 100, d = (y[1] - o[1]) / 100, D = a * d - b * c, at = (p) => [((p[0] - o[0]) * d - (p[1] - o[1]) * c) / D, ((p[1] - o[1]) * a - (p[0] - o[0]) * b) / D], k = 1 / Math.hypot(a, b);
+    for (const it of list) {
+      const { w } = it, A = at(w.a), B = at(w.b), h = Math.max(8, w.h * k), t = Math.atan2(B[1] - A[1], B[0] - A[0]), len = Math.hypot(B[0] - A[0], B[1] - A[1]), padX = h * 2.2, W = len + 2 * padX, H = h * 2.1, z = Math.min(3, 60 / H * 1.6), v = document.createElement('canvas'); v.width = Math.min(900, Math.ceil(W * z)); v.height = Math.ceil(H * z);
+      const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, v.width, v.height); g.imageSmoothingQuality = 'high'; g.scale(z, z); g.translate(padX, h * 1.45); g.rotate(-t); g.drawImage(canvas, -A[0], -A[1]); g.rotate(t); g.strokeStyle = 'rgba(214,92,40,.9)'; g.lineWidth = 2 / z; g.strokeRect(-h * 0.12, -h * 1.12, len + h * 0.24, h * 1.48); onCut(it, v); await new Promise(r => setTimeout(r));
+    }
+  } finally { freeCanvas(canvas); }
+}
+export function openDoubts(pages) {
+  const all = doubts(pages).sort((p, q) => /\d/.test(q.w.t) - /\d/.test(p.w.t) || S.pages.indexOf(p.e) - S.pages.indexOf(q.e) || p.i - q.i), SHOW = 60; if (!all.length) { toast('No doubtful words.'); return; }
+  let marked = false, gone = false; const mark = () => { if (!marked) { checkpoint(); marked = true; } };
+  openSheet('Check the reading', (b) => {
+    const head = el('p', { class: 'hint', role: 'status' }), list = el('div', { class: 'col doubts' }), left = () => all.filter(x => !x.done).length;
+    const tell = () => { const n = left(); head.textContent = n ? `${n} word${n > 1 ? 's' : ''} to look at, numbers first. Fix what is wrong, or tap ✓ when it is right. The page itself does not change – this is the text that Search, Copy and Edit use.` : 'All checked.'; };
+    const settle = (it, t) => {
+      const e = S.pages.find(p => p.key === it.e.key), w = e?.ocr?.words[it.i]; if (w && w.a[0] === it.w.a[0]) { mark(); const { d, alt, ...rest } = w; e.ocr = { ...e.ocr, words: e.ocr.words.map((q, i) => i === it.i ? { ...rest, t: t || w.t, c: Math.max(95, w.c) } : q) }; S.dirty = true; emit('pages'); updateChrome(); }
+      it.done = true; it.row.classList.add('done'); const nx = all.find(x => !x.done && x.row); setTimeout(() => { it.row.remove(); more(); tell(); if (nx && document.activeElement === document.body && !isTouch) nx.inp.focus(); }, 160);
+    };
+    const row = (it) => {
+      const pic = el('div', { class: 'doubt-pic' }), inp = el('input', { class: 'field', value: it.w.t, 'aria-label': `Word on page ${S.pages.indexOf(it.e) + 1}`, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' }); it.inp = inp; it.pic = pic;
+      inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); settle(it, inp.value.trim()); } });
+      return it.row = el('div', { class: 'doubt', 'data-doubt': '' }, pic, el('div', { class: 'doubt-line' }, inp, ...(it.w.alt ? [el('button', { type: 'button', class: 'btn small', 'data-act': 'doubt-alt', title: 'The other reading', text: it.w.alt, onclick: () => { inp.value = it.w.alt; settle(it, it.w.alt); } })] : []), el('button', { type: 'button', class: 'btn small primary', 'data-act': 'doubt-ok', 'aria-label': `“${it.w.t}” is right`, text: '✓', onclick: () => settle(it, inp.value.trim()) })));
+    };
+    let at = 0; const cuts = []; let cutting = false;
+    const cut = async () => { if (cutting) return; cutting = true; while (cuts.length && !gone) { const e = cuts[0].e, part = cuts.filter(x => x.e === e); cuts.splice(0, cuts.length, ...cuts.filter(x => x.e !== e)); await cutWords(e, part, (it, v) => { v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'The word on the page'); it.pic?.append(v); }).catch((err) => console.warn(err)); } cutting = false; };
+    const more = () => { while (at < all.length && all.slice(0, at).filter(x => !x.done).length < SHOW) { const it = all[at++]; list.append(row(it)); cuts.push(it); } cut(); };
+    b.append(head, list, el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn big wide', 'data-act': 'doubts-done', text: 'Done', onclick: () => closeSheet() }), el('button', { type: 'button', class: 'btn big wide', 'data-act': 'doubts-all', text: 'The rest is right', onclick: () => { for (const it of all) if (!it.done) { const e = S.pages.find(p => p.key === it.e.key), w = e?.ocr?.words[it.i]; if (w?.d) { mark(); e.ocr = { ...e.ocr, words: e.ocr.words.map((q, i) => { if (i !== it.i) return q; const { d, alt, ...r } = q; return r; }) }; } } S.dirty = true; emit('pages'); updateChrome(); closeSheet(); } })));
+    tell(); more();
+  }, { kind: 'doubts', onClose: () => { gone = true; } });
 }
 // after a camera scan: offer to make the new pages searchable
 export async function offerAfterScan(keys) {

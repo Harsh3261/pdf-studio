@@ -51,6 +51,20 @@ for (const mobile of [false, true]) {
   }
   await ctx.close();
 }
+// short of memory, Safari hands back an empty canvas without a word: noticed, and drawn again
+{
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }), p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.waitForFunction(() => window.__pdfstudio); await open(p, F('scan-form.pdf')); await p.waitForTimeout(1200);
+  await p.evaluate(() => { const A = window.__pdfstudio, pv = A.V.views.get(A.S.pages[0].key), pg = pv.meta.page, r = pg.render.bind(pg); let n = 0; window.__empty = () => n; pv.canvas.width = pv.canvas.width; pg.render = (o) => { const t = r(o), bad = n++ % 2 === 0; return { promise: t.promise.then(() => { if (bad) { const g = o.canvasContext; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height); g.restore(); } }), cancel: () => t.cancel(), get separateAnnots() { return t.separateAnnots; } }; }; A.setTool('edittext'); });
+  await p.waitForTimeout(900); const at = async (x, y) => { const q = await p.evaluate(([x, y]) => { const { S, V } = window.__pdfstudio, pv = V.views.get(S.pages[0].key), [a, c] = pv.vp.convertToViewportPoint(x, y), r = pv.el.getBoundingClientRect(); return [r.left + a, r.top + c]; }, [x, y]); await p.mouse.click(...q); };
+  await at(66, 513); await p.waitForFunction(() => { const A = window.__pdfstudio; return A.S.pages[0].objs.find(o => o.id === A.S.editingId)?.comb; }, null, { timeout: 20000 }).catch(() => { }); const o = await editing(p); ok(o?.boxes === 30 && o.text === 'Martina', `a canvas that came back empty is noticed and drawn again (“${o?.text}”, ${o?.boxes} boxes)`);
+  await p.evaluate(() => { const t = document.querySelector('.inl-ed'); t?.focus(); t?.setSelectionRange(0, t.value.length); }); await p.keyboard.insertText('Samantha'); await p.waitForTimeout(400); await p.keyboard.press('Escape'); await p.waitForTimeout(600);
+  const s = await p.evaluate(async () => { const o = await window.__pdfstudio.save.buildPdf(); let t = ''; for (let i = 0; i < o.bytes.length; i += 8192) t += String.fromCharCode(...o.bytes.subarray(i, i + 8192)); return btoa(t); }); fs.writeFileSync(`${OUT}/e.pdf`, Buffer.from(s, 'base64'));
+  const d = +spawnSync('python3', ['-c', `import subprocess,sys
+from PIL import Image,ImageChops
+def pg(p,o): subprocess.run(['pdftoppm','-r','150','-png','-singlefile',p,o],stderr=subprocess.DEVNULL); return Image.open(o+'.png').convert('L')
+a,b=pg(sys.argv[1],'${OUT}/ea'),pg(sys.argv[2],'${OUT}/eb'); k=150/72; H=a.height; q=tuple(round(v) for v in (60*k,H-521*k,170*k,H-508*k)); h=ImageChops.difference(a.crop(q),b.crop(q)).histogram(); print(sum(h[60:])/sum(h))`, F('scan-form.pdf'), `${OUT}/e.pdf`], { encoding: 'utf8' }).stdout;
+  ok(d > 0.01, `…and the new letters are in the saved copy (${(d * 100).toFixed(1)}% of the row changed)`); await ctx.close();
+}
 // decimal points: a picture of numbers, read as a page
 {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }), p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.waitForFunction(() => window.__pdfstudio);

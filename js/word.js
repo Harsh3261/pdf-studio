@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip } from './lib.js?v=3.4.1';
-import { identifyFont } from './fontid.js?v=3.4.1';
-import { textRunsFor } from './save.js?v=3.4.1';
+import { PL, fontkit, makeZip } from './lib.js?v=3.5.0';
+import { identifyFont } from './fontid.js?v=3.5.0';
+import { textRunsFor } from './save.js?v=3.5.0';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -466,7 +466,7 @@ async function imageOf(page, id) {
 }
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.4.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.5.0');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = [1, 0, 0, 1, 0, 0]; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -622,8 +622,8 @@ async function lineColours(page, lines) {
   return out;
 }
 export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { // plain: words, lists and tables only, in one plain font
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.4.1');
-  const { linesFromContent, readOrder } = await import('./state.js?v=3.4.1');
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.5.0');
+  const { linesFromContent, readOrder } = await import('./state.js?v=3.5.0');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const media = [], warnings = [], body = [], extLinks = new Map();
   const linkRelId = (url) => { if (!extLinks.has(url)) extLinks.set(url, `rIdLink${extLinks.size + 1}`); return extLinks.get(url); };

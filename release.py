@@ -39,7 +39,8 @@ for root, dirs, fs in os.walk("."):
         continue
     for fn in fs:
         p = os.path.join(root, fn)[2:]
-        if p.endswith((".woff", ".ttf", ".md", ".py", ".zip")) or p in ("sw.js", "version.json", "sw.template.js", "release.py"):
+        if p.startswith("vendor/reader/") and not p.endswith(".mjs"): continue  # (13 MB, fetched only when asked for)
+        if p.endswith((".woff", ".ttf", ".md", ".py", ".zip")) or p in ("phone-test.html", "sw.js", "version.json", "sw.template.js", "release.py"):
             continue
         if p.endswith((".js", ".mjs")) and p.startswith(("js/", "vendor/")):
             p += STAMP
