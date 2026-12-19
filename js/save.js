@@ -731,7 +731,7 @@ export async function buildPdf(opts = {}) {
           strippedLines += r.removed; flowMoved = !!flowPlan;
           // a cover is needed only where the old letters could not all be taken out (or there were none to take: a
           // picture of text, outlined letters)
-          fixed.forEach((o, k) => { if (r.removedIn.has(k) && !r.keptIn.has(k) && !r.invisIn?.has(k)) needCover.delete(o); const fl = r.fillIn?.get(k); if (fl) srcFill.set(o, fl); });
+          fixed.forEach((o, k) => { if (r.removedIn.has(k) && !r.keptIn.has(k) && !r.invisIn?.has(k)) needCover.delete(o); const fl = r.fillIn?.get(k); if (fl && !e.hiddenText) srcFill.set(o, fl); }); // (a searchable scan's own words are invisible, and black: saved before its look was matched, white words on a black band came out black on black, 3.6.0)
           if (flowMoved) for (const o of te) if (o.moved) needCover.delete(o);
         }
       } catch (err) { console.warn('The page could not be rewritten (old text stays covered, moved lines retyped):', err); flowMoved = false; }
