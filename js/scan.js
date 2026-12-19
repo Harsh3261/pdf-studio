@@ -1,12 +1,12 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.3.0';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.3.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.3.0';
-import { icon } from './icons.js?v=3.3.0';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.3.0';
-import { scrollToPage } from './viewer.js?v=3.3.0';
-import * as Live from './livescan.js?v=3.3.0';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.3.1';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.3.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.3.1';
+import { icon } from './icons.js?v=3.3.1';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.3.1';
+import { scrollToPage } from './viewer.js?v=3.3.1';
+import * as Live from './livescan.js?v=3.3.1';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -79,6 +79,13 @@ const cardShaped = (q) => { const s = q.map((p, i) => Math.hypot(q[(i + 1) % 4][
 const cardOff = (q) => { const s = q.map((p, i) => Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1])), r = (s[0] + s[2]) / (s[1] + s[3]); return Math.abs(Math.log(Math.max(r, 1 / r) / 1.585)) + 0.5 * (Math.abs(Math.log(s[0] / s[2])) + Math.abs(Math.log(s[1] / s[3]))); }; // (how far from a card's shape)
 // (by its tint first: a shadow lying across the card and the rug is the stronger edge in brightness, and was taken for the card – 3.1.7)
 export function detectCard(img, faint = true) {
+  // (3.3.1) the portrait printed on a card has a card's shape too, and can be the stronger colour: a true card shape all round what was found is the card
+  const q = cardIn(img, faint), holds = (o, p) => o.every((a, i) => cross(a, o[(i + 1) % 4], p) >= -300);
+  if (q && area(q) > img.width * img.height * 0.3) return q;
+  for (const even of [true, false]) for (const o of quadByTint(img, MIN_CARD, even, true) || []) if (cardShaped(o) && cardOff(o) < 0.1 && (!q || area(o) > area(q) * 1.6 && q.every(p => holds(o, p)))) return o;
+  return q;
+}
+function cardIn(img, faint) {
   const seen = []; for (const even of [true, false]) { const q = quadByTint(img, MIN_CARD, even); if (q && cardShaped(q)) { if (cardOff(q) < 0.1) return q; seen.push(q); } }
   { const q = detectQuad(img, false, MIN_CARD); if (q && cardShaped(q)) seen.push(q); }
   const nearest = () => seen.reduce((b, q) => cardOff(q) < cardOff(b) - 0.03 ? q : b);
@@ -179,7 +186,8 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
 }
 // a card on something rough and just as light (an ID card on carpet, 3.1.4): brightness says nothing there – its grain drowns the
 // edge – but the tint does: how far each spot's colour, brightness left out, is from the colour around the frame's edge
-function quadByTint(img, min, even) { // even: the light divided out (a shadow over half of it: the tint there is weaker, not another one)
+function quadByTint(img, min, even, all) { // (all: what each split finds, not the first)
+  // even: the light divided out (a shadow over half of it: the tint there is weaker, not another one)
   const w = img.width, h = img.height, d = img.data, n = w * h, U = new Float32Array(n), V = new Float32Array(n);
   for (let i = 0, k = 0; i < n; i++, k += 4) { const y = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; const m = even ? 150 / Math.max(40, y) : 1; U[i] = (d[k + 2] - y) * m; V[i] = (d[k] - y) * m; }
   const r = Math.max(2, Math.round(Math.max(w, h) / 130)), u = boxBlur(U, w, h, r), v = boxBlur(V, w, h, r), us = [], vs = [];
@@ -188,6 +196,7 @@ function quadByTint(img, min, even) { // even: the light divided out (a shadow o
   const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; }, mu = med(us), mv = med(vs), g = new Uint8ClampedArray(n);
   for (let i = 0; i < n; i++) g[i] = Math.min(255, 5 * Math.hypot(u[i] - mu, v[i] - mv));
   const t = otsu(g); if (t < 25) return null;
+  if (all) return [t, t * 0.75, t * 0.55, t * 0.4].map(th => quadAt(g, w, h, th, min, true)).filter(Boolean);
   for (const th of [t, t * 0.75, t * 0.55]) { const q = quadAt(g, w, h, th, min); if (q) return q; }
   return null;
 }
@@ -204,7 +213,7 @@ function quadByColour(img, min) {
   for (const th of [t, 60, 35]) { const q = quadAt(g, w, h, th, min); if (q) return q; }
   return null;
 }
-function quadAt(g, w, h, t, min = 0.12) {
+function quadAt(g, w, h, t, min = 0.12, round) {
   const mask = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) mask[i] = g[i] > t ? 1 : 0;
   const lab = new Int32Array(w * h), stack = []; let best = null;
   for (let i = 0; i < mask.length; i++) {
@@ -239,8 +248,8 @@ function quadAt(g, w, h, t, min = 0.12) {
   for (let i = 0; i < 4; i++) {
     const a = o[i], b = o[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]); let nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
     if (((a[0] + b[0]) / 2 - mx) * nx + ((a[1] + b[1]) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; } // point away from the page's centre
-    let n = 0, pass = 0;
-    for (let t = 0.1; t <= 0.9; t += 0.04) { const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t, ox = px + nx * 3, oy = py + ny * 3; if (ox < 1 || oy < 1 || ox > w - 2 || oy > h - 2) continue; n++; if (at(px - nx * 3, py - ny * 3) - at(ox, oy) > 12) pass++; }
+    const d = round ? 3 + L * 0.013 : 3; let n = 0, pass = 0; // (round: a card's round corners – the four found points lie a little inside its sides, 3.3.1)
+    for (let t = 0.1; t <= 0.9; t += 0.04) { const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t, ox = px + nx * d, oy = py + ny * d; if (ox < 1 || oy < 1 || ox > w - 2 || oy > h - 2) continue; n++; if (at(px - nx * d, py - ny * d) - at(ox, oy) > 12) pass++; }
     if (n >= 8) { checked++; if (pass / n < 0.75) return null; }
   }
   return checked >= 2 ? o : null;
@@ -788,7 +797,8 @@ function cropStage() {
     const poly = document.createElementNS(svg.namespaceURI, 'polygon'); poly.setAttribute('class', 'scan-poly'); svg.append(poly);
     const handles = st.quad.map((_, i) => { const c = document.createElementNS(svg.namespaceURI, 'circle'); c.setAttribute('class', 'scan-h'); c.dataset.i = i; svg.append(c); return c; });
     const draw = () => { poly.setAttribute('points', st.quad.map(p => p.join(',')).join(' ')); const r = Math.max(W, H) * 0.028; handles.forEach((c, i) => { c.setAttribute('cx', st.quad[i][0]); c.setAttribute('cy', st.quad[i][1]); c.setAttribute('r', r); });
-      const bad = !pageLike(st.quad, W, H); next.classList.toggle('off', bad); next.setAttribute('aria-disabled', String(bad)); svg.classList.toggle('bad', bad); };
+      const bad = !pageLike(st.quad, W, H); next.classList.toggle('off', bad); next.setAttribute('aria-disabled', String(bad)); svg.classList.toggle('bad', bad); tell.textContent = bad ? 'These corners cross over or are too close together – put each one on its own corner of the page.' : st.found ? 'Page found. Drag a corner to adjust.' : 'Couldn’t find the page edges – drag the corners onto the page’s corners.'; tell.classList.toggle('warn-text', bad); };
+    const tell = el('p', { class: 'hint', role: 'status' });
     const next = el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-next', html: '<span>Straighten</span>' + icon('right'), onclick: () => { if (!pageLike(st.quad, W, H)) { toast('Those corners don’t make a page – move them onto the page’s corners.', true); return; } lookStage(); } });
     let drag = null;
     svg.addEventListener('pointerdown', (e) => { const t = e.target.closest?.('.scan-h'); const r = svg.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width * W, py = (e.clientY - r.top) / r.height * H;
@@ -798,7 +808,7 @@ function cropStage() {
     const lp = loupe(st.canvas); const end = () => { drag = null; lp.hide(); }; svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
     const gone = new MutationObserver(() => { if (!document.contains(svg)) { lp.remove(); gone.disconnect(); } }); gone.observe(document.body, { childList: true, subtree: true });
     box.append(el('div', { class: 'scan-frame' }, img, svg)); draw();
-    b.append(el('p', { class: 'hint', text: st.found ? 'Page found. Drag a corner to adjust.' : 'Couldn’t find the page edges – drag the corners onto the page’s corners.' }), box,
+    b.append(tell, box,
       kindControls((k) => { st.quad = autoQuad(); draw(); if (k === 'book') toast('Book: both facing pages framed – they become two pages.'); }, 'tg'), // (what it is: a book frames both pages – 2.44.9)
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', 'data-act': 'redetect', text: 'Detect again', onclick: () => { st.quad = autoQuad(); draw(); toast(st.found ? 'Page found.' : 'No clear page edge – set the corners by hand.', !st.found); } }),
@@ -850,7 +860,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.3.0'), St = await import('./state.js?v=3.3.0');
+  const Ocr = await import('./ocr.js?v=3.3.1'), St = await import('./state.js?v=3.3.1');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -859,7 +869,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.3.0'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.3.1'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -964,7 +974,7 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.3.0');
+  const { cornerEditor } = await import('./corners.js?v=3.3.1');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -1175,7 +1185,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.3.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.3.1').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

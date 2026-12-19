@@ -1,9 +1,9 @@
 // The corner editor (3.1.4: one for the camera's check step, the photos taken and Adjust scan): the whole picture with four corners to
 // drag onto the page's corners – a magnifier by the finger, arrow keys, “Whole picture”.
-import { el, svgEl, freeCanvas } from './lib.js?v=3.3.0';
-import { icon } from './icons.js?v=3.3.0';
-import { toast } from './ui.js?v=3.3.0';
-import { loupe, orderQuad } from './scan.js?v=3.3.0';
+import { el, svgEl, freeCanvas } from './lib.js?v=3.3.1';
+import { icon } from './icons.js?v=3.3.1';
+import { toast } from './ui.js?v=3.3.1';
+import { loupe, orderQuad } from './scan.js?v=3.3.1';
 
 export const quadArea = (q) => { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; };
 export const convex = (q) => { let sg = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4], z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); if (Math.abs(z) < 1e-9) return false; if (sg && Math.sign(z) !== sg) return false; sg = Math.sign(z); } return true; };
@@ -18,10 +18,11 @@ export function cornerEditor(host, { canvas, quad, done, closed }) {
   const names = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
   const dots = q.map((_, i) => el('button', { type: 'button', class: 'cam-adj-dot', 'data-corner': i, 'aria-label': `Move the ${names[i]} corner` }));
   stage.append(...dots);
+  const top = el('div', { class: 'cam-review-top', role: 'status' });
   const place = () => {
     poly.setAttribute('points', q.map(([x, y]) => `${x},${y}`).join(' '));
     dots.forEach((d, i) => { d.style.left = (q[i][0] / W * 100) + '%'; d.style.top = (q[i][1] / H * 100) + '%'; });
-    const bad = !(convex(q) && quadArea(q) > 0.02 * W * H); ok.classList.toggle('off', bad); ok.setAttribute('aria-disabled', String(bad));
+    const bad = !(convex(q) && quadArea(q) > 0.02 * W * H); ok.classList.toggle('off', bad); ok.setAttribute('aria-disabled', String(bad)); top.textContent = bad ? (convex(q) ? 'Too small for a page – drag the corners apart' : 'The corners cross over – put each on its own corner of the page') : 'Drag the corners onto the page’s corners'; top.classList.toggle('bad', bad);
   };
   const toImg = (e) => { const r = view.getBoundingClientRect(); return [Math.min(W, Math.max(0, (e.clientX - r.left) / r.width * W)), Math.min(H, Math.max(0, (e.clientY - r.top) / r.height * H))]; };
   const lp = loupe(canvas); // (the corner seen up close while it is dragged)
@@ -39,7 +40,7 @@ export function cornerEditor(host, { canvas, quad, done, closed }) {
     try { const qq = orderQuad(q.map(pt => pt.slice())); close(); done(qq); } catch (e) { toast('The page could not be straightened: ' + (e.message || e), true); }
   } });
   const pane = el('div', { class: 'cam-adjust', role: 'group', 'aria-label': 'Adjust the corners' },
-    el('div', { class: 'cam-review-top', text: 'Drag the corners onto the page’s corners' }), stage,
+    top, stage,
     el('div', { class: 'cam-row cam-review-acts' },
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-adjust-reset', text: 'Whole picture', onclick: () => { q = [[0, 0], [W, 0], [W, H], [0, H]]; place(); } }),
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-adjust-cancel', text: 'Cancel', onclick: close }), ok));

@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.3.0';
-import { icon } from './icons.js?v=3.3.0';
+import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.3.1';
+import { icon } from './icons.js?v=3.3.1';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -55,6 +55,16 @@ export function closeSheet(silent) {
 export const sheetOpen = (kind) => !$('#sheet').hidden && (!kind || $('#sheet').dataset.kind === kind);
 
 let tt;
+// A double tap on Delete deleted two pages (3.3.1): the second tap fell on the next page, or on the next row's own Delete. A second tap
+// at the same place within half a second is the same tap – for what takes away or adds a page, item or file, not for typing, zoom or arrows.
+const once = (b) => b.matches('.danger') || /(^|-)(del|delete|remove|discard)(-|$)/.test(b.dataset.act || '') || /^(Delete|Remove|Discard|Duplicate|Blank page|Insert blank)\b/i.test((b.getAttribute('aria-label') || b.textContent || '').trim());
+let lastOnce = null;
+addEventListener('click', (e) => {
+  if (!e.isTrusted) return; const b = e.target.closest?.('button'); if (!b || !once(b)) return;
+  const t = performance.now(), x = e.clientX, y = e.clientY;
+  if (lastOnce && t - lastOnce.t < 500 && Math.hypot(x - lastOnce.x, y - lastOnce.y) < 40) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  lastOnce = { t, x, y };
+}, true);
 export function toast(msg, err) {
   const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('on');
   clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); }, err ? 5200 : 2600);

@@ -5,16 +5,16 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.3.0** | **1.10.0** |
+| Version under test | **3.3.1** | **1.10.1** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
 
 ## 1. Your job and the rules
 
-- **Both start with section 2b**, the newest work. It has not been tested by anyone outside yet.
-- **Muse** then tests the live sites in a real browser: sections 3 to 9, both apps.
-- **Gemini** then tests from the repos: section 10, then section 11 (attack tests).
+- **This round: section 2c only**, then stop and report. The full plan is for a later round.
+- **Muse** (full round) tests the live sites in a real browser: sections 3 to 9, both apps.
+- **Gemini** (full round) tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
 - **Use only the sample files, or files you make yourself.** Never use a real ID, tax form, bank statement or company document, and never put one in a report.
 - **Before you start**, check the version at the bottom of the start screen. If it is older than the table above, reload once and check again. Do not test an old version.
@@ -29,7 +29,7 @@ One block per failure, nothing for passes except the totals at the end:
 
 ```
 ID:        S-04
-App:       Studio 3.3.0
+App:       Studio 3.3.1
 Screen:    390 x 844, touch, Chrome 14x / Safari 26
 Severity:  1 data loss or wrong file | 2 feature broken | 3 looks wrong | 4 wording
 Steps:     1... 2... 3...
@@ -46,7 +46,9 @@ End with: `Studio: 00 passed, 00 failed, 00 not run` and the same for Vista. **A
 
 Already in the app: **From Link / Drive → Try a sample** (Text PDF, 5 pages; Form PDF; Word document). In the repos: `samples/`.
 
-Make these yourself:
+**Ready-made, all invented:** `tests/files/` in both repos, or https://harsh3261.github.io/pdf-studio/tests/files/ plus the name: `nine.pdf`, `locked.pdf`, `broken.pdf`, `photo-card.jpg`, `drawing.pdf`, `scanned-drawing.pdf` (no text layer), `wide-sheet.xlsx`, and one PDF with a very long name.
+
+Make the others yourself:
 
 | Name | What it is |
 |---|---|
@@ -82,6 +84,49 @@ Sample file, made up and safe: `tests/mixed-fonts.pdf` in both repos, or https:/
 | N-14 | Scan or pick photos of a spiral notebook, and of a page with a shadow across it | The edge follows the paper, not the shadow or the spiral. Report how many of 10 were right |
 | N-15 | Scan 4 pages of the same notebook | All four pages come out the same size |
 | N-16 | Both apps, light and dark, at 390 and 1280 px | The new colours are used everywhere. No leftover blue, no text that is hard to read |
+
+## 2c. Round 2: the fixes, and what was skipped
+
+**Not bugs, please do not report them again:**
+- Save opens a panel first. A script must then press **Download** (`[data-act="save-download"]`).
+- WebKit prints that it does not know `interactive-widget`. Chrome on Android needs it, Safari ignores it.
+- **Page size** already marks the *other* size (A4 page: Letter), because it asks for the new size. The present size is in the line above.
+
+Part 1, both agents, both apps. Was broken, must be right now:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| R-01 | Double tap **Delete page** fast, 5 times over. Also Delete in the Comments list, in the pages taken with the scanner, and on a selected item | One page or item goes each time, never two. A second tap after a second does delete the next one |
+| R-02 | Two tabs of the same app: edit a file in tab 1, open and edit another file in tab 2. Reload tab 1, then tab 2 | Each gets its own work back. No "missing from the copy" |
+| R-03 | Then close both tabs without saving and open the app | One is offered. After Restore or Discard, the other is offered the next time the start screen opens |
+| R-04 | Add a sticky note, save with **Flatten comments** on. Open a new file, add a note, save, reopen | First save: it warns that the note's words are not in the copy. Second file: its note is there with its words |
+| R-05 | Change one word in the Text PDF, save it, Compare with the original. Then change words on 3 pages | Only those words are listed. No whole lines, no page numbers |
+| R-06 | Make a line wrap so the lines below move down. Look closely at 100%, 150% and 200% | The moved lines are as sharp and dark as the others, never doubled |
+| R-07 | `photo-card.jpg` as **ID card**. Then your own photos of invented cards, small and large in the picture | The whole card is outlined, not the portrait on it. Report how many of 10 |
+| R-08 | Cross two corners over, in the camera's Corners and in Adjust scan | It says the corners cross over, before you tap anything |
+| R-09 | Save as `What "now"? 5/6`, then with a 250-letter name | It says which signs cannot be used and what the file will be called. No message runs off the screen |
+| R-10 | Start reading text on a scanned page and press Undo at once | No "page 0". Search finds the words |
+| R-11 | Start screen, Ctrl+K, type `ocr` | Searchable (OCR) is listed |
+| R-12 | 320, 360 and 390 px, start screen and document | Every button at least 36 × 36 px |
+
+Part 2, **Gemini**:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| R-20 | **PDF Studio in WebKit** (Safari engine), 390 × 844, touch: N-01 to N-13, then R-01 to R-12. Use the container where WebKit ran for Vista | Same as in Chrome. **Nobody has run this yet** |
+| R-21 | Vista in WebKit: N-02 to N-10, N-12, R-01 to R-12 | Same as in Chrome |
+| R-22 | Update with work open: serve commit `091d78e` (Studio) or `394767f` (Vista), open a file, edit it, then serve the newest version at the same address and reload | The work comes back in the new version |
+| R-23 | A-08 private window, A-09 full storage, A-05 with a 100 MB PDF, both apps | As written in section 11 |
+
+Part 3, **Muse**:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| R-30 | Vista: 10 balloons on `drawing.pdf`, then on `scanned-drawing.pdf` while it is still being read | Report how many of 10 values are right in each. Nothing hangs |
+| R-31 | Vista: place a balloon far from any number, then **Pick the text** and **tap** 10.00 once | 10.00 is filled in. No second balloon is placed |
+| R-32 | `wide-sheet.xlsx` to PDF | All 26 columns are there, nothing cut off |
+| R-33 | Merge with the long-named PDF from `tests/files/` | One neat row, the name cut with "…" |
+| R-34 | N-12 again in Studio, with one tab, then with two | Work comes back each time |
 
 ## 3. Scanner (test this hard)
 
@@ -267,7 +312,7 @@ Try to break it. Anything that loses work is severity 1.
 
 No agent can do these for you, because they need your phone's real camera.
 
-1. Close both apps fully and open them again. The versions should be **3.3.0** and **1.10.0**.
+1. Close both apps fully and open them again. The versions should be **3.3.1** and **1.10.1**.
 2. Scan a page on **Original**. Does it look like what you saw in the camera?
 3. Scan the **same white page on a white table** three times. Count how often it finds the page.
 4. Scan a card on the carpet. Is the carpet gone?

@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.3.0';
-import { drawMarks } from './marks.js?v=3.3.0';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.3.0';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.3.0';
+import { pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.3.1';
+import { drawMarks } from './marks.js?v=3.3.1';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.3.1';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.3.1';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -132,7 +132,9 @@ class PageView {
         c.getContext('2d').drawImage(cv, Math.round((old[0] - 0.5) * k), Math.round((old[1] - 0.5) * k), w, h, 0, 0, w, h);
         url = c.toDataURL('image/png'); freeCanvas(c); this._snaps.set(key, url);
       }
-      svgEl('image', { href: url, x: now[0] - 0.5, y: now[1] - 0.5, width: now[2] - now[0] + 1, height: now[3] - now[1] + 1, preserveAspectRatio: 'none', class: 'flow-block' }, sg);
+      // (on whole dots of the screen, 3.3.1: laid between two, its letters were smeared over both and looked grey)
+      const same = !b.to || Math.abs((now[2] - now[0]) - (old[2] - old[0])) < 0.01 && Math.abs((now[3] - now[1]) - (old[3] - old[1])) < 0.01, dot = (a, d) => (Math.round((a - 0.5) * k) + Math.round(d * k)) / k;
+      svgEl('image', { href: url, ...(same ? { x: dot(old[0], now[0] - old[0]), y: dot(old[1], now[1] - old[1]), width: Math.max(1, Math.round((old[2] - old[0] + 1) * k)) / k, height: Math.max(1, Math.round((old[3] - old[1] + 1) * k)) / k } : { x: now[0] - 0.5, y: now[1] - 0.5, width: now[2] - now[0] + 1, height: now[3] - now[1] + 1 }), preserveAspectRatio: 'none', class: 'flow-block' }, sg);
       if (b.over && !b.piece) svgEl('rect', { x: now[0] - 2, y: now[1] - 2, width: now[2] - now[0] + 4, height: now[3] - now[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
     }
     // a table redrawn in pieces: the edits in it that did not move cover their old letters again (the pieces were drawn
