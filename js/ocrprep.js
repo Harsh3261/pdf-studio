@@ -2,7 +2,7 @@
 // as 7 or 9 – so these marks are found by their shape, taken out of the copy the engine gets, and put back into the words
 // by their place. Grain is smoothed away first (a grainy photo read as nothing at all), and marks of ink that no word
 // covered, or that were read unsurely, are read a second time by themselves.
-import { freeCanvas } from './lib.js?v=3.6.0';
+import { freeCanvas } from './lib.js?v=3.7.0';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 const N = 20; // (shapes are compared on a 20 × 20 grid, with their width : height)
@@ -34,6 +34,8 @@ function classify(v, asp) { // → [best mark, its likeness, the best other lett
   let a = [null, -1], b = -1, z0 = -1; for (const t of templates()) { let s = 0; for (let i = 0; i < v.length; i++) s += v[i] * t.v[i]; s -= 0.35 * Math.abs(Math.log(asp / t.asp)); if (/[Ø⌀±°]/.test(t.ch)) { if (s > a[1]) a = [t.ch, s]; } else if (t.ch === 'O' || t.ch === 'o' || t.ch === '0') z0 = Math.max(z0, s); else if (s > b) b = s; } return [a[0], a[1], b, z0];
 }
 
+// a breath for the screen between two pieces of work (3.7.0: a page prepared in one go froze a phone for seconds)
+const breath = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 // canvas (dark letters on light paper, or close to it) → { canvas: what the engine reads, marks, shapes, H } ; the canvas given is left as it is
 export async function prepare(canvas, { symbols = true } = {}) {
   const W = canvas.width, H = canvas.height; if (W < 24 || H < 16) return null;
@@ -43,12 +45,13 @@ export async function prepare(canvas, { symbols = true } = {}) {
   // how grainy: the middle difference between a pixel and its neighbours three pixels away, on the paper
   const hist = new Uint32Array(256); for (let i = 0; i < L.length; i += 5) hist[L[i]]++; let acc = 0, paper = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > L.length / 5 * 0.35) { paper = v; break; } }
   const grainOf = (far) => { const df = new Uint32Array(1024); let nd = 0; for (let y = 3; y < H - 3; y += 5) for (let x = 6; x < W - 6; x += 5) { const i = y * W + x; if (L[i] < paper - 110) continue; df[Math.abs(2 * L[i] - L[i - far] - L[i + far])]++; nd++; } let g = 0, a = 0; for (; g < 1023; g++) { a += df[g]; if (a > nd * 0.5) break; } return g / 1.65; }; // (≈ one standard deviation)
-  const grain = grainOf(3);
+  const grain = grainOf(3); await breath();
   if (grain > 7) for (let t = 0, now = grain; t < 8 && now > 6.5; t++) { // smoothed across 3 × 3 as often as the grain asks for; its contrast is given back below
     const o = new Uint8ClampedArray(W * H); for (let y = 0; y < H; y++) { const a = Math.max(0, y - 1) * W, b = y * W, c = Math.min(H - 1, y + 1) * W; for (let x = 0; x < W; x++) { const l = Math.max(0, x - 1), r = Math.min(W - 1, x + 1); o[b + x] = (L[a + l] + 2 * L[a + x] + L[a + r] + 2 * L[b + l] + 4 * L[b + x] + 2 * L[b + r] + L[c + l] + 2 * L[c + x] + L[c + r] + 8) >> 4; } } L = o; now = grainOf(6);
   }
   if (grain > 7) { hist.fill(0); for (let i = 0; i < L.length; i += 5) hist[L[i]]++; acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > L.length / 5 * 0.35) { paper = v; break; } } }
   // the paper and the ink here; ink spots joined into shapes
+  await breath();
   let lo = 0; { const h2 = new Uint32Array(256); for (let i = 0; i < L.length; i += 3) h2[L[i]]++; const at = (q) => { let a = 0, v = 0; for (; v < 255; v++) { a += h2[v]; if (a > L.length / 3 * q) break; } return v; }; lo = at(0.004); const few = at(0.0008); if (paper - lo < 0.6 * (paper - few)) lo = few; } // (a page with a few words only: its ink is a smaller part of it)
   const out = { grain, marks: [], shapes: [], canvas: null, H: 0 }, span = paper - lo;
   if (grain > 7 && span > 25) { const p2 = paper - span * 0.25; for (let i = 0; i < L.length; i++) L[i] = L[i] >= p2 ? 255 : clamp(Math.round((L[i] - lo) / (p2 - lo) * 255), 0, 255); paper = 255; lo = 0; }
@@ -56,7 +59,7 @@ export async function prepare(canvas, { symbols = true } = {}) {
   if (span > 25) {
     const lab = new Int32Array(W * H), par = [0], find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (L[i] >= cut) continue; let m = 0; for (const j of [x ? i - 1 : -1, y ? i - W : -1, x && y ? i - W - 1 : -1, y && x < W - 1 ? i - W + 1 : -1]) { if (j < 0 || !lab[j]) continue; const r = find(lab[j]); if (!m) m = r; else if (r !== m) { if (r < m) { par[m] = r; m = r; } else par[r] = m; } } if (!m) { m = par.length; par.push(m); } lab[i] = m; }
-    const box = new Map(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let l = lab[y * W + x]; if (!l) continue; l = find(l); lab[y * W + x] = l; const b = box.get(l); if (!b) box.set(l, { l, x0: x, y0: y, x1: x + 1, y1: y + 1, n: 1 }); else { b.n++; if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; b.y1 = y + 1; } }
+    await breath(); const box = new Map(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let l = lab[y * W + x]; if (!l) continue; l = find(l); lab[y * W + x] = l; const b = box.get(l); if (!b) box.set(l, { l, x0: x, y0: y, x1: x + 1, y1: y + 1, n: 1 }); else { b.n++; if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; b.y1 = y + 1; } }
     out.spots = [...box.values()].filter(b => b.n > 2 && b.x1 - b.x0 < 60 && b.y1 - b.y0 < 60); const all = [...box.values()].filter(b => b.n > 5 && b.x1 - b.x0 < W * 0.3 && b.y1 - b.y0 < H * 0.3), hs = all.map(b => b.y1 - b.y0).filter(h => h >= 8 && h < 150); out.shapes = all; out.H = hs.length ? med(hs) : 0;
     // specks left of the grain: anything far smaller than the letters' strokes, standing alone
     if (grain > 7 && out.H) { const tiny = new Set([...box.values()].filter(b => b.n < out.H * out.H * 0.01).map(b => b.l)); if (tiny.size) for (let i = 0; i < lab.length; i++) if (lab[i] && tiny.has(lab[i])) { L[i] = 255; lab[i] = 0; } }
@@ -66,7 +69,9 @@ export async function prepare(canvas, { symbols = true } = {}) {
       const near = (b) => { const s = new Set(); for (let r = Math.floor(b.y0 / RH); r <= Math.floor(b.y1 / RH); r++) for (const q of rows.get(r) || []) if (q !== b && q.x1 > b.x0 - h(b) * 4 - 40 && q.x0 < b.x1 + h(b) * 4 + 40) s.add(q); return [...s]; };
       const used = new Set(), put = (ch, bs) => { out.marks.push({ ch, x0: Math.min(...bs.map(b => b.x0)), y0: Math.min(...bs.map(b => b.y0)), x1: Math.max(...bs.map(b => b.x1)), y1: Math.max(...bs.map(b => b.y1)), bs }); bs.forEach(b => used.add(b)); };
       const test = (bs) => { const x0 = Math.min(...bs.map(b => b.x0)), y0 = Math.min(...bs.map(b => b.y0)), x1 = Math.max(...bs.map(b => b.x1)), y1 = Math.max(...bs.map(b => b.y1)); return classify(grid(ink(bs), x0, y0, x1, y1), (x1 - x0) / (y1 - y0)); };
+      await breath(); let t0 = performance.now();
       for (const b of all) {
+        if (performance.now() - t0 > 24) { await breath(); t0 = performance.now(); }
         if (used.has(b) || w(b) < 5 || h(b) < 5 || h(b) > out.H * 4) continue;
         const asp = w(b) / h(b); if (asp < 0.6 || asp > 1.45) continue; const nb = near(b);
         // ±: a plus with a bar under it (one shape, or two)

@@ -5,14 +5,14 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.5.0** | **1.12.0** |
+| Version under test | **3.7.0** | **1.14.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
 
 ## 1. Your job and the rules
 
-- **This round: section 2e only**, then stop and report. The full plan is for a later round.
+- **This round: section 2f only**, then stop and report. The full plan is for a later round.
 - **Muse** (full round) tests the live sites in a real browser: sections 3 to 9, both apps.
 - **Gemini** (full round) tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
@@ -210,6 +210,35 @@ Part 3, **Muse**, Vista:
 | B-03 | `arm-scan.pdf`: Suggest → **Take over 12 balloons** | 1 to 11 and 5a keep their number and place, and each has the right dimension, name or rating in the ISIR table |
 | B-04 | Tap balloons by hand afterwards, move one, delete one | As before: the numbers close up |
 | B-05 | A drawing of your own making, typed and as a scan | Report found, missed and wrong for each |
+
+## 2f. Round 5: Word, long files, and what was fixed
+
+New in PDF Studio 3.7.0 and PDF Vista 1.14.0. Files in `tests/files/`, all invented: `report.pdf` (3 pages with a header, "Page 2 of 3", a ruled table, a shaded table, a numbered list), `columns.pdf` (three columns), `long-scan.pdf` (60 scanned pages, no text), `many-doubts.pdf` (a poor scan full of numbers).
+
+Part 1, both agents, both apps:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| D-01 | `report.pdf`: Export → Save as Word, open it in Word or LibreOffice | 3 pages. "Northfield Works … Pump handbook" and "Page 2 of 3" are Word's own header and footer (not repeated in the text), and the number counts by itself |
+| D-02 | The same file | Both tables are real tables with every cell right. "After the table" is a heading of its own. The numbered list is a list |
+| D-03 | `columns.pdf`: Save as Word | One page, three columns. The text reads down column 1 (to END1), then 2, then 3. Typing in column 1 pushes text on into column 2 |
+| D-04 | A two-column PDF of your own, with a heading over both columns and a picture under them | Heading, columns, picture in that order, one Word page for each PDF page. Report anything out of order |
+| L-01 | `long-scan.pdf`: open, jump to page 50, fling back to page 10 | The page it stops at shows within about 2 seconds. No page stays white |
+| L-02 | The same file: Edit → **Edit text** | A message says the page in view and the next few are read. The first lines can be tapped within about 20 seconds. Turn to page 40: that page is read then |
+| L-03 | The same file: turn one page, Save | Saved within a few seconds, 60 pages, all there when opened again |
+| R-01 | `scan-form.pdf`: Compress → **Scans** (Z-01 of round 4) | The black band is clean: no second, smeared letters anywhere in it |
+| R-02 | `many-doubts.pdf`: make it searchable with **Careful reading** (T-03 of round 4) | Well over 60 doubtful. The number on the button, in the panel and in the list agree, and "Show the other …" lists them all |
+
+A job that takes longer than about 5 seconds ends with a box "Your file is ready" and a **Download** button, not with a download by itself: browsers drop downloads that come too long after the tap. That is by design.
+
+Part 2, **Gemini**: `node tests/wordback.mjs`, `node tests/bigfile.mjs` and `node tests/layers.mjs` against both live sites. All must pass.
+
+Part 3, **Muse**, Vista:
+
+| ID | Do this | Must be true |
+|---|---|---|
+| R-03 | `drawing.pdf` and `scanned-drawing.pdf`: Balloon → Suggest | 10 dimensions. The title "BRACKET, SAMPLE - DWG …" is not ticked |
+| R-04 | Open a balloon's sheet, delete that balloon | The sheet closes with it |
 
 ## 3. Scanner (test this hard)
 

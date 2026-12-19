@@ -37,10 +37,11 @@ const x = sh('unzip', ['-p', `${OUT}/w.docx`, 'word/document.xml']).stdout, medi
 sh('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', OUT, `${OUT}/w.docx`], { timeout: 180000 });
 const loPages = +((sh('pdfinfo', [`${OUT}/w.pdf`]).stdout.match(/Pages:\s+(\d+)/) || [])[1] || 0);
 ok(loPages === 3, `one Word page for each PDF page (3 → ${loPages})`);
-ok(/w:framePr/.test(x) && (x.match(/<wp:anchor/g) || []).length >= 3, `laid out as it is: text frames and anchored pictures (${(x.match(/w:framePr/g) || []).length} frames, ${(x.match(/<wp:anchor/g) || []).length} anchored pictures)`);
+ok(!/w:framePr/.test(x) && (x.match(/<w:cols w:num="2"/g) || []).length === 3, `the two columns are Word's own columns, a section on each page (${(x.match(/<w:cols w:num="2"/g) || []).length}; 3.6.0 – text frames before)`);
 ok(/media\/image\d+\.png/.test(media), 'the drawing comes over as a picture (PNG)');
 const txt = x.replace(/<w:br\/>/g, '\n').replace(/<[^>]+>/g, '');
-ok(/L5a gauge|L5a/.test(txt) && /L29b/.test(txt) && /Footer – page 3/.test(txt), 'both columns and the footer are text in Word');
+const first = txt.slice(0, txt.indexOf('Section 2:')); ok([...Array(30).keys()].every(k => first.includes(`L${k}a `) && first.includes(`L${k}b `)) && first.indexOf('L29a ') < first.indexOf('L0b '), 'the text reads down the left column, then down the right one');
+const foot = sh('unzip', ['-p', `${OUT}/w.docx`, 'word/footer1.xml']).stdout; ok(/Footer – page/.test(foot) && /w:instr=" PAGE "/.test(foot) && !/Footer/.test(txt), 'the footer is Word’s own, its page number counts');
 ok(!/DIM 120\.0/.test(txt), 'the drawing’s label is in its picture, not repeated as text');
 ok(/<w:color w:val="0D73D9"\/>|<w:color w:val="0[CD]7[2-4]D[89A]"\/>/.test(x), `the blue heading keeps its colour (${(x.match(/<w:color w:val="[0-9A-F]+"\/>/) || ['none'])[0]})`);
 ok(!errs.length, `no page errors ${errs.join('; ')}`);

@@ -54,6 +54,16 @@ ok(Math.abs(seen.stamp[0] - seen.stamp0[0]) < 30 && seen.stamp[0] - seen.stamp[1
 ok(seen.by[0] - seen.dot[0] > 18, `a bleached decimal point is still there (${seen.dot[0] | 0} on ${seen.by[0] | 0}, was ${seen.dot0[0] | 0})`);
 { await p.evaluate(() => { window.__pdfstudio.S.dirty = false; }); const q = await (await b.newContext({ serviceWorkers: 'block' })).newPage(); await q.goto(BASE); await q.waitForFunction(() => window.__pdfstudio); await q.setInputFiles('#fileOpen', `${OUT}/scan.pdf`); await q.waitForFunction(() => { const A = window.__pdfstudio, v = A.S.pages[0] && A.V.views.get(A.S.pages[0].key); return v?.drawn; }, null, { timeout: 30000 }); ok(await q.evaluate(() => { const A = window.__pdfstudio, c = A.V.views.get(A.S.pages[0].key).canvas, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 110) k++; const s = k / (d.length / 4); return s > 0.02 && s < 0.25; }), 'the app opens the smaller file and shows its print'); await q.context().close(); }
 await p.context().close();
+// a dark band with white letters kept whole (3.7.0 / 1.14.0): pieces of it were taken for paper, and its letters showed twice between the kept pieces
+{ const F = new URL('./files/scan-form.pdf', import.meta.url).pathname, q = await (await b.newContext({ serviceWorkers: 'block' })).newPage(); await q.goto(BASE); await q.waitForFunction(() => window.__pdfstudio); await q.setInputFiles('#fileOpen', F); await q.waitForFunction(() => window.__pdfstudio.S.pages.length === 1 && document.querySelector('#busy').hidden);
+  const o = await q.evaluate(async () => { const A = window.__pdfstudio, r = await A.save.buildPdf({ compress: 'scan' }); let s = ''; for (let i = 0; i < r.bytes.length; i += 8192) s += String.fromCharCode(...r.bytes.subarray(i, i + 8192)); A.S.dirty = false; return btoa(s); }); fs.writeFileSync(`${OUT}/band.pdf`, Buffer.from(o, 'base64'));
+  const worst = +py(`
+import sys,subprocess,numpy as np
+from PIL import Image,ImageFilter
+v=[]
+for i,f in enumerate(sys.argv[2:]):
+    subprocess.run(['pdftoppm','-r','200','-png','-singlefile',f,sys.argv[1]+'/band%d'%i],check=True);v.append(np.asarray(Image.open(sys.argv[1]+'/band%d.png'%i).convert('L').filter(ImageFilter.BoxBlur(3))).astype(float)[170:324,60:1600])
+print(np.min([np.abs(v[0]-np.roll(v[1],(a,c),(0,1))) for a in range(-2,3) for c in range(-2,3)],0)[4:-4,4:-4].max())`, OUT, F, `${OUT}/band.pdf`); ok(worst < 30 && /JBIG2Decode/.test(fs.readFileSync(`${OUT}/band.pdf`, 'latin1')), `white letters on a dark band: the band looks the same all along (largest difference ${worst.toFixed(0)} of 255)`); await q.context().close(); }
 p = await open('photo.jpg'); const ph = await make(p, 'scan', 'photo'); ok(!/JBIG2Decode/.test(fs.readFileSync(`${OUT}/photo.pdf`, 'latin1')), `a photograph is left a photograph (${ph >> 10} KB)`); await p.context().close();
 // the crooked table → Excel
 p = await open('table.jpg'); await p.evaluate(() => window.__pdfstudio.Panels.action('ocr')); await p.waitForSelector('[data-act="ocr-run"]'); const care = p.locator('[data-act="ocr-careful"]'); if (await care.count() && !(await care.isChecked())) await care.click(); await p.click('[data-act="ocr-run"]'); await p.waitForSelector('.ocr-result', { timeout: 200000 });
