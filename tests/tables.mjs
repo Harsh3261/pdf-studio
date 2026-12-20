@@ -60,7 +60,7 @@ for (const mobile of [false, true]) {
   // column move right inside the row's own TJ, the first column stays
   await p.click('#sheetClose').catch(() => { }); await p.waitForTimeout(300);
   ok(await tap(700, 333), `${tag} the first cell of a TJ row opens`);
-  for (let k = 0; k < 2; k++) { const e2 = await p.waitForSelector('#propbar [data-act="col-wider"]', { state: 'visible' }); if (mobile) await e2.tap(); else await e2.click(); await p.waitForTimeout(350); }
+  for (let k = 0; k < 2; k++) { await p.evaluate(() => document.querySelector('.pb-more[aria-expanded="false"]')?.click()); const e2 = p.locator('#propbar [data-act="col-wider"]'); /* (the bar is drawn anew now and then) */ if (mobile) await e2.tap(); else await e2.click(); await p.waitForTimeout(350); }
   await p.keyboard.press('Escape'); await p.waitForTimeout(700); await p.evaluate(() => window.__pdfstudio.Flow.settled()); await p.waitForTimeout(300);
   const dl3 = p.waitForEvent('download'); await p.evaluate(() => window.__pdfstudio.Panels.openSave()); await p.waitForSelector('#sheet[data-kind="save"] .save-status', { timeout: 30000 }); await p.waitForTimeout(600); await p.click('#sheet [data-act="save-download"]');
   const f3 = `${OUT}/wide-${mobile ? 't' : 'd'}.pdf`; await (await dl3).saveAs(f3); await p.click('#sheetClose').catch(() => { });

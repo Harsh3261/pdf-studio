@@ -124,6 +124,7 @@ async function run(mobile) {
     const c = await p.evaluate((id) => { const r = document.querySelector(`g[data-id="${id}"]`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, tid);
     await pick('edit', 'select'); if (mobile) await p.touchscreen.tap(...c); else await p.mouse.click(...c); await p.waitForTimeout(300);
   }
+  await p.evaluate(() => document.querySelector('.pb-more[aria-expanded="false"]')?.click()); // (on a phone under •••)
   const sel = await p.$('#propbar select[aria-label="Font"]');
   ok(!!sel, `${tag} the selected text shows a font menu`);
   if (sel) {

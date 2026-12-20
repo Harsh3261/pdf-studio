@@ -2,11 +2,11 @@
 // Korean and more – written into the PDF as it looks on screen (1.7.1). HarfBuzz (the shaper browsers use) joins the letters
 // and places the marks; the Noto Sans file with the letters is embedded with only the glyphs used. Every glyph carries the
 // letters it stands for, so the text can be searched and copied. Loaded only when a text needs it.
-import { PL } from './lib.js?v=3.9.0';
-import { filesFor, eastOrder } from './scriptfonts.js?v=3.9.0';
+import { PL } from './lib.js?v=3.10.0';
+import { filesFor, eastOrder } from './scriptfonts.js?v=3.10.0';
 const { PDFHexString, PDFFont, PDFPage } = PL;
 let hbP = null;
-const harfbuzz = () => hbP ??= import('../vendor/harfbuzz/index.mjs?v=3.9.0').catch(e => { hbP = null; throw e; });
+const harfbuzz = () => hbP ??= import('../vendor/harfbuzz/index.mjs?v=3.10.0').catch(e => { hbP = null; throw e; });
 // letters set in a script font before the text's own fonts are asked (their drawings of these are partial, or none)
 export const isScript = (cp) => (cp >= 0x530 && cp < 0x1d00) || (cp >= 0x2e80 && cp < 0xe000) || (cp >= 0xf900 && cp < 0xfe00) || (cp >= 0xfe30 && cp <= 0xffef) || (cp >= 0x20000 && cp < 0x32000);
 export const isEast = (cp) => cp >= 0x2e80 && !(cp >= 0xfb1d && cp < 0xff00); // (Chinese, Japanese, Korean: many small files)

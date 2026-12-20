@@ -1,4 +1,4 @@
-@import url('fonts.css?v=3.9.0');
+@import url('fonts.css?v=3.10.0');
 :root {
   /* PDF Studio — champagne foil on damson (3.2.0). The app is a black with wine in it; one material carries the light: a champagne
      foil for the name, the main action and the edge of what is chosen, stamped on wine-dark satin. (Every text ≥ 4.5:1) */
@@ -1037,3 +1037,35 @@ label.chk { text-transform: none; letter-spacing: normal; color: var(--text); fo
 .doubt-line .field { flex: 1 1 0; min-width: 0; font-size: 17px; }
 .doubt-line .btn { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doubt-line .btn.primary { flex: none; }
+
+/* 3.10.0: text tools on a phone – the ones used most in one row, the rest under •••; messages as wide as they need; bigger places to tap */
+#toast { width: max-content; box-sizing: border-box; }
+#toast.small { font-size: 13px; padding: 7px 14px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 899px) { #toast.small { top: auto; bottom: calc(var(--safe-b, 0px) + 136px); } }
+#propbar.pbar { display: flex; flex-wrap: wrap; height: auto; min-height: 56px; gap: 6px 0; padding: 6px; overflow: hidden; -webkit-mask-image: none; mask-image: none; }
+#propbar.pbar[hidden] { display: none; }
+#propbar.pbar > * { flex: 1 0 100%; min-width: 0; max-width: 100%; }
+.pb-row { display: flex; align-items: center; gap: 4px; }
+#propbar.pbar .pb-row .num { flex: 0 0 42px; width: 42px; height: 44px; max-height: 44px; padding: 0; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+#propbar.pbar .pb-row .num::-webkit-inner-spin-button { display: none; }
+#propbar.pbar .pb-row > .tg { flex: 1 1 34px; min-width: 30px; height: 44px; max-height: 44px; padding: 0; }
+#propbar.pbar .pb-row .grp { gap: 5px; margin: 0 2px; }
+.pb-more span { letter-spacing: 1px; font-size: 13px; }
+.pb-act { display: flex; gap: 6px; }
+#propbar.pbar .pb-act .btn { flex: 1 1 0; height: 44px; max-height: 44px; justify-content: center; padding: 0 6px; }
+.pb-warn { display: grid; gap: 2px; padding: 0 4px; } #propbar.pbar .pb-warn .info { white-space: normal; line-height: 1.3; }
+.pb-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-height: 34vh; overflow-y: auto; padding: 8px 2px 2px; border-top: 1px solid var(--line); overscroll-behavior: contain; }
+.pb-rest[hidden] { display: none; }
+body.inl-docked .pb-rest { max-height: 156px; }
+#propbar.pbar .pb-rest .sel { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; height: 44px; max-height: 44px; }
+.pb-rest > .info:not(.fontid) { display: none; } .pb-rest > .info[data-mixed] { display: block; flex: 1 1 100%; }
+#propbar.pbar .pb-rest .tg, #propbar.pbar .pb-rest .btn.small { min-width: 44px; height: 44px; max-height: 44px; }
+#propbar.pbar .pb-rest .info { white-space: normal; }
+#propbar.pbar .pb-rest .fontid { height: auto; min-height: 36px; text-align: left; flex: 1 1 100%; padding: 6px 10px; }
+@media (max-width: 899px) {
+  #propbar .sw { width: 30px; height: 30px; position: relative; }
+  #propbar button.sw::after { content: ""; position: absolute; inset: -9px -5px; }
+  #propbar .grp:has(> .sw) { gap: 8px; }
+  #propbar .tg, #propbar .btn.small { min-height: 40px; }
+}
+@media (max-width: 374px) { #propbar.pbar .pb-row .sw { width: 25px; height: 25px; } #propbar.pbar .pb-row { gap: 2px; } #propbar.pbar .pb-row .num { flex-basis: 36px; width: 36px; font-size: 13px; } #propbar.pbar .pb-row > .tg { min-width: 26px; } #propbar.pbar .pb-row .grp { gap: 4px; } }
