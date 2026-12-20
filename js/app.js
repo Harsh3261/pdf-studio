@@ -915,7 +915,7 @@ function descControls(add, o) {
 function textControls(add, o, set) {
   const fam = el('select', { class: 'sel', 'aria-label': 'Font' });
   // font and size (3.3.0): of the words chosen while typing; else of the whole box – its parts take the font, and keep their sizes to each other
-  const cf = V.selected ? Panels.chosenFace('f') : null, cz = V.selected ? Panels.chosenFace('z') : null;
+  const cf = V.selected ? Panels.chosenFace('f') : null, cz = V.selected ? Panels.chosenFace('z') : null, cc = V.selected ? Panels.chosenFace('c') : null; // (cc, 3.8.0: the ring is on the colour of the words chosen; on none when they have several)
   fontOptions(fam, cf?.v || o.family || 'sans'); if (cf && cf.v === null) { fam.prepend(el('option', { value: '', text: 'Several fonts', disabled: true })); fam.value = ''; }
   const face = (k, v) => { if (V.selected && Panels.typingChoice() && Panels.styleChosen(k, v)) { renderProps(); return; } if (k === 'f') { if (V.selected && o.spans?.length) { mutateSel(x => { x.family = v; StateMod.styleRange(x, 0, (x.text || '').length, 'f', null); }, 'fam' + Date.now()); renderProps(); } else set('family', v); } else set('size', v); };
   fam.onchange = () => { if (fam.value) { const v = fam.value; fam.blur(); face('f', v); } };
@@ -955,7 +955,7 @@ function textControls(add, o, set) {
   // superscript / subscript (2.46.9): the “th” of 4th, a footnote mark, the 2 of H₂O – on the letters chosen while typing
   const scr = (k, html, label) => hold(el('button', { type: 'button', class: 'tg', html, 'data-act': 'text-' + k, 'aria-pressed': String(on(k)), 'aria-label': label, title: `${label} — choose the letters while typing (the “th” of 4th), or the whole text`, onclick: () => press(k) }));
   const sup = scr('sup', '<span>x<sup>2</sup></span>', 'Superscript'), sub = scr('sub', '<span>x<sub>2</sub></span>', 'Subscript');
-  const sw = hold(swatches(TEXTC, o.color, (c, live) => press('c', c, live)));
+  const sw = hold(swatches(TEXTC, cc ? cc.v ?? '' : o.color, (c, live) => press('c', c, live)));
   add(fam, size, b, i, u, sup, sub, sw, Symbols.button({ hold: () => Panels.holdTyping(), open: () => { const t = V.selected && findObj(V.selPage, V.selected); if (t && (t.type === 'text' || t.type === 'textedit')) Panels.openText(t, viewFor(V.selPage)); } }));
   if (ch) add(el('span', { class: 'info', text: 'Styling the words chosen' })); else if (o.spans?.some(z => z.f || z.z)) add(el('span', { class: 'info', 'data-mixed': '', text: `${new Set(o.spans.map(z => z.f || o.family)).size > 1 ? 'Several fonts' : 'Several sizes'} in this text – choose some words while typing to change only those` }));
 }

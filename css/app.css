@@ -371,6 +371,9 @@ body.dragover .drop-sheet { box-shadow: inset 0 0 0 2px #ecd8b8; }
 .inl-ed.inl-dock { position: fixed; left: 8px; right: 8px; width: auto !important; z-index: 40; padding: 10px 12px; font-size: 17px; line-height: 1.4; white-space: pre-wrap; overflow-y: auto; border-radius: 12px; outline: 0; border: 1.5px solid var(--accent); background: #ffffff; color: #1a1a1a; color-scheme: light; box-shadow: 0 6px 24px rgba(0,0,0,.28); transform: none; text-indent: 0; text-align: left; }
 .inl-ed { position: absolute; z-index: 6; margin: 0; padding: 0; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; background: rgba(var(--accent-rgb), .06); resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; caret-color: var(--accent); font-synthesis: none; }
 @media (pointer: coarse) { .inl-ed { font-size: inherit; } }
+/* the big typing window's words in their colours, drawn right behind its own (clear) letters */
+.inl-ink { position: fixed; left: 8px; right: 8px; z-index: 39; box-sizing: border-box; margin: 0; padding: 10px 12px; border: 1.5px solid transparent; border-radius: 12px; background: #ffffff; color: #1a1a1a; color-scheme: light; font-size: 17px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: break-word; overflow: hidden; text-align: left; pointer-events: none; font-synthesis: none; }
+.inl-ed.inl-dock.inked { background: transparent; overflow-wrap: break-word; } .inl-ed.inl-dock.inked, .inl-ink { font-kerning: none; font-variant-ligatures: none; }
 /* words in several looks: cursor and choice drawn where the letters are */
 .inl-ed.styled:not(.inl-dock) { caret-color: transparent !important; } .inl-ed.styled:not(.inl-dock)::selection { background: transparent; color: transparent; }
 .inl-own { position: absolute; z-index: 7; width: 0; height: 0; pointer-events: none; transform-origin: 0 0; } .own-sel { position: absolute; background: rgba(64, 132, 236, .38); mix-blend-mode: multiply; border-radius: 1px; }
