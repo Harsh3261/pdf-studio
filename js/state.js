@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.1';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.2';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -414,6 +414,22 @@ export function readOrder(items) {
   }
   return out;
 }
+// A table's cells set close together (3.8.2): “0.03   wt % | Name” came out as one line wherever the gaps were under a letter and a half – and as three where the number was shorter.
+// Retyped, the gaps closed up, and the words slid over the line between the columns and wiped a piece of it. Where a gap wider than a word space ends at the same
+// place on three rows or more, a column starts there: each cell is a text of its own. (A list's numbers stay with their words.)
+function atColumns(lines) {
+  const G = []; for (const L of lines) { if (L.angle !== 0 || L.items.length < 3 || RTL.test(L.str)) continue; const blanks = L.items.filter((it, i) => i && i < L.items.length - 1 && !it.str.trim()).map(it => it.w);
+    for (let i = 1; i < L.items.length - 1; i++) { const it = L.items[i], nx = L.items[i + 1]; if (it.str.trim() || !nx.str.trim() || nx.sup || nx.sub) continue; const gap = nx.x - it.x; if (gap < L.size * 0.75) continue;
+      const others = blanks.filter((_, k) => blanks[k] !== it.w), usual = others.length ? others.sort((a, b) => a - b)[others.length >> 1] : 0; if (usual && gap < usual * 1.8 && blanks.length > 3) continue; // (a justified line: all its gaps are wide)
+      const left = L.items.slice(0, i).map(q => q.str).join('').trim(), right = L.items.slice(i + 1).map(q => q.str).join('').trim(); if (/^(?:\(?[\p{L}\d]{1,4}[.)]|[•●○▪■□–—*·-]|\d{1,2}(?:\.\d{1,2}){0,3}\.?)$/u.test(left) && /^["“‘(]?\p{Lu}\p{L}{2}/u.test(right)) continue;
+      G.push({ L, i, x: nx.x, y: L.y }); } }
+  if (G.length < 2) return;
+  // rows that have a text starting there with another before it on the same line count too: the same column, its gap wide enough to part it already
+  const own = lines.filter(L => L.angle === 0 && L.str.trim()), starts = own.filter(L => own.some(M => M !== L && Math.abs(M.y - L.y) < L.size * 0.25 && M.x + M.w < L.x && L.x - M.x - M.w < L.size * 12)), cut = new Map();
+  for (const g of G) { const rows = []; for (const q of [...G, ...starts]) if (Math.abs(q.x - g.x) < 0.9 && Math.abs(q.y - g.y) < g.L.size * 24 && !rows.some(y => Math.abs(y - q.y) < 2)) rows.push(q.y); if (rows.length >= 3) { if (!cut.has(g.L)) cut.set(g.L, []); cut.get(g.L).push(g.i); } }
+  for (const [L, at] of cut) { const parts = []; let from = 0; for (const i of [...at, L.items.length]) { const its = L.items.slice(from, i); while (its.length && !its.at(-1).str.trim()) its.pop(); while (its.length && !its[0].str.trim()) its.shift(); if (its.length) parts.push(its); from = i + 1; } if (parts.length < 2) continue;
+    lines.splice(lines.indexOf(L), 1, ...parts.map(its => { const x = its[0].x, w = Math.max(...its.map(i => i.x + i.w)) - x, n = its.filter(i => i.sup || i.sub).length, main = its.find(i => i.size && !i.sup && !i.sub) || its[0], { scripts, ...rest } = L; return { ...rest, str: its.map(i => i.str).join(''), x, w, items: its, fontName: main.fontName || L.fontName, size: main.size || L.size, eol: true, ...(n ? { scripts: n } : {}) }; })); }
+}
 // pdf.js text content → lines (also used by Compare for the other version's pages)
 // scan: the invisible words laid over a scanned page (3.4.0). The reader places them one by one, each a hair higher or lower than the last: a
 // line came apart into two or three words at a time, and a piece made shorter left a hole before the next
@@ -511,6 +527,7 @@ export function linesFromContent(tc, scan = false) {
       best.scripts = (best.scripts || 0) + 1;
       lines.splice(i, 1);
     }
+    if (!scan) atColumns(lines);
     for (const L of lines) {
       if (L.slope && L.w > L.size * 8) { const t = Math.atan2(L.slope, L.w) * 180 / Math.PI; if (Math.abs(t) > 0.05 && Math.abs(t) < 3) L.tilt = +t.toFixed(3); }
       if (L.angle === 0 && RTL.test(L.str)) { L.order = readOrder(L.items); L.str = L.order.map(i => i.str).join(''); }
