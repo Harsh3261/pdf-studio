@@ -53,8 +53,8 @@ for (const mobile of [false, true]) {
   ok(d2 - own < -8 && ['2.2', '1.0 - 3.5', 'Monocytes'].every(t => s.dy[t] === d2) && s.dy['Text under the free table.'] === d2 && own === d1, `${tag} its row grows: the rows below move a further ${(d2 - own).toFixed(0)} pt in every column, the text under it too, its own row stays (${JSON.stringify(s.dy)})`);
   // 4) a column made wider: the cells right of it move right, the table's lines stretch; the cell re-fits
   ok(await tap(626 , 78), `${tag} the “Bore” cell opens`);
-  const press = async (sel) => { const e2 = await p.waitForSelector(sel, { state: 'visible' }); await e2.scrollIntoViewIfNeeded(); if (mobile) await e2.tap(); else await e2.click(); await p.waitForTimeout(350); };
-  await press('#propbar [data-act="col-wider"]'); await press('#propbar [data-act="col-wider"]');
+  const press = async (sel) => { const e2 = p.locator(sel).first(); if (mobile) await e2.tap(); else await e2.click(); await p.waitForTimeout(350); };
+  await p.evaluate(() => document.querySelector('.pb-more[aria-expanded="false"]')?.click()); await press('#propbar [data-act="col-wider"]'); await press('#propbar [data-act="col-wider"]');
   await done(); s = await state();
   ok(JSON.stringify(s.widen) === '[[172,12]]', `${tag} Wider twice: the first column 12 pt wider (${JSON.stringify(s.widen)})`);
   ok(s.dx['Nominal'] === 12 && s.dx['Result'] === 12 && s.dx['120.00'] === 12 && s.dx['Char.'] === 0 && s.dx['Text under the ruled table.'] === 0, `${tag} …the cells right of it move right 12 pt, the first column's own and what is under the table stay (${JSON.stringify(s.dx)})`);

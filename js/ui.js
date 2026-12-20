@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.9.0';
-import { icon } from './icons.js?v=3.9.0';
+import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.10.0';
+import { icon } from './icons.js?v=3.10.0';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -65,8 +65,8 @@ addEventListener('click', (e) => {
   if (lastOnce && t - lastOnce.t < 500 && Math.hypot(x - lastOnce.x, y - lastOnce.y) < 40) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   lastOnce = { t, x, y };
 }, true);
-export function toast(msg, err) {
-  const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('on');
+export function toast(msg, err, small) { // (small, 3.10.0: a word in passing, one line above the bar)
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.toggle('small', !!small && !err); t.classList.add('on');
   clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); }, err ? 5200 : 2600);
 } // (once faded, its text goes too: an old message is not left on the page to be read later)
 // a message about the document just closed does not stay up over the next one

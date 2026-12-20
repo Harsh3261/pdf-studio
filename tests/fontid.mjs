@@ -65,7 +65,8 @@ async function run(mobile) {
     const sizeOk = got && Math.abs(got.size - size) < 0.05 && got.short.includes(`${Math.round(size * 2) / 2} pt`);
     const styleOk = !/Bold/.test(name) || got?.bold; const italOk = !/Italic/.test(name) || got?.italic;
     ok(got && got.kind === kind && famOk && nameOk && sizeOk && styleOk && italOk, `${tag} ${name} → ${got ? `${got.kind}, ${got.fam}${got.bold ? ' bold' : ''}${got.italic ? ' italic' : ''}: “${got.note}”` : 'nothing'}`);
-    ok(toastTxt && got && toastTxt.trim() === got.note, `${tag}   shown when tapped (toast)${toastTxt && got && toastTxt.trim() === got.note ? '' : ': “' + toastTxt + '”'}`);
+    // (3.10.0 / 1.17.0: a font that is there, or has a twin as wide, needs no word; another gets one short line)
+    { const quiet = got && /^(exact|metric|pdf)$/.test(got.kind), said = (toastTxt || '').trim(); ok(got && (quiet ? !said : said && said.length < 70 && said !== got.note), `${tag}   ${quiet ? 'nothing said when tapped' : 'one short line when tapped'}: “${said}”`); }
     ok(chip === '' || (got && chip === got.short), `${tag}   item bar: “${chip}”`);
   }
   // honesty: no "exact" claim for anything that isn't bundled

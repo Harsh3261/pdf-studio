@@ -15,7 +15,7 @@ for (const [name, vp, touch] of [['desktop', { width: 1280, height: 900 }, false
   const q = await p.locator('.page').first().boundingBox(); const at = [q.x + q.width * 0.15, q.y + q.height * 0.2];
   touch ? await p.touchscreen.tap(...at) : await p.mouse.click(...at);
   await p.waitForSelector('.inl-ed'); await p.keyboard.type('A ');
-  await p.locator('#propbar [data-act="symbols"]').scrollIntoViewIfNeeded(); await p.locator('#propbar [data-act="symbols"]').click(); await p.waitForSelector('.sym-panel');
+  await p.evaluate(() => document.querySelector('.pb-more[aria-expanded="false"]')?.click()); await p.waitForTimeout(200); await p.locator('#propbar [data-act="symbols"]').scrollIntoViewIfNeeded(); await p.locator('#propbar [data-act="symbols"]').click(); await p.waitForSelector('.sym-panel');
   await p.screenshot({ path: `${OUT}/${name}.png` });
   for (const s of ['⌖', '⌀', 'Ⓜ']) { if (s === '⌖') await p.click('[data-symtab="gdt"]'); if (s === '⌀') await p.click('[data-symtab="hole"]'); if (s === 'Ⓜ') await p.click('[data-symtab="gdt"]'); await p.locator(`.sym-grid [data-sym="${s}"]`).click(); }
   await p.keyboard.type(' B');
