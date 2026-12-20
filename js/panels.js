@@ -928,7 +928,9 @@ export function editLine(pv, L) {
   toast(o.srcFont.note, id.kind === 'unknown'); // tapping existing text names its font and size
   // one-time tip, shown once the font message has been read (and never on top of a newer font message)
   clearTimeout(editTipTimer);
-  if (!localStorage.getItem('pdfstudio.tip.edittext')) editTipTimer = setTimeout(() => {
+  if (!localStorage.getItem('pdfstudio.tip.edittext')) editTipTimer = setTimeout(function tip() {
+    // (a warning on screen – lines that no longer fit – is not covered by it: the tip waits, 3.8.0 / 1.15.0)
+    const now = $('#toast'); if (now && !now.hidden && now.classList.contains('on') && now.textContent !== o.srcFont.note) { editTipTimer = setTimeout(tip, 3000); return; }
     toast('When you save, the old words are taken out of the page and your text put in their place.');
     try { localStorage.setItem('pdfstudio.tip.edittext', '1'); } catch { }
   }, id.kind === 'unknown' ? 5400 : 3000);
