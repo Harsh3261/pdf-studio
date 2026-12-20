@@ -3,23 +3,23 @@
 // The words found are kept with the page (e.ocr) and written into the saved PDF as an invisible text layer exactly over
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
-import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.8.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.8.0';
-import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.8.0';
-import { icon } from './icons.js?v=3.8.0';
-import { V, scrollToPage } from './viewer.js?v=3.8.0';
-import * as Reader from './reader.js?v=3.8.0';
-import { fuse, finish } from './ocrfuse.js?v=3.8.0';
-import * as Prep from './ocrprep.js?v=3.8.0';
-import { updateChrome } from './app.js?v=3.8.0';
+import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.8.1';
+import { S, checkpoint, emit, pageMeta } from './state.js?v=3.8.1';
+import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.8.1';
+import { icon } from './icons.js?v=3.8.1';
+import { V, scrollToPage } from './viewer.js?v=3.8.1';
+import * as Reader from './reader.js?v=3.8.1';
+import { fuse, finish } from './ocrfuse.js?v=3.8.1';
+import * as Prep from './ocrprep.js?v=3.8.1';
+import { updateChrome } from './app.js?v=3.8.1';
 
 const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
 const DPI = 300, MAX_SIDE = 3500;
 let wk = null, onProgress = null, letGo = false, up = false, pulse = null; // up: the engine is loaded (a slow first download is no sign of trouble); letGo: shut the engine down once the last page being read is done
 function worker() {
   const base = new URL('../vendor/tesseract/', import.meta.url).href;
-  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.8.0').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
-    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.8.0', import.meta.url).href,
+  return wk ??= import('../vendor/tesseract/tesseract.esm.min.js?v=3.8.1').then(({ default: Tesseract }) => Tesseract.createWorker('eng', 1, {
+    workerPath: new URL('../vendor/tesseract/worker.min.js?v=3.8.1', import.meta.url).href,
     corePath: base + (SIMD ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'), // SIMD: iPhone iOS 16.4+, current browsers
     langPath: base + 'lang', gzip: true, cacheMethod: 'none', workerBlobURL: false,
     logger: (m) => { pulse?.(); if (m.status === 'recognizing text') onProgress?.(m.progress); },
@@ -485,6 +485,7 @@ export async function autoRead(isOn, onPage) {
   try {
     toast(many ? `${pics.length} picture pages: the text of this one and the next few is read now, the others’ when you turn to them. To read them all: Export → Searchable (OCR).` : `Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
     for (let e; (e = await next());) {
+      S.reading = many ? 0 : pics.length + 1; // (pages whose words are still to come: the Save panel says so)
       if (!isOn() || !S.pages.includes(e) || e.ocr) continue;
       if (many && await looksBlank(e)) { e.ocrTried = true; continue; }
       let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }
@@ -494,5 +495,5 @@ export async function autoRead(isOn, onPage) {
     }
     await stop();
     if (!many) toast(autoRun.n ? `OCR read ${fmt(autoRun.n)} word${autoRun.n === 1 ? '' : 's'} on ${autoRun.pages} picture page${autoRun.pages === 1 ? '' : 's'} – tap a line to edit it; Search finds them too.` : 'No text was found on the picture pages.');
-  } finally { const again = autoRun?.again; autoRun = null; if (again) setTimeout(() => autoRead(...again), 0); }
+  } finally { S.reading = 0; const again = autoRun?.again; autoRun = null; if (again) setTimeout(() => autoRead(...again), 0); }
 }

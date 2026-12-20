@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.8.0** | **1.15.0** |
+| Version under test | **3.8.1** | **1.15.1** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -242,23 +242,24 @@ Part 3, **Muse**, Vista:
 
 ## 2g. Round 6: curled pages, tiny print, columns
 
-New in PDF Studio 3.8.0 and PDF Vista 1.15.0. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
+New in PDF Studio 3.8.0–3.8.1 and PDF Vista 1.15.0–1.15.1. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
 
 Both agents, both apps:
 
 | ID | Do this | Must be true |
 |---|---|---|
 | P-01 | Scan → Photos → `bent-card.jpg` | The card is found, its four corners on the card's corners. The result has straight sides, no brown at the edges, level lines, height : width about 1.52 |
-| P-02 | The same, but drag the corners well inside the card before Straighten | Only the part you framed is kept. The sides are not pulled out to the card's edge |
+| P-02 | The same, but drag the corners with the pointer well inside the card before Straighten | Only the part you framed is kept. The sides are not pulled out to the card's edge |
 | P-03 | Your own sheet, curled on purpose, on a darker table. Three tries | Report for each: found or not, sides straight, lines level |
-| P-04 | A flat sheet, an ID card, a notebook page, a receipt | As good as before. Nothing bent that was straight |
+| P-04 | `photo-card.jpg` in Document mode and in ID card mode; then a flat sheet, a notebook page, a receipt | Straight sides, the picture on the card not wavy. Nothing bent that was straight |
 | P-05 | `tiny-print.jpg` as a photo page → Searchable with **Careful reading** → Copy text | More than 6,000 words, read down column 1, then 2, 3, 4. No line runs across two columns. It may take 2 to 4 minutes on a computer without much power |
 | P-06 | `report.pdf` page 2 printed or as a picture → Careful reading → Excel | The table's rows stay rows (a table is not read in columns) |
-| P-07 | `scan-form.pdf`: Edit text, open a line, close it without typing, the same with the boxes | Nothing is marked as edited, Select all finds nothing, the saved file is unchanged there |
+| P-07 | `scan-form.pdf`: Edit text, open a line, close it without typing, the same with the boxes, and with a paragraph of `report.pdf` | No dot beside the name, Undo stays off, Select all finds nothing, the saved file is unchanged there |
 | P-08 | Change a line, close it, tap it once | It opens again with one tap |
 | P-09 | On a phone-size screen, Edit text: tap small text so the big typing window opens, choose two words, tap green | The words turn green in the window and on the page, and the ring moves to green. Choose other words: the ring leaves green |
+| P-10 | Open `arm-scan.pdf`, Edit text, and press Save at once, while its text is still being read | The Save panel says the text of 1 page is still being read. Wait there: it then says all pages are read, and the saved file can be searched |
 
-Gemini also: `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
+Gemini also: `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
 
 ## 3. Scanner (test this hard)
 
