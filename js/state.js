@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.0';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.1';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -258,6 +258,7 @@ export const S = {
   fileName: '',
   fileHandle: null,
   dirty: false,
+  reading: 0,        // pages of a scan still being read (ocr.js)
   marks: {},         // header & footer, watermark (marks.js)
   bookmarks: undefined, bmEdited: false, docInfo: null, // docinfo.js
 };
@@ -268,11 +269,16 @@ const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, d
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 export const offChange = (fn) => listeners.delete(fn);
-export function emit(kind = 'objs', detail) { S.dirty = true; for (const f of listeners) f(kind, detail); }
+export function emit(kind = 'objs', detail, same) { if (!same) S.dirty = true; // (same: drawn anew, nothing changed)
+  for (const f of listeners) f(kind, detail); }
+const before = new WeakMap(); // (a step → was the file unchanged until then, and what Redo held)
 export function checkpoint() {
-  undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift();
+  const s = snap(); before.set(s, { dirty: S.dirty, redo: redoStack.slice() }); undoStack.push(s); if (undoStack.length > 150) undoStack.shift();
   redoStack.length = 0;
 }
+// the last step came to nothing (3.8.1: a line opened and closed as it was): it is taken back as if it had never been – no Undo for it, Redo as before, and a file that was
+// unchanged is unchanged still
+export function forgetStep() { const s = undoStack.pop(); if (!s) return false; const b = before.get(s); if (b) { redoStack.push(...b.redo); if (!b.dirty) S.dirty = false; } return true; }
 function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null; emit('all'); }
 // Every Undo / Redo must visibly do something: steps recorded by an action that then changed nothing (a tap that drew
 // nothing, a value set to what it was) are skipped.
