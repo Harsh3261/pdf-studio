@@ -256,7 +256,7 @@ Both agents, both apps:
 | P-06 | `report.pdf` page 2 printed or as a picture → Careful reading → Excel | The table's rows stay rows (a table is not read in columns) |
 | P-07 | `scan-form.pdf`: Edit text, open a line, close it without typing, the same with the boxes, and with a paragraph of `report.pdf` | No dot beside the name, Undo stays off, Select all finds nothing, the saved file is unchanged there |
 | P-08 | Change a line, close it, tap it once | It opens again with one tap |
-| P-09 | On a phone-size screen, Edit text: tap small text so the big typing window opens, choose two words, tap green | The words turn green in the window and on the page, and the ring moves to green. Choose other words: the ring leaves green |
+| P-09 | On a phone-size screen, Edit text: tap small text so the big typing window opens, choose two words, tap green | The words turn green in the window and on the page, and the ring moves to the green dot (the ring itself keeps the app’s own colour: burgundy or champagne in Studio, orange in Vista). Choose other words: the ring leaves green |
 | P-10 | Open `arm-scan.pdf`, Edit text, and press Save at once, while its text is still being read | The Save panel says the text of 1 page is still being read. Wait there: it then says all pages are read, and the saved file can be searched |
 
 Gemini also: `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
