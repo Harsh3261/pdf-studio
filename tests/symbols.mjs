@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import { execSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const PL = await import(process.env.PDFLIB || '/home/claude/deps/node_modules/pdf-lib/cjs/index.js').then(m => m.default || m);
-const BASE = process.argv[2] || 'http://localhost:8080/', OUT = '/tmp/symbols'; fs.mkdirSync(OUT, { recursive: true });
+const BASE = process.argv[2] || 'http://localhost:8080/', OUT = '/tmp/symbols' + (new URL(BASE).port || ''); fs.mkdirSync(OUT, { recursive: true });
 let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const d = await PL.PDFDocument.create(); d.addPage([612, 792]); fs.writeFileSync(`${OUT}/in.pdf`, await d.save());
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }), errs = [];

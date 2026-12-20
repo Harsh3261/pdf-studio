@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.10.0** | **1.17.0** |
+| Version under test | **3.10.1** | **1.17.1** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -242,7 +242,7 @@ Part 3, **Muse**, Vista:
 
 ## 2g. Round 6: curled pages, tiny print, columns
 
-New in PDF Studio 3.8.0–3.10.0 and PDF Vista 1.15.0–1.17.0. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
+New in PDF Studio 3.8.0–3.10.1 and PDF Vista 1.15.0–1.17.1. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
 
 Both agents, both apps:
 
@@ -262,7 +262,7 @@ Both agents, both apps:
 | P-12 | `signs.pdf` (its “<” is in another font than the numbers): Edit text, tap “< 0.01”, choose it all, tap red, then tap after the last digit | The number keeps its letters and its place, nothing of the old one shows under it, and the ring stays on red with nothing chosen |
 | P-13 | `spaced.pdf`: Edit text, change 0.02 beside Birch to 0.03, 58.6 to 78.7, and TREES in the heading to BIRCH; save and open the file | Typed digits stand as far apart as the others and end at the same place; the 7 is in the same face as the other digits; the heading is still set wide |
 | P-14 | Phone-size screen (393 wide), `report.pdf`, Edit text, tap “Purpose” | One row: size, B, I, U, four colours, any colour, •••. Nothing has to be pushed sideways, and no card about the font covers the page |
-| P-15 | The same: tap •••, choose a font, tap ••• again; tap away from the text, then tap the text once with Select | The rest opens above the row and closes again, the text stays open meanwhile. Selected only: Edit text, Duplicate, Delete in a row of their own |
+| P-15 | The same: tap •••, choose a font, tap ••• again; tap away from the text, then tap the text once with Select | The rest opens above the row, which does not move: ••• stays where it was tapped. It closes again, the text stays open meanwhile. Selected only: Edit text, Duplicate, Delete in a row of their own |
 
 Gemini also: `node tests/phonebar.mjs`, `node tests/spacing.mjs`, `node tests/cells.mjs`, `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
 
