@@ -1,8 +1,8 @@
 // Open or add files from direct URLs (PDF, Word, Excel, CSV, images) or Google Drive (OAuth 2.0 + Drive v3 API).
 // 100% client-side — no backend server; works with direct CORS URLs, ?url= deep links, and Google Drive.
-import { $, el, fmtBytes } from './lib.js?v=3.8.1';
-import { icon } from './icons.js?v=3.8.1';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.8.1';
+import { $, el, fmtBytes } from './lib.js?v=3.8.2';
+import { icon } from './icons.js?v=3.8.2';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.8.2';
 
 const GDRIVE_CID_KEY = 'pdfstudio.gdriveClientId';
 const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
