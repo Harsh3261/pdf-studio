@@ -9,17 +9,8 @@ const BASE = process.argv[2] || 'http://localhost:8080/';
 const OUT = '/tmp/pdffont' + (new URL(BASE).port || ''); fs.mkdirSync(OUT, { recursive: true });
 const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const sh = (c, a, o = {}) => spawnSync(c, a, { encoding: 'utf8', ...o });
-if (!fs.existsSync(`${OUT}/both.pdf`)) {
-  fs.writeFileSync(`${OUT}/lo.html`, `<html><body>
-<p style="font-family:'FreeSerif'; font-style:italic; font-size:16pt">Pressure rating 3000 PSI</p>
-<p style="font-family:'Open Sans'; font-size:12pt">Measured with the depth gauge at receiving</p></body></html>`);
-  sh('soffice', ['--headless', '--convert-to', 'pdf:writer_pdf_Export', 'lo.html'], { cwd: OUT, timeout: 120000 });
-  fs.writeFileSync(`${OUT}/tex.tex`, '\\documentclass{article}\\usepackage[T1]{fontenc}\\usepackage{charter}\\pagestyle{empty}\n\\begin{document}\\Large Torque spec 45 Nm checked\\end{document}\n');
-  sh('pdflatex', ['-interaction=batchmode', 'tex.tex'], { cwd: OUT, timeout: 120000 });
-  // (some LibreOffice versions put an empty page first: the one with the words)
-  const pg = [1, 2, 3].find(n => (sh('pdftotext', ['-f', `${n}`, '-l', `${n}`, 'lo.pdf', '-'], { cwd: OUT }).stdout || '').includes('Pressure')) || 1;
-  sh('qpdf', ['--empty', '--pages', 'lo.pdf', `${pg}`, 'tex.pdf', '--', 'both.pdf'], { cwd: OUT });
-}
+// (made once with LibreOffice and pdfLaTeX, and kept: another LibreOffice left words out or put an empty page first)
+fs.copyFileSync(new URL('./files/own-fonts.pdf', import.meta.url), `${OUT}/both.pdf`);
 const words = (f, pg) => [...sh('pdftotext', ['-bbox', '-f', String(pg), '-l', String(pg), f, '-']).stdout.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map(m => ({ x0: +m[1], y0: +m[2], x1: +m[3], y1: +m[4], t: m[5] }));
 const W0 = [words(`${OUT}/both.pdf`, 1), words(`${OUT}/both.pdf`, 2)];
 const wid = (W, t) => { const w = W.filter(w => w.t === t).at(-1); return w ? w.x1 - w.x0 : NaN; };

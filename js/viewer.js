@@ -1,8 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
-import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.10.3';
-import { drawMarks } from './marks.js?v=3.10.3';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.10.3';
-import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.10.3';
+import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.10.4';
+import { drawMarks } from './marks.js?v=3.10.4';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.10.4';
+import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.10.4';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
 export const V = {
@@ -156,8 +156,9 @@ class PageView {
         url = c.toDataURL('image/png'); freeCanvas(c); this._snaps.set(key, url);
       }
       // (on whole dots of the screen, 3.3.1: laid between two, its letters were smeared over both and looked grey)
-      const same = !b.to || Math.abs((now[2] - now[0]) - (old[2] - old[0])) < 0.01 && Math.abs((now[3] - now[1]) - (old[3] - old[1])) < 0.01, dot = (a, d) => (Math.round((a - 0.5) * k) + Math.round(d * k)) / k;
-      svgEl('image', { href: url, ...(same ? { x: dot(old[0], now[0] - old[0]), y: dot(old[1], now[1] - old[1]), width: Math.max(1, Math.round((old[2] - old[0] + 1) * k)) / k, height: Math.max(1, Math.round((old[3] - old[1] + 1) * k)) / k } : { x: now[0] - 0.5, y: now[1] - 0.5, width: now[2] - now[0] + 1, height: now[3] - now[1] + 1 }), preserveAspectRatio: 'none', class: 'flow-block' }, sg);
+      // (3.10.4 / 1.17.4: each way by itself – a column line drawn longer keeps its place across, and stays as dark as the rest of it)
+      const sameW = !b.to || Math.abs((now[2] - now[0]) - (old[2] - old[0])) < 0.01, sameH = !b.to || Math.abs((now[3] - now[1]) - (old[3] - old[1])) < 0.01, dot = (a, d) => (Math.round((a - 0.5) * k) + Math.round(d * k)) / k, size = (a, b) => Math.max(1, Math.round((b - a + 1) * k)) / k;
+      svgEl('image', { href: url, ...(sameW ? { x: dot(old[0], now[0] - old[0]), width: size(old[0], old[2]) } : { x: now[0] - 0.5, width: now[2] - now[0] + 1 }), ...(sameH ? { y: dot(old[1], now[1] - old[1]), height: size(old[1], old[3]) } : { y: now[1] - 0.5, height: now[3] - now[1] + 1 }), preserveAspectRatio: 'none', class: 'flow-block' }, sg);
       if (b.over && !b.piece) svgEl('rect', { x: now[0] - 2, y: now[1] - 2, width: now[2] - now[0] + 4, height: now[3] - now[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
     }
     // a table redrawn in pieces: the edits in it that did not move cover their old letters again (the pieces were drawn

@@ -15,7 +15,7 @@
 import fs from 'node:fs'; import { spawnSync } from 'node:child_process';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
 const BASE = process.argv[2] || 'http://localhost:8080/';
-const OUT = '/tmp/flowtest2'; fs.mkdirSync(OUT, { recursive: true });
+const OUT = '/tmp/flowtest2' + (new URL(BASE).port || ''); fs.mkdirSync(OUT, { recursive: true });
 const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const sh = (c, a, o = {}) => spawnSync(c, a, { encoding: 'utf8', ...o });
 let r = sh('python3', [new URL('./flow-fixture.py', import.meta.url).pathname, `${OUT}/wi.pdf`]); if (r.status) { console.log(r.stderr); process.exit(1); }
@@ -66,6 +66,8 @@ async function run(mobile) {
 
   // 2) a sentence added to the first paragraph
   await editMode(); ok(await tap(yP1b), `${tag} the first paragraph opens`);
+  // (measured again once the PDF's own font is in: on a busy machine that is a moment after the tap)
+  await p.waitForFunction(() => window.__pdfstudio.S.pages[0].objs.at(-1)?.align === 'left', null, { timeout: 8000 }).catch(() => { });
   o = (await objs()).at(-1);
   ok(o.para?.n === 3 && o.align === 'left' && !o.indent, `${tag} left-aligned paragraph recognised as such (align ${o.align})`);
   let toastSeen = '';

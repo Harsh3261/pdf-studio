@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.10.3';
-import { padRect, uid, PL, pagePic } from './lib.js?v=3.10.3';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.10.4';
+import { padRect, uid, PL, pagePic } from './lib.js?v=3.10.4';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -111,7 +111,7 @@ export function pageCtx(entry) {
 }
 // the spacing between letters and between words that the page sets for its text (3.9.0): [{ x, y, tc, tw, size }] where each piece of text starts, in points
 export async function spacings(page) {
-  const { OPS: O } = await import('../vendor/pdf.min.mjs?v=3.10.3'), ol = await page.getOperatorList(), out = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const { OPS: O } = await import('../vendor/pdf.min.mjs?v=3.10.4'), ol = await page.getOperatorList(), out = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
   let s = { m: [1, 0, 0, 1, 0, 0], tc: 0, tw: 0, fs: 1, h: 1, ld: 0 }, tm = [1, 0, 0, 1, 0, 0], lm = tm, any = false; const st = [], move = (x, y) => { lm = mul(lm, [1, 0, 0, 1, x, y]); tm = lm; }, flat = (a) => Array.isArray(a?.[0]) || ArrayBuffer.isView(a?.[0]) ? a[0] : a;
   for (let i = 0; i < ol.fnArray.length; i++) { const fn = ol.fnArray[i], a = ol.argsArray[i];
     if (fn === O.save) st.push({ ...s }); else if (fn === O.restore) s = st.pop() || s; else if (fn === O.transform) s.m = mul(s.m, a);
@@ -126,7 +126,7 @@ export async function spacings(page) {
 export function spacingAt(entry, x, y, size) { const S = ready.get(entry.key)?.spacing; if (!S) return null; let b = null, bd = size * 1.2; for (const q of S) { if (Math.abs(q.y - y) > size * 0.12) continue; const d = x - q.x; if (d > -size * 0.15 && (Math.abs(d) < bd || d >= 0 && (!b || q.x > b.x))) { b = q; bd = Math.abs(d); } } return b; }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.10.3');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.10.4');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -438,10 +438,12 @@ export function layout(ctx, objs, opts = {}) {
   const owned = new Set(); for (const o of edits) for (const id of (o.lineIds || [o.lineId])) owned.add(id);
   for (const L of ctx.lines) if (L.split && owned.has(L.split)) owned.add(L.id); // (a header split by its columns: its parts, when the line was edited)
   const below = (t, sb, whole) => (whole ? t.box[3] <= sb[1] + 1 : center(t.box)[1] < sb[1]) && xover(sb, t.box) && t.box[1] >= ctx.floor - 0.5; // lines and blocks in the footer zone never move
+  // a line between two columns of a table that has none between its rows (3.10.4 / 1.17.4: it slid down whole, or stayed and ended too early): stretched like a ruled table's
+  const colLine = (s, b) => { if (s.table?.kind !== 'free' || b[2] - b[0] > 3) return false; const T = s.table.box; return b[0] > T[0] && b[2] < T[2] && b[3] > s.by + 1 && b[1] < s.by + 4 && b[1] < T[3] && b[3] > T[1]; };
   const dyOf = (t, whole, self) => {
     let d = 0;
     for (const s of sources) {
-      if (s.id === self) continue;
+      if (s.id === self || whole && colLine(s, t.box)) continue;
       if (s.table) {
         const T = s.table.box, cc = center(t.box);
         if (t.box[0] <= T[0] + 0.5 && t.box[1] <= T[1] + 0.5 && t.box[2] >= T[2] - 0.5 && t.box[3] >= T[3] - 0.5) continue; // (the table's own box: stretched, not moved)
@@ -459,12 +461,14 @@ export function layout(ctx, objs, opts = {}) {
   for (const s of sources) if (s.table?.kind === 'ruled') {
     stretch.push({ box: s.table.box, by: s.by, dy: -s.delta, block: s.table.block }); warpBlock.add(s.table.block);
   }
+  for (const s of sources) if (s.table?.kind === 'free') ctx.blocks.forEach((b, k) => { if (colLine(s, b)) { stretch.push({ box: b, by: Math.max(s.by, b[1] - 0.6), dy: -s.delta, block: k }); warpBlock.add(k); } });
   // widened columns (2.42.0): what is right of the column's edge moves right, in the whole table; a ruled table's
   // lines across that edge stretch
   const lineDx = new Map(), objDx = new Map();
   for (const w of widenOf(ctx, objs)) {
     const T = w.table;
     if (T.kind === 'ruled') { stretch.push({ box: T.box, bx: w.bx, dx: w.dx, block: T.block }); warpBlock.add(T.block); }
+    else ctx.blocks.forEach((b, k) => { if (b[2] - b[0] <= 3 && b[3] - b[1] > 5 && b[0] > w.bx - 0.5 && b[2] < T.box[2] && b[1] < T.box[3] && b[3] > T.box[1]) { stretch.push({ box: b, bx: w.bx, dx: w.dx, block: k }); warpBlock.add(k); } });
     for (const L of ctx.lines) { const c0 = center(L.rect); if (inside(c0, padRect(T.box, 0.5)) && L.rect[0] > w.bx - 0.5) lineDx.set(L.id, (lineDx.get(L.id) || 0) + w.dx); }
     for (const o of edits) { const h = home(o); if (inside(center(h), padRect(T.box, 0.5)) && h[0] > w.bx - 0.5) objDx.set(o.id, (objDx.get(o.id) || 0) + w.dx); }
   }
