@@ -38,7 +38,19 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
 // Find the document: the largest bright region (paper vs. background), its hull, the best quadrilateral. null = not found.
 export function detectQuad(img, faint = true, min = 0.12) {
   const q = quadStraight(img, faint, min); if (min < 0.12) return q; const b = quadBent(img); // (3.8.0) a curled sheet: no four straight lines – a line of its print was taken for a side, or nothing was found
-  return b && (!q || b.bent > 0.011 || area(q) < area(b) * 0.9 || q.faint && area(q) < area(b) * 1.25) ? b : q;
+  if (b && q && area(q) > area(b) * 0.95 && spineOf(img, q, b)) return q;
+  return b && (!q || b.bent > 0.011 || q.faint && area(q) < area(b) * 1.25) ? b : q; // (four straight sides found, and the outline straight as well: the lines know a notebook's facing page from the page)
+}
+// one of the sides found runs along the spine of a notebook – paper on both sides of it, a dark valley between them along its whole length: that is the page's edge, where the outline
+// stops short of it in the spine's shade
+function spineOf(img, q, b) {
+  const w = img.width, h = img.height, g = boxBlur(gray(img), w, h, 1), o = orderQuad(q.map(p => [...p])), mx = o.reduce((s, p) => s + p[0], 0) / 4, my = o.reduce((s, p) => s + p[1], 0) / 4, at = (x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= w || y >= h ? null : g[y * w + x]; }, far = Math.max(6, Math.max(w, h) * 0.022);
+  const off = (p, i) => { const a = b[i], c = b[(i + 1) % 4]; return Math.abs(cross(a, c, p)) / (Math.hypot(c[0] - a[0], c[1] - a[1]) || 1); };
+  for (let i = 0; i < 4; i++) { const a = o[i], c = o[(i + 1) % 4], L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; if (off(a, i) + off(c, i) < Math.min(w, h) * 0.03) continue; let nx = -(c[1] - a[1]) / L, ny = (c[0] - a[0]) / L; if (((a[0] + c[0]) / 2 - mx) * nx + ((a[1] + c[1]) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; }
+    const where = []; let n = 0, all = 0; for (let t = 0.04; t < 0.97; t += 0.02) { const x = a[0] + (c[0] - a[0]) * t, y = a[1] + (c[1] - a[1]) * t; let lo = 1e9, lr = 0; for (let r = -far * 0.5; r <= far * 0.5; r++) { const v = at(x + nx * r, y + ny * r); if (v != null && v < lo) { lo = v; lr = r; } } const I = Math.max(at(x - nx * far * 1.6, y - ny * far * 1.6) ?? 0, at(x - nx * far * 2.4, y - ny * far * 2.4) ?? 0); if (!I || lo > 1e8) continue; all++; where.push([t, lr, (at(x + nx * far * 2.4, y + ny * far * 2.4) ?? lo) - lo]); if (I - lo > 26) n++; }
+    // (the bottom of the valley is one straight line; words that a wrong line runs through are not)
+    if (all > 20 && n >= all * 0.95 && where.filter(e => e[2] > 9).length > all * 0.7) { const N = where.length, X = where.reduce((s, e) => s + e[0], 0) / N, Y = where.reduce((s, e) => s + e[1], 0) / N, k = where.reduce((s, e) => s + (e[0] - X) * (e[1] - Y), 0) / where.reduce((s, e) => s + (e[0] - X) ** 2, 0); if (Math.sqrt(where.reduce((s, e) => s + (e[1] - Y - k * (e[0] - X)) ** 2, 0) / N) < far * 0.2) return true; } }
+  return false;
 }
 // a light sheet on something darker whose sides are bent: one solid shape with a clean, smooth outline; its corners are the four points of it that hold the most
 // between them. (the sides themselves are followed later, curves.js)

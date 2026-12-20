@@ -75,7 +75,7 @@ async function run(mobile) {
     if (mobile) await p.touchscreen.tap(...pt); else await p.mouse.click(...pt);
     await p.waitForTimeout(400);
     const got = await p.evaluate((i) => { const o = window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit').find(o => o.orig.startsWith(`Line ${i + 1} `)); return o && { kind: o.srcFont.kind, fam: o.family, note: o.srcFont.note }; }, i);
-    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    await p.keyboard.press('End'); await p.keyboard.type('.'); await p.keyboard.press('Escape'); await p.waitForTimeout(150);
     return got;
   };
   // 1) look-alikes before any font is added

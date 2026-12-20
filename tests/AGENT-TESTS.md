@@ -256,8 +256,9 @@ Both agents, both apps:
 | P-06 | `report.pdf` page 2 printed or as a picture → Careful reading → Excel | The table's rows stay rows (a table is not read in columns) |
 | P-07 | `scan-form.pdf`: Edit text, open a line, close it without typing, the same with the boxes | Nothing is marked as edited, Select all finds nothing, the saved file is unchanged there |
 | P-08 | Change a line, close it, tap it once | It opens again with one tap |
+| P-09 | On a phone-size screen, Edit text: tap small text so the big typing window opens, choose two words, tap green | The words turn green in the window and on the page, and the ring moves to green. Choose other words: the ring leaves green |
 
-Gemini also: `node tests/bentpage.mjs` against both apps. All must pass.
+Gemini also: `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
 
 ## 3. Scanner (test this hard)
 

@@ -162,7 +162,7 @@ export function styleChosen(k, v, live) {
   return true;
 }
 // the font or size of the words chosen: { v } (v null: more than one among them), or null when nothing is chosen
-export const chosenFace = (k) => { if (!inl) return null; const [a, z] = inl.sel || []; if (!(z > a)) return null; const t = findObj(inl.key, inl.o.id); if (!t) return null; const v = styleValue(t, a, z, k); return { v: v === null ? null : k === 'f' ? v || t.family : +((v || 1) * t.size).toFixed(2) }; };
+export const chosenFace = (k) => { if (!inl) return null; const [a, z] = inl.sel || []; if (!(z > a)) return null; const t = findObj(inl.key, inl.o.id); if (!t) return null; const v = styleValue(t, a, z, k); return { v: v === null ? null : k === 'f' ? v || t.family : k === 'c' ? v || t.color : +((v || 1) * t.size).toFixed(2) }; };
 export const chosenStyle = (k) => { if (!inl) return null; const [a, z] = inl.sel || []; if (!(z > a)) return null; const t = findObj(inl.key, inl.o.id); return t ? styleAll(t, a, z, k) : null; };
 export const refocusTyping = (styled) => { if (!inl) return; if (styled) { inl.styledAt = inl.ta.value; inl.unstyled = null; } if (document.activeElement !== inl.ta && document.activeElement?.tagName !== 'INPUT') try { inl.ta.focus({ preventScroll: true }); } catch { } if (document.activeElement === inl.ta) inl.hold = 0; }; // (the style is set: Escape or a tap away closes as usual)
 // undo / redo a style change from inside the box: finish it, step the app's history, open it again at the same choice
@@ -188,7 +188,7 @@ export function commitInline() {
   if (!inl) return;
   const { ta, key, o, docked, fresh } = inl; inl.unsel?.(); inl.unaway?.(); inl = null; editing = null;
   if (docked) setTimeout(() => { if (inl) return; const i = S.pages.findIndex(p => p.key === key), t = findObj(key, o.id); if (i >= 0 && t) scrollToPage(i, t.rect); }, 60); // (the big box closed: the edited text back in view)
-  ta.remove(); S.editingId = null; S.editDocked = false; document.body.classList.remove('inl-open', 'inl-docked');
+  ta.remove(); ta.__ink?.remove(); S.editingId = null; S.editDocked = false; document.body.classList.remove('inl-open', 'inl-docked');
   const e = entryByKey(key), t = findObj(key, o.id);
   // a line only looked at (3.8.0: opened, nothing typed, nothing set): it stays the page's own – it was marked as edited, and written anew when the file was saved
   if (t && fresh >= 0 && fresh === undoDepth() && t.type === 'textedit' && t.text === t.orig && !t.para && !t.moved && !t.flowDy && e) { e.objs = e.objs.filter(z => z.id !== t.id); if (V.selected === t.id) select(null, null); }
@@ -349,6 +349,20 @@ function richPlaces(t) { // for each place in the text: its line, x and size (po
   });
   let last = at.find(Boolean) || { i: 0, x: 0, y: 0, s: t.size }; for (let k = 0; k < at.length; k++) { if (at[k]) last = at[k]; else at[k] = { ...last }; } return at;
 }
+// the big typing window (3.8.0): words in several colours show their colours (and underline, and bold) in it – a typing box has one colour for all its text, so the words are
+// drawn in a copy of the box right behind it, letter over letter, and the box's own letters are left clear
+function dockInk(ta, t, light) {
+  const on = t.spans?.some(s => s.c || s.u || s.b) && t.spans.map(s => s.t).join('') === ta.value; let box = ta.__ink;
+  ta.classList.toggle('inked', !!on);
+  if (!on) { box?.remove(); ta.__ink = null; return; }
+  ta.style.color = 'transparent';
+  if (!box) { box = ta.__ink = el('div', { class: 'inl-ink', 'aria-hidden': 'true' }); ta.addEventListener('scroll', () => { if (ta.__ink) ta.__ink.scrollTop = ta.scrollTop; }); }
+  if (!box.isConnected) setTimeout(() => { if (ta.isConnected && ta.__ink === box) { ta.before(box); box.scrollTop = ta.scrollTop; } }, 0);
+  const ink = (c) => light(c) ? '' : c, cs = getComputedStyle(ta); // (a phone's typing boxes have a letter size of their own)
+  box.replaceChildren(...t.spans.map(s => el('span', { text: s.t, style: `color:${ink(s.c || t.color) || '#1a1a1a'};${s.u ? 'text-decoration:underline;' : ''}${s.b && !t.bold ? '-webkit-text-stroke:.5px currentColor;' : ''}` })), '\u200b');
+  Object.assign(box.style, { top: ta.style.top, height: ta.style.height, fontFamily: ta.style.fontFamily, fontWeight: ta.style.fontWeight, fontStyle: ta.style.fontStyle, fontSize: cs.fontSize, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing });
+  box.scrollTop = ta.scrollTop;
+}
 function ownCaret(ta, key, o) {
   const box = el('div', { class: 'inl-own', 'aria-hidden': 'true' }); let sig = '';
   const cur = () => { const t = findObj(key, o.id); return t?.spans?.length && ta.isConnected ? t : null; };
@@ -402,6 +416,7 @@ export function openText(o, pv, isNew) {
       const mt = $('#main').getBoundingClientRect().top, cf = cssFont(t);
       Object.assign(ta.style, { top: mt + 8 + 'px', fontFamily: `"${cf.family}", system-ui, sans-serif`, fontWeight: cf.weight, fontStyle: cf.style, color: light(t.color) ? '' : t.color, caretColor: light(t.color) ? '#1a1a1a' : t.color });
       ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, Math.round(window.innerHeight * 0.3)) + 'px';
+      dockInk(ta, t, light);
       return;
     }
     const f = frame(t.rect, t.rot || 0), z = V.zoom, cf = cssFont(t);

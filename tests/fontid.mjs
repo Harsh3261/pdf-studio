@@ -58,7 +58,7 @@ async function run(mobile) {
     await p.waitForTimeout(450);
     const got = await p.evaluate((i) => { const o = window.__pdfstudio.S.pages[0].objs.filter(o => o.type === 'textedit').find(o => o.orig.startsWith(`Line ${i + 1} `)); return o && { kind: o.srcFont.kind, fam: o.family, short: o.srcFont.short, note: o.srcFont.note, bold: o.bold, italic: o.italic, size: o.size }; }, i);
     const toastTxt = await p.textContent('#toast');
-    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    await p.keyboard.press('End'); await p.keyboard.type('.'); await p.keyboard.press('Escape'); await p.waitForTimeout(200); // (changed a little: a line only looked at stays the page's own, 3.8.0)
     const chip = await p.evaluate(() => document.querySelector('#propbar .fontid')?.textContent || '');
     const famOk = fam ? got?.fam === fam : true;
     const nameOk = got && (kind === 'unknown' ? got.note.includes(`“${shown}”`) && /can't be identified/.test(got.note) && /Pick the closest font/.test(got.note) : got.short.includes(shown));
