@@ -3,8 +3,8 @@
 // the PDF's own code → Unicode table. The result is a font family for this session ("Your PDF's fonts"): on screen
 // through a FontFace, in the saved file embedded like any other font. Letters the subset never contained fall back
 // to the matched look-alike (the save says so).
-import { fontkit } from './lib.js?v=3.10.1';
-import { FAMILIES } from './state.js?v=3.10.1';
+import { fontkit } from './lib.js?v=3.10.2';
+import { FAMILIES } from './state.js?v=3.10.2';
 
 const recs = new Map();      // id → { data, cff, cps:Set }
 const byFont = new Map();    // pdf.js loadedName + source → Promise<family key | null>
@@ -99,21 +99,40 @@ export function familyFor(fi, srcKey, look) {
   if (!byFont.has(k)) byFont.set(k, build(fi, look, srcKey).then(key => { if (key) done.set(k, key); return key; }).catch((e) => { console.warn('PDF font not usable:', e); return null; }));
   return byFont.get(k);
 }
+// is the letter really there (3.10.2 / 1.17.2)? A subset may list letters it was cut without: they lead to the "no such letter" box (pdf.js gives that a glyph number of its own)
+// or to nothing at all. Typed, an F came out as a box – and so could a space, where a PDF only moves on between its words. Not counted here, they come from the look-alike.
+function drawn(font) {
+  let cs = null; try { cs = font['CFF ']?.topDict?.CharStrings || null; } catch { }
+  const num = (b, i) => b[i] === 28 ? 3 : b[i] === 255 ? 5 : b[i] > 246 ? 2 : b[i] > 31 ? 1 : 0; // how long a number in a CFF letter is (0: not a number)
+  // a letter's outline, as words to compare: '' nothing drawn, null not known. A CFF letter as it is written, with and without its first number (that may be its width)
+  const shape = (g) => {
+    try {
+      if (cs) { const q = cs[g.id], d = font.stream.buffer, b = d.subarray(q.offset, q.offset + q.length); let i = 0; while (num(b, i)) i += num(b, i); return i >= b.length || b[i] === 14 ? [''] : [b.join(), b.subarray(num(b, 0)).join()]; }
+      return [g.path.commands.map(c => c.command[0] + c.args.map(Math.round)).join()];
+    } catch { return null; }
+  };
+  const box = (() => { try { return (shape(font.getGlyph(0)) || []).filter(Boolean); } catch { return []; } })(), seen = new Map();
+  return (g, cp) => {
+    if (!seen.has(g.id)) { const s = shape(g); seen.set(g.id, !s ? 'unknown' : !s[0] ? 'empty' : s.some(x => box.includes(x)) ? 'box' : 'ink'); }
+    const k = seen.get(g.id); return k === 'unknown' || k === (/[\s\p{Z}\p{C}]/u.test(String.fromCodePoint(cp)) ? 'empty' : 'ink');
+  };
+}
 async function build(fi, look = { family: 'sans', bold: false, italic: false }, srcKey = null) {
   if (_test.delay) await new Promise(r => setTimeout(r, _test.delay));
   const data = fi.data instanceof Uint8Array ? fi.data : new Uint8Array(fi.data);
   const FK = await fontkit(), font = FK.create(data);
   const map = new Map(), wide = new Map();
+  const real = drawn(font), unit = fi.fontMatrix?.[0] > 0 ? fi.fontMatrix[0] : 0.001; // (pdf.js gives the widths in the font's own units: taken as thousandths, the letters of a CFF font drawn on 2048 stood apart, 1.16.0)
   fi.toFontChar.forEach((fc, code) => {
     if (fc == null) return;
     const u = uniOf(fi.toUnicode, code); if (!u) return;
     const cps = [...u]; if (cps.length !== 1) return; // ligatures (ﬁ → "fi") can't be typed as one letter
     const cp = cps[0].codePointAt(0); if (cp < 32 || map.has(cp)) return;
-    const g = font.glyphForCodePoint(fc); if (!g || !g.id) return;
-    map.set(cp, g.id); const w = fi.widths?.[code]; if (w > 0 && !wide.has(g.id)) wide.set(g.id, w / 1000);
+    const g = font.glyphForCodePoint(fc); if (!g || !g.id || !real(g, cp)) return; // (the next code for the same letter may have it)
+    map.set(cp, g.id); const w = fi.widths?.[code]; if (w > 0 && !wide.has(g.id)) wide.set(g.id, w * unit);
   });
   if (map.size < 1) return null;
-  if (!map.has(32)) { const sp = font.glyphForCodePoint(32); if (sp?.id) map.set(32, sp.id); }
+  if (!map.has(32)) { const sp = font.glyphForCodePoint(32); if (sp?.id && real(sp, 32)) map.set(32, sp.id); }
   const out = withCmap(data, map, wide);
   const check = FK.create(out); if (![...map.keys()].slice(0, 5).every(cp => check.hasGlyphForCodePoint(cp))) return null;
   const id = 'pdf' + (++n), key = 'doc-' + id, name = cleanName(fi.name);
