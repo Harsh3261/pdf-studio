@@ -1,9 +1,9 @@
 // Object types, geometry ops and the SVG renderer for the page overlay.
-import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.10.3';
-import { ASC, LINE, lineH, lineDrops, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, scriptShift } from './state.js?v=3.10.3';
-import * as ScanInk from './scanink.js?v=3.10.3';
-import * as SH from './shapes.js?v=3.10.3';
-import * as Measure from './measure.js?v=3.10.3';
+import { tiltFrame, svgEl, frame, rectFromAnchor, bboxOfPoints, normRect, padRect, accentColor } from './lib.js?v=3.10.4';
+import { ASC, LINE, lineH, lineDrops, isInert, textBoxSize, S, cssFont, layoutLines, layoutRich, segFace, measure, scriptShift } from './state.js?v=3.10.4';
+import * as ScanInk from './scanink.js?v=3.10.4';
+import * as SH from './shapes.js?v=3.10.4';
+import * as Measure from './measure.js?v=3.10.4';
 
 export const TYPE_LABEL = {
   markup: 'Text markup', ink: 'Drawing', shape: 'Shape', line: 'Line', note: 'Sticky note', stamp: 'Stamp', text: 'Text',
@@ -94,7 +94,8 @@ let SEL = null; export const setSelectedId = (id) => { SEL = id || null; };
 const inPage = (r) => PAGE ? [Math.max(r[0], PAGE[0]), Math.max(r[1], PAGE[1]), Math.min(r[2], PAGE[2]), Math.min(r[3], PAGE[3])] : r;
 // (2.46.5: a cover built from the picture under it is shown as that picture, while it is still in its own place)
 export const patchOf = (o) => o.coverImg && o.cover && o.coverImg.r.every((v, i) => Math.abs(v - o.cover[i]) < 0.05) ? o.coverImg : null;
-const coverRect = (o, attrs, g) => { const r = inPage(o.cover); if (r[2] <= r[0] || r[3] <= r[1]) return null; const pt = patchOf(o); if (pt) { const im = svgEl('image', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], preserveAspectRatio: 'none', transform: `translate(0 ${r[1] + r[3]}) scale(1 -1)`, ...attrs }, g); /* (the page's y runs up: the picture turned back upright) */ im.setAttribute('href', pt.url); return im; } return svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: o.coverColor, ...attrs }, g); };
+// (3.10.4 / 1.17.4: where a font's data do not say how far letters reach down, the cover ended on the last dots of a p, and they showed on a sharp screen: drawn a little lower under plain text)
+const coverRect = (o, attrs, g) => { const low = o.rot || o.onScan || o.hadUnderline || patchOf(o) ? 0 : Math.max(0.6, (o.size || 10) * 0.055), r = inPage([o.cover[0], o.cover[1] - low, o.cover[2], o.cover[3]]); if (r[2] <= r[0] || r[3] <= r[1]) return null; const pt = patchOf(o); if (pt) { const im = svgEl('image', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], preserveAspectRatio: 'none', transform: `translate(0 ${r[1] + r[3]}) scale(1 -1)`, ...attrs }, g); /* (the page's y runs up: the picture turned back upright) */ im.setAttribute('href', pt.url); return im; } return svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: o.coverColor, ...attrs }, g); };
 // Two-level grab areas: the item's own box (exact) is drawn with the item; the finger-sized padding around it goes in a
 // layer UNDER every item (before the page's '.pads-end' marker). So a touch inside any item's own box always gets that
 // item, and the padding only catches touches that miss every item — neighbours' padding can never steal a touch.

@@ -1,7 +1,7 @@
 // The stronger text reader (3.5.0): asked for once (13 MB, kept on this device), then it reads every scanned page a second time, beside the first
 // engine; ocrfuse.js makes one reading of the two. It runs in a worker of its own, one page at a time, and is ended afterwards so that its memory goes
 // back. If the browser ever shuts the page down while it reads (an iPhone short of memory), it is switched off by itself and the first engine goes on alone.
-import { setWords } from './ocrfuse.js?v=3.10.3';
+import { setWords } from './ocrfuse.js?v=3.10.4';
 const ON = 'pdfstudio.reader', BUSY = 'pdfstudio.reader.busy', STORE = 'reader.pdfstudio.1', BASE = new URL('../vendor/reader/', import.meta.url).href, VER = new URL(import.meta.url).search;
 const FILES = { wasm: ['ort.wasm.gz', 3799585], det: ['det.onnx.gz', 3600992], rec: ['rec.onnx.gz', 5437247], words: ['words.gz', 97668], chars: ['chars.json', 2565] };
 export const SIZE = Math.round(Object.values(FILES).reduce((s, f) => s + f[1], 0) / 1e6); // MB
