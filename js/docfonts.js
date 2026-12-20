@@ -3,8 +3,8 @@
 // the PDF's own code → Unicode table. The result is a font family for this session ("Your PDF's fonts"): on screen
 // through a FontFace, in the saved file embedded like any other font. Letters the subset never contained fall back
 // to the matched look-alike (the save says so).
-import { fontkit } from './lib.js?v=3.8.3';
-import { FAMILIES } from './state.js?v=3.8.3';
+import { fontkit } from './lib.js?v=3.9.0';
+import { FAMILIES } from './state.js?v=3.9.0';
 
 const recs = new Map();      // id → { data, cff, cps:Set }
 const byFont = new Map();    // pdf.js loadedName + source → Promise<family key | null>
@@ -55,13 +55,22 @@ function buildCmap(map) { // map: Map<codepoint, gid>
   out.set(new Uint8Array(f4.buffer), head); out.set(new Uint8Array(f12.buffer), head + len4);
   return out;
 }
-export function withCmap(data, map) {
+// the letters' widths as the PDF gives them (3.9.0), where the font file says otherwise: a reader goes by the PDF's, and so must typed words – with the file's own they ran into each other
+function widen(tables, wide) {
+  const T = (t) => tables.find(x => x.tag === t), H = T('hhea'), M = T('hmtx'), hd = T('head'), mx = T('maxp'); if (!H || !M || !hd || !mx || !wide?.size) return;
+  const dv = (t) => new DataView(t.bytes.buffer, t.bytes.byteOffset, t.bytes.byteLength), em = dv(hd).getUint16(18), num = dv(mx).getUint16(4), nH = dv(H).getUint16(34), m = dv(M); if (!em || !nH || M.bytes.length < nH * 4 + Math.max(0, num - nH) * 2) return;
+  const adv = (g) => m.getUint16(Math.min(g, nH - 1) * 4), lsb = (g) => g < nH ? m.getInt16(g * 4 + 2) : m.getInt16(nH * 4 + (g - nH) * 2); let off = 0; for (const [g, w] of wide) if (g < num && Math.abs(adv(g) / em - w) > 0.015) off++; if (!off) return;
+  const out = new DataView(new ArrayBuffer(num * 4)); for (let g = 0; g < num; g++) { out.setUint16(g * 4, wide.has(g) ? Math.max(0, Math.min(65535, Math.round(wide.get(g) * em))) : adv(g)); out.setInt16(g * 4 + 2, lsb(g)); }
+  M.bytes = new Uint8Array(out.buffer); H.bytes = H.bytes.slice(); dv(H).setUint16(34, num);
+}
+export function withCmap(data, map, wide) {
   const src = new DataView(data.buffer, data.byteOffset, data.byteLength), num = src.getUint16(4);
   const tables = [];
   for (let i = 0; i < num; i++) {
     const o = 12 + i * 16, tag = String.fromCharCode(...data.subarray(o, o + 4)), off = src.getUint32(o + 8), len = src.getUint32(o + 12);
     if (tag !== 'cmap') tables.push({ tag, bytes: data.slice(off, off + len) });
   }
+  try { widen(tables, wide); } catch { }
   tables.push({ tag: 'cmap', bytes: buildCmap(map) });
   tables.sort((a, b) => (a.tag < b.tag ? -1 : 1));
   const n = tables.length, dirLen = 12 + n * 16;
@@ -94,18 +103,18 @@ async function build(fi, look = { family: 'sans', bold: false, italic: false }, 
   if (_test.delay) await new Promise(r => setTimeout(r, _test.delay));
   const data = fi.data instanceof Uint8Array ? fi.data : new Uint8Array(fi.data);
   const FK = await fontkit(), font = FK.create(data);
-  const map = new Map();
+  const map = new Map(), wide = new Map();
   fi.toFontChar.forEach((fc, code) => {
     if (fc == null) return;
     const u = uniOf(fi.toUnicode, code); if (!u) return;
     const cps = [...u]; if (cps.length !== 1) return; // ligatures (ﬁ → "fi") can't be typed as one letter
     const cp = cps[0].codePointAt(0); if (cp < 32 || map.has(cp)) return;
     const g = font.glyphForCodePoint(fc); if (!g || !g.id) return;
-    map.set(cp, g.id);
+    map.set(cp, g.id); const w = fi.widths?.[code]; if (w > 0 && !wide.has(g.id)) wide.set(g.id, w / 1000);
   });
   if (map.size < 1) return null;
   if (!map.has(32)) { const sp = font.glyphForCodePoint(32); if (sp?.id) map.set(32, sp.id); }
-  const out = withCmap(data, map);
+  const out = withCmap(data, map, wide);
   const check = FK.create(out); if (![...map.keys()].slice(0, 5).every(cp => check.hasGlyphForCodePoint(cp))) return null;
   const id = 'pdf' + (++n), key = 'doc-' + id, name = cleanName(fi.name);
   const css = 'PSD-' + id, cff = !!check.directory?.tables?.['CFF '] || !!check['CFF '];
@@ -116,6 +125,6 @@ async function build(fi, look = { family: 'sans', bold: false, italic: false }, 
   // on screen through the CSS font list, in the file through the save's fallback chain (needs a family with .ttf)
   let fb = FAMILIES[look.family] ? look.family : 'sans'; while (!FAMILIES[fb].ttf && FAMILIES[fb].fallback) fb = FAMILIES[fb].fallback; if (!FAMILIES[fb].ttf) fb = 'sans';
   const fbIdx = (look.bold ? 1 : 0) + (look.italic ? 2 : 0), fbCss = FAMILIES[look.family]?.css || FAMILIES[fb].css;
-  FAMILIES[key] = { label: name, name, css: `${css}", "${fbCss}`, face: css, fallback: fb, fbIdx, group: 'doc', woff: ['doc:' + id, null, null, null], has: [true, false, false, false], doc: true, docId: id, src: srcKey, match: [], look: { bold: !!look.bold, italic: !!look.italic } };
+  FAMILIES[key] = { label: name, name, css: `${css}", "${fbCss}`, face: css, fallback: fb, ...(FAMILIES[look.family]?.woff && !FAMILIES[look.family].doc && !FAMILIES[look.family].user ? { near: look.family } : {}), fbIdx, group: 'doc', woff: ['doc:' + id, null, null, null], has: [true, false, false, false], doc: true, docId: id, src: srcKey, match: [], look: { bold: !!look.bold, italic: !!look.italic } };
   return key;
 }

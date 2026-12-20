@@ -2,7 +2,7 @@
 // as 7 or 9 – so these marks are found by their shape, taken out of the copy the engine gets, and put back into the words
 // by their place. Grain is smoothed away first (a grainy photo read as nothing at all), and marks of ink that no word
 // covered, or that were read unsurely, are read a second time by themselves.
-import { freeCanvas } from './lib.js?v=3.8.3';
+import { freeCanvas } from './lib.js?v=3.9.0';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 const N = 20; // (shapes are compared on a 20 × 20 grid, with their width : height)

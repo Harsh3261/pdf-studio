@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.8.3';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.8.3';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.8.3';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.8.3';
-import * as ScanInk from './scanink.js?v=3.8.3';
-import * as Flow from './flow.js?v=3.8.3';
-import * as SH from './shapes.js?v=3.8.3';
-import * as UserFonts from './userfonts.js?v=3.8.3';
-import * as DocFonts from './docfonts.js?v=3.8.3';
-import * as Marks from './marks.js?v=3.8.3';
-import * as DocInfo from './docinfo.js?v=3.8.3';
-import * as Measure from './measure.js?v=3.8.3';
+import { SYMBOL_CHARS } from './symchars.js?v=3.9.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.9.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.9.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.9.0';
+import * as ScanInk from './scanink.js?v=3.9.0';
+import * as Flow from './flow.js?v=3.9.0';
+import * as SH from './shapes.js?v=3.9.0';
+import * as UserFonts from './userfonts.js?v=3.9.0';
+import * as DocFonts from './docfonts.js?v=3.9.0';
+import * as Marks from './marks.js?v=3.9.0';
+import * as DocInfo from './docinfo.js?v=3.9.0';
+import * as Measure from './measure.js?v=3.9.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -149,7 +149,7 @@ async function finishFonts(doc, cache) {
 }
 // (a light test: the shaper and its fonts are fetched only for text that needs them)
 const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
-let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.8.3').catch(e => { shP = null; throw e; });
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.9.0').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -159,6 +159,7 @@ async function fontRuns(doc, cache, o, text) {
   // (one font object for all the lines in it, 2.45.7 – a new one for every line made a paragraph read back as lines
   //  of different fonts: opened here again it fell apart into pieces)
   if (!fam.woff && isWinAnsi(text)) { const k = 'std:' + fam.std[idx]; if (!cache.has(k)) cache.set(k, doc.embedFont(fam.std[idx])); return [{ text, font: await cache.get(k) }]; }
+  { const nr = fam.doc && FAMILIES[fam.near]; if (nr?.woff) chain.push({ file: (nr.woff[fam.fbIdx] || nr.woff[0]) + '.woff' }); } // (3.9.0: a letter the PDF's font lacks is saved in the look-alike seen on screen)
   chain.push({ file: base.ttf[fam.fbIdx ?? idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
   const fonts = [];
   // the drawing symbols (3.0.0): from their own font in every family, as on screen – but a PDF's own font that has one keeps it
@@ -187,7 +188,7 @@ async function fontRuns(doc, cache, o, text) {
   if (Sh && Sh.RTL.test(text)) runs = Sh.visualOrder(runs);
   if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
   // (a PDF carries only the letters it used: name the ones that were not there, as typed; spaces alone are no news)
-  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k !== symAt).map(r => [...r.text].filter(c => !missing.has(c)).join('')).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.fallback]?.label || 'a look-alike font'} instead.`); }
+  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k !== symAt).map(r => [...r.text].filter(c => !missing.has(c)).join('')).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.near || fam.fallback]?.label || 'a look-alike font'} instead.`); }
   return runs.map(r => ({ text: r.text, font: r.sf || fonts[r.k] }));
 }
 async function getFont(doc, cache, family, idx, text, warn) {
@@ -315,6 +316,8 @@ async function drawContent(doc, page, o, fonts, imgCache) {
     const f = tiltFrame(frame(o.rect, o.rot || 0), o.tilt, ASC * o.size);
     const sf = o.type === 'textedit' && o.ink0 && o.color === o.ink0 ? o.srcFill : null;
     const color = sf ? fillColor(sf) : rgb(...hexToRgb(o.color));
+    // (o.track, 3.9.0: the space between the letters, as the PDF had it)
+    const tr = o.track || 0, wide = (r, z) => r.font.widthOfTextAtSize(r.text, z) + tr * z * [...r.text].length, put = (t, q) => { if (tr) page.pushOperators(PL.setCharacterSpacing(+(tr * q.size).toFixed(4))); page.drawText(t, q); if (tr) page.pushOperators(PL.setCharacterSpacing(0)); };
     if (o.spans) { // rich text: each bold/italic/colour segment drawn with that real face, positions from the shared layout
       const RL = layoutRich(o), drops = lineDrops(o, RL), L = RL.slice(0, o.fit ?? Infinity); // (o.fit: the rest continues on the next page)
       for (let i = 0; i < L.length; i++) {
@@ -324,13 +327,13 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const pcs = [];
         const just = o.align === 'justify' && !L[i].end && !L[i].segs.some(sg => /[\u0590-\u08ff\ufb1d-\ufefc]/.test(sg.t)) && L[i].segs.some(sg => /\s/.test(sg.t)); // (else each segment written whole)
         for (const sg of L[i].segs) for (const part of just ? sg.t.split(/(\s+)/) : [sg.t]) if (part) pcs.push({ t: part, sp: !part.trim(), runs: await fontRuns(doc, fonts, segFace(o, sg), part.trim() ? part : part.replace(/\s/g, ' ')), c: sg.c, u: !!sg.u, sz: segFace(o, sg).size, up: scriptShift(sg, o.size * (sg.z || 1)) }); // (spaces written too: copy and search keep the words apart)
-        const wOf = (pc) => pc.runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, pc.sz), 0);
+        const wOf = (pc) => pc.runs.reduce((w, r) => w + wide(r, pc.sz), 0);
         const total = pcs.reduce((w, pc) => w + wOf(pc), 0), nsp = pcs.filter(pc => pc.sp).length;
         const gap = just && nsp ? Math.max(0, (f.W - 1 - ind - total) / nsp) : 0;
         let adv = o.align === 'center' ? Math.max(0, (f.W - total) / 2) : ind;
         for (const pc of pcs) {
           const adv0 = adv, pCol = pc.c ? rgb(...hexToRgb(pc.c)) : color;
-          for (const r of pc.runs) { if (r.text) page.drawText(r.text, { x: bx + f.ux * adv - f.dx * pc.up, y: by + f.uy * adv - f.dy * pc.up, size: pc.sz, font: r.font, color: pCol, rotate: degrees(f.rot), opacity: op }); adv += r.font.widthOfTextAtSize(r.text, pc.sz); }
+          for (const r of pc.runs) { if (r.text) put(r.text, { x: bx + f.ux * adv - f.dx * pc.up, y: by + f.uy * adv - f.dy * pc.up, size: pc.sz, font: r.font, color: pCol, rotate: degrees(f.rot), opacity: op }); adv += wide(r, pc.sz); }
           if (pc.u && adv > adv0) {
             const uOff = pc.sz * 0.13 - pc.up, th = Math.max(0.5, pc.sz * 0.065);
             page.drawLine({ start: { x: bx + f.ux * adv0 + f.dx * uOff, y: by + f.uy * adv0 + f.dy * uOff }, end: { x: bx + f.ux * adv + f.dx * uOff, y: by + f.uy * adv + f.dy * uOff }, thickness: th, color: pCol, opacity: op });
@@ -349,11 +352,11 @@ async function drawContent(doc, page, o, fonts, imgCache) {
       if (ends && !ends[i] && /\S\s+\S/.test(ln) && !o.outline && !/[\u0590-\u08ff\ufb1d-\ufefc]/.test(ln)) {
         const words = ln.trim().split(/\s+/), wr = [];
         for (const w of words) wr.push(await fontRuns(doc, fonts, o, w));
-        const wid = (rs) => rs.reduce((s2, r) => s2 + r.font.widthOfTextAtSize(r.text, o.size), 0);
+        const wid = (rs) => rs.reduce((s2, r) => s2 + wide(r, o.size), 0);
         const ind = !i && o.indent ? o.indent : 0;
         const used = wr.reduce((s2, rs) => s2 + wid(rs), 0), gap = Math.max(0, (f.W - 1 - ind - used) / (words.length - 1));
         let adv = ind;
-        for (const rs of wr) { for (const run of rs) { page.drawText(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op }); adv += run.font.widthOfTextAtSize(run.text, o.size); } adv += gap; }
+        for (const rs of wr) { for (const run of rs) { put(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op }); adv += wide(run, o.size); } adv += gap; }
         if (o.underline && adv - gap > ind) {
           const uOff = o.size * 0.13, th = Math.max(0.5, o.size * 0.065), advEnd = adv - gap;
           page.drawLine({ start: { x: bx + f.ux * ind + f.dx * uOff, y: by + f.uy * ind + f.dy * uOff }, end: { x: bx + f.ux * advEnd + f.dx * uOff, y: by + f.uy * advEnd + f.dy * uOff }, thickness: th, color, opacity: op });
@@ -361,13 +364,13 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         continue;
       }
       const runs = await fontRuns(doc, fonts, o, ln);
-      let adv = o.align === 'center' ? Math.max(0, (f.W - runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, o.size), 0)) / 2) : (!i && o.indent ? o.indent : 0);
+      let adv = o.align === 'center' ? Math.max(0, (f.W - runs.reduce((w, r) => w + wide(r, o.size), 0)) / 2) : (!i && o.indent ? o.indent : 0);
       const adv0 = adv;
       // outlined text (photo labels): one pass, fill + dark outline, so the words exist once in the file
       if (o.outline) page.pushOperators(PL.pushGraphicsState(), PL.setTextRenderingMode(PL.TextRenderingMode.FillAndOutline), strokeRgb(o.outline), PL.setLineWidth(o.size * 0.06), PL.setLineJoin(1));
       for (const run of runs) {
-        page.drawText(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op });
-        adv += run.font.widthOfTextAtSize(run.text, o.size);
+        put(run.text, { x: bx + f.ux * adv, y: by + f.uy * adv, size: o.size, font: run.font, color, rotate: degrees(f.rot), opacity: op });
+        adv += wide(run, o.size);
       }
       if (o.outline) page.pushOperators(PL.popGraphicsState());
       if (o.underline && adv > adv0) {
@@ -388,7 +391,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.8.3'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.9.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -718,7 +721,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.8.3');
+        const TS = await import('./textstrip.js?v=3.9.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -935,7 +938,7 @@ async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
   const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=3.8.3'), N = (k) => PDFName.of(k), ctx = doc.context;
+  const TS = await import('./textstrip.js?v=3.9.0'), N = (k) => PDFName.of(k), ctx = doc.context;
   const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
   for (const [i, rects0] of byPage) {
     progress(`Redacting page ${i + 1}…`);
@@ -1017,7 +1020,7 @@ async function inflate(bytes) {
 }
 // a picture of a page → a small form that draws it in layers: the paper, what is kept as it was, the faint marks, the ink (layers.js). null: not such a page, or not smaller
 async function layered(ctx, bitmap, W, H, was) {
-  const { takeApart, jbig2 } = await import('./layers.js?v=3.8.3'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
+  const { takeApart, jbig2 } = await import('./layers.js?v=3.9.0'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
   const px = g.getImageData(0, 0, W, H).data, q = takeApart(px, W, H, { sharp: W < 1900 ? 2 : 1 }), free = () => { c.width = c.height = 0; };
   if (!q || q.share > 0.2 || q.share < 0.0004 || q.kept > 0.4 || q.soft > 0.56) { free(); return null; } // (a photo, an empty page, a page out of focus)
   const jpg = async (w, h, put, Q) => { const k = document.createElement('canvas'); k.width = w; k.height = h; put(k.getContext('2d')); const b = await canvasToBytes(k, 'image/jpeg', Q); k.width = k.height = 0; return b; }, pic = (a) => (g) => g.putImageData(new ImageData(a.rgba, a.w, a.h), 0, 0);

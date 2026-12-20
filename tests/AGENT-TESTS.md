@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.8.3** | **1.15.3** |
+| Version under test | **3.9.0** | **1.16.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -242,7 +242,7 @@ Part 3, **Muse**, Vista:
 
 ## 2g. Round 6: curled pages, tiny print, columns
 
-New in PDF Studio 3.8.0–3.8.3 and PDF Vista 1.15.0–1.15.3. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
+New in PDF Studio 3.8.0–3.9.0 and PDF Vista 1.15.0–1.16.0. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
 
 Both agents, both apps:
 
@@ -260,8 +260,9 @@ Both agents, both apps:
 | P-10 | Open `arm-scan.pdf`, Edit text, and press Save at once, while its text is still being read | The Save panel says the text of 1 page is still being read. Wait there: it then says all pages are read, and the saved file can be searched |
 | P-11 | A PDF table with a line drawn between two of its columns (`node tests/cells.mjs` makes one: `/tmp/cells<port>/t.pdf`; any results sheet of your own will do): Edit text, tap one cell, colour it | Only that cell opens. Its neighbours stay where they were, the line between the columns is whole. With black words chosen the ring is on the black dot |
 | P-12 | `signs.pdf` (its “<” is in another font than the numbers): Edit text, tap “< 0.01”, choose it all, tap red, then tap after the last digit | The number keeps its letters and its place, nothing of the old one shows under it, and the ring stays on red with nothing chosen |
+| P-13 | `spaced.pdf`: Edit text, change 0.02 beside Birch to 0.03, 58.6 to 78.7, and TREES in the heading to BIRCH; save and open the file | Typed digits stand as far apart as the others and end at the same place; the 7 is in the same face as the other digits; the heading is still set wide |
 
-Gemini also: `node tests/cells.mjs`, `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
+Gemini also: `node tests/spacing.mjs`, `node tests/cells.mjs`, `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
 
 ## 3. Scanner (test this hard)
 
