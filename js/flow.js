@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.10.1';
-import { padRect, uid, PL, pagePic } from './lib.js?v=3.10.1';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.10.2';
+import { padRect, uid, PL, pagePic } from './lib.js?v=3.10.2';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -111,7 +111,7 @@ export function pageCtx(entry) {
 }
 // the spacing between letters and between words that the page sets for its text (3.9.0): [{ x, y, tc, tw, size }] where each piece of text starts, in points
 export async function spacings(page) {
-  const { OPS: O } = await import('../vendor/pdf.min.mjs?v=3.10.1'), ol = await page.getOperatorList(), out = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const { OPS: O } = await import('../vendor/pdf.min.mjs?v=3.10.2'), ol = await page.getOperatorList(), out = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
   let s = { m: [1, 0, 0, 1, 0, 0], tc: 0, tw: 0, fs: 1, h: 1, ld: 0 }, tm = [1, 0, 0, 1, 0, 0], lm = tm, any = false; const st = [], move = (x, y) => { lm = mul(lm, [1, 0, 0, 1, x, y]); tm = lm; }, flat = (a) => Array.isArray(a?.[0]) || ArrayBuffer.isView(a?.[0]) ? a[0] : a;
   for (let i = 0; i < ol.fnArray.length; i++) { const fn = ol.fnArray[i], a = ol.argsArray[i];
     if (fn === O.save) st.push({ ...s }); else if (fn === O.restore) s = st.pop() || s; else if (fn === O.transform) s.m = mul(s.m, a);
@@ -126,7 +126,7 @@ export async function spacings(page) {
 export function spacingAt(entry, x, y, size) { const S = ready.get(entry.key)?.spacing; if (!S) return null; let b = null, bd = size * 1.2; for (const q of S) { if (Math.abs(q.y - y) > size * 0.12) continue; const d = x - q.x; if (d > -size * 0.15 && (Math.abs(d) < bd || d >= 0 && (!b || q.x > b.x))) { b = q; bd = Math.abs(d); } } return b; }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.10.1');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.10.2');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
