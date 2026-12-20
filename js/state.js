@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.2';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.3';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -414,21 +414,31 @@ export function readOrder(items) {
   }
   return out;
 }
+// A line whose first sign is in another font than the rest (3.8.3: the “<” before a number, a bullet, a box): its baseline and its kind of letters are those of most of its letters, not
+// of the sign – the cover over the old words was a little too high and left their feet, and the number came up in typewriter letters
+function byMost(L, styles) {
+  if (L.angle !== 0 || L.items.length < 2) return; const own = L.items.filter(i => i.str.trim() && i.fontName && !i.sup && !i.sub); if (!own.length) return;
+  const n = new Map(); for (const i of own) n.set(i.fontName, (n.get(i.fontName) || 0) + i.str.trim().length); if (n.size < 2) return; const [most] = [...n].sort((a, b) => b[1] - a[1])[0];
+  L.fams = {}; for (const k of n.keys()) L.fams[k] = styles[k]?.fontFamily || ''; if (most === own[0].fontName) return;
+  const st = styles[most] || {}, y = own.find(i => i.fontName === most)?.y; L.styleFamily = st.fontFamily || ''; L.asc = st.ascent || 0.8; L.desc = st.descent || -0.2;
+  if (y != null && Math.abs(y - L.y) > 0.04) { L.y = y; const dy = own.filter(i => i.y != null).map(i => i.y - y); L.reach = [Math.min(0, ...dy), Math.max(0, ...dy)]; }
+}
+export const lineFam = (L, fn) => L.fams?.[fn] ?? L.styleFamily ?? '';
 // A table's cells set close together (3.8.2): “0.03   wt % | Name” came out as one line wherever the gaps were under a letter and a half – and as three where the number was shorter.
 // Retyped, the gaps closed up, and the words slid over the line between the columns and wiped a piece of it. Where a gap wider than a word space ends at the same
 // place on three rows or more, a column starts there: each cell is a text of its own. (A list's numbers stay with their words.)
-function atColumns(lines) {
+function atColumns(lines, styles = {}) {
   const G = []; for (const L of lines) { if (L.angle !== 0 || L.items.length < 3 || RTL.test(L.str)) continue; const blanks = L.items.filter((it, i) => i && i < L.items.length - 1 && !it.str.trim()).map(it => it.w);
     for (let i = 1; i < L.items.length - 1; i++) { const it = L.items[i], nx = L.items[i + 1]; if (it.str.trim() || !nx.str.trim() || nx.sup || nx.sub) continue; const gap = nx.x - it.x; if (gap < L.size * 0.75) continue;
-      const others = blanks.filter((_, k) => blanks[k] !== it.w), usual = others.length ? others.sort((a, b) => a - b)[others.length >> 1] : 0; if (usual && gap < usual * 1.8 && blanks.length > 3) continue; // (a justified line: all its gaps are wide)
+      const others = blanks.filter((_, k) => blanks[k] !== it.w), usual = others.length ? Math.min(...others) : 0; if (usual && gap < usual * 1.8 && blanks.length > 3) continue; // (a justified line: all its gaps are wide)
       const left = L.items.slice(0, i).map(q => q.str).join('').trim(), right = L.items.slice(i + 1).map(q => q.str).join('').trim(); if (/^(?:\(?[\p{L}\d]{1,4}[.)]|[•●○▪■□–—*·-]|\d{1,2}(?:\.\d{1,2}){0,3}\.?)$/u.test(left) && /^["“‘(]?\p{Lu}\p{L}{2}/u.test(right)) continue;
       G.push({ L, i, x: nx.x, y: L.y }); } }
   if (G.length < 2) return;
   // rows that have a text starting there with another before it on the same line count too: the same column, its gap wide enough to part it already
-  const own = lines.filter(L => L.angle === 0 && L.str.trim()), starts = own.filter(L => own.some(M => M !== L && Math.abs(M.y - L.y) < L.size * 0.25 && M.x + M.w < L.x && L.x - M.x - M.w < L.size * 12)), cut = new Map();
+  const own = lines.filter(L => L.angle === 0 && L.str.trim()), starts = own.filter(L => own.some(M => M !== L && Math.abs(M.y - L.y) < L.size * 0.25 && M.x + M.w < L.x && L.x - M.x - M.w < L.size * 30)), cut = new Map();
   for (const g of G) { const rows = []; for (const q of [...G, ...starts]) if (Math.abs(q.x - g.x) < 0.9 && Math.abs(q.y - g.y) < g.L.size * 24 && !rows.some(y => Math.abs(y - q.y) < 2)) rows.push(q.y); if (rows.length >= 3) { if (!cut.has(g.L)) cut.set(g.L, []); cut.get(g.L).push(g.i); } }
   for (const [L, at] of cut) { const parts = []; let from = 0; for (const i of [...at, L.items.length]) { const its = L.items.slice(from, i); while (its.length && !its.at(-1).str.trim()) its.pop(); while (its.length && !its[0].str.trim()) its.shift(); if (its.length) parts.push(its); from = i + 1; } if (parts.length < 2) continue;
-    lines.splice(lines.indexOf(L), 1, ...parts.map(its => { const x = its[0].x, w = Math.max(...its.map(i => i.x + i.w)) - x, n = its.filter(i => i.sup || i.sub).length, main = its.find(i => i.size && !i.sup && !i.sub) || its[0], { scripts, ...rest } = L; return { ...rest, str: its.map(i => i.str).join(''), x, w, items: its, fontName: main.fontName || L.fontName, size: main.size || L.size, eol: true, ...(n ? { scripts: n } : {}) }; })); }
+    lines.splice(lines.indexOf(L), 1, ...parts.map(its => { const x = its[0].x, w = Math.max(...its.map(i => i.x + i.w)) - x, n = its.filter(i => i.sup || i.sub).length, main = its.find(i => i.size && !i.sup && !i.sub) || its[0], { scripts, ...rest } = L, st = styles[main.fontName]; return { ...rest, y: main.y ?? L.y, ...(st ? { styleFamily: st.fontFamily || '', asc: st.ascent || 0.8, desc: st.descent || -0.2 } : {}), str: its.map(i => i.str).join(''), x, w, items: its, fontName: main.fontName || L.fontName, size: main.size || L.size, eol: true, ...(n ? { scripts: n } : {}) }; })); }
 }
 // pdf.js text content → lines (also used by Compare for the other version's pages)
 // scan: the invisible words laid over a scanned page (3.4.0). The reader places them one by one, each a hair higher or lower than the last: a
@@ -472,7 +482,7 @@ export function linesFromContent(tc, scan = false) {
         if (gap > -r.size * 0.5 && gap < r.size * 1.6) {
           let s = r.str;
           if (gap > r.size * 0.15 && !L.str.endsWith(' ') && !s.startsWith(' ')) { L.items.push({ str: ' ', x: L.x + L.w, w: gap }); L.str += ' '; }
-          L.items.push({ str: s, x: r.x, w: r.w, fontName: r.fontName, size: r.size });
+          L.items.push({ str: s, x: r.x, y: r.y, w: r.w, fontName: r.fontName, size: r.size });
           L.str += s; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol;
           continue;
         }
@@ -483,7 +493,7 @@ export function linesFromContent(tc, scan = false) {
         const lz = L.items.findLast(i => i.str.trim() && !i.sup && !i.sub)?.size || L.size, lo = Math.min(lz, r.size), hi = Math.max(lz, r.size), gap = r.x - (L.x + L.w);
         if (hi < lo * 1.85 && gap > -lo * 0.15 && gap < hi * 0.45 && /[\p{L}\p{N}]/u.test(L.str) && /[\p{L}\p{N}]/u.test(tr)) {
           if (gap > lo * 0.15 && !L.str.endsWith(' ') && !r.str.startsWith(' ')) { L.items.push({ str: ' ', x: L.x + L.w, w: gap }); L.str += ' '; }
-          L.items.push({ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size }); L.str += r.str; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol; continue;
+          L.items.push({ str: r.str, x: r.x, y: r.y, w: r.w, fontName: r.fontName, size: r.size }); L.str += r.str; L.w = Math.max(L.w, r.x + r.w - L.x); L.eol = r.eol; continue;
         }
       }
       if (!tr) { if (L) L.eol = L.eol || r.eol; continue; }
@@ -500,7 +510,7 @@ export function linesFromContent(tc, scan = false) {
           continue;
         }
       }
-      lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, w: r.w, fontName: r.fontName, size: r.size }] });
+      lines.push({ str: r.str, x: r.x, y: r.y, w: r.w, size: r.size, angle: r.angle, fontName: r.fontName, styleFamily: r.styleFamily, asc: r.asc, desc: r.desc, eol: r.eol, items: [{ str: r.str, x: r.x, y: r.y, w: r.w, fontName: r.fontName, size: r.size }] });
     }
     // post-pass: attach orphan ® / ™ / ℠ marks emitted out of stream order to the host line they sit on/beside
     for (let i = lines.length - 1; i >= 0; i--) {
@@ -527,7 +537,7 @@ export function linesFromContent(tc, scan = false) {
       best.scripts = (best.scripts || 0) + 1;
       lines.splice(i, 1);
     }
-    if (!scan) atColumns(lines);
+    if (!scan) { atColumns(lines, tc.styles); for (const L of lines) byMost(L, tc.styles); }
     for (const L of lines) {
       if (L.slope && L.w > L.size * 8) { const t = Math.atan2(L.slope, L.w) * 180 / Math.PI; if (Math.abs(t) > 0.05 && Math.abs(t) < 3) L.tilt = +t.toFixed(3); }
       if (L.angle === 0 && RTL.test(L.str)) { L.order = readOrder(L.items); L.str = L.order.map(i => i.str).join(''); }
@@ -536,8 +546,9 @@ export function linesFromContent(tc, scan = false) {
       // sizes mixed in the line: its size is the one most of its letters have, its box as high as the largest (3.3.0)
       let top = L.size; { const own = L.items.filter(i => i.str.trim() && i.size && !i.sup && !i.sub); if (own.some(i => Math.abs(i.size - L.size) > L.size * 0.04)) { const n = new Map(); for (const i of own) n.set(i.size, (n.get(i.size) || 0) + i.str.trim().length); top = Math.max(...own.map(i => i.size)); L.size = [...n].sort((a, b) => b[1] - a[1])[0][0]; } }
       const up = top * Math.min(1, Math.max(0.6, L.asc)), dn = top * Math.min(0.4, Math.abs(L.desc || 0.2));
+      if (L.reach) { const [a0, b0] = L.reach; delete L.reach; L.rect = [L.x, L.y - dn + a0, L.x + L.w, L.y + up + b0]; } // (a sign set a little lower or higher is in the line's box too)
       const pts = [L.x - s * -dn, L.y + c * -dn, L.x + c * L.w + s * dn, L.y + s * L.w - c * dn, L.x - s * up, L.y + c * up, L.x + c * L.w - s * up, L.y + s * L.w + c * up];
-      L.rect = [Math.min(...pts.filter((_, i) => !(i % 2))), Math.min(...pts.filter((_, i) => i % 2)), Math.max(...pts.filter((_, i) => !(i % 2))), Math.max(...pts.filter((_, i) => i % 2))];
+      L.rect ||= [Math.min(...pts.filter((_, i) => !(i % 2))), Math.min(...pts.filter((_, i) => i % 2)), Math.max(...pts.filter((_, i) => !(i % 2))), Math.max(...pts.filter((_, i) => i % 2))];
       L.id = 'L' + Math.round(L.x * 10) + '_' + Math.round(L.y * 10);
     }
     return lines;

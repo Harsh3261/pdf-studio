@@ -5,7 +5,7 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.8.2** | **1.15.2** |
+| Version under test | **3.8.3** | **1.15.3** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
@@ -242,7 +242,7 @@ Part 3, **Muse**, Vista:
 
 ## 2g. Round 6: curled pages, tiny print, columns
 
-New in PDF Studio 3.8.0–3.8.2 and PDF Vista 1.15.0–1.15.2. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
+New in PDF Studio 3.8.0–3.8.3 and PDF Vista 1.15.0–1.15.3. Files in `tests/files/`, invented: `bent-card.jpg` (a curled card in four columns on a brown floor), `tiny-print.jpg` (four columns of very small print).
 
 Both agents, both apps:
 
@@ -259,6 +259,7 @@ Both agents, both apps:
 | P-09 | On a phone-size screen, Edit text: tap small text so the big typing window opens, choose two words, tap green | The words turn green in the window and on the page, and the ring moves to the green dot (the ring itself keeps the app’s own colour: burgundy or champagne in Studio, orange in Vista). Choose other words: the ring leaves green |
 | P-10 | Open `arm-scan.pdf`, Edit text, and press Save at once, while its text is still being read | The Save panel says the text of 1 page is still being read. Wait there: it then says all pages are read, and the saved file can be searched |
 | P-11 | A PDF table with a line drawn between two of its columns (`node tests/cells.mjs` makes one: `/tmp/cells<port>/t.pdf`; any results sheet of your own will do): Edit text, tap one cell, colour it | Only that cell opens. Its neighbours stay where they were, the line between the columns is whole. With black words chosen the ring is on the black dot |
+| P-12 | `signs.pdf` (its “<” is in another font than the numbers): Edit text, tap “< 0.01”, choose it all, tap red, then tap after the last digit | The number keeps its letters and its place, nothing of the old one shows under it, and the ring stays on red with nothing chosen |
 
 Gemini also: `node tests/cells.mjs`, `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
 
