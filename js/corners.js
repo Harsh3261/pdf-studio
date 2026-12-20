@@ -1,9 +1,9 @@
 // The corner editor (3.1.4: one for the camera's check step, the photos taken and Adjust scan): the whole picture with four corners to
 // drag onto the page's corners – a magnifier by the finger, arrow keys, “Whole picture”.
-import { el, svgEl, freeCanvas } from './lib.js?v=3.10.2';
-import { icon } from './icons.js?v=3.10.2';
-import { toast } from './ui.js?v=3.10.2';
-import { loupe, orderQuad } from './scan.js?v=3.10.2';
+import { el, svgEl, freeCanvas } from './lib.js?v=3.10.3';
+import { icon } from './icons.js?v=3.10.3';
+import { toast } from './ui.js?v=3.10.3';
+import { loupe, orderQuad } from './scan.js?v=3.10.3';
 
 export const quadArea = (q) => { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; };
 export const convex = (q) => { let sg = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4], z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); if (Math.abs(z) < 1e-9) return false; if (sg && Math.sign(z) !== sg) return false; sg = Math.sign(z); } return true; };
