@@ -1,5 +1,5 @@
 // Document model, history (undo/redo) and per-page metadata (sizes, text runs, existing annotations).
-import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.8.3';
+import { pdfjsLib, PDFJS_OPTS, uid, PL } from './lib.js?v=3.9.0';
 
 export const FAMILIES = {
   sans: { label: 'Arimo (Arial / Helvetica widths)', group: 'sans', css: 'Arimo', std: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'], ttf: ['LiberationSans-Regular', 'LiberationSans-Bold', 'LiberationSans-Italic', 'LiberationSans-BoldItalic'] },
@@ -105,16 +105,18 @@ const faceLoaded = (f) => {
   return true;
 };
 try { document.fonts?.addEventListener('loadingdone', () => { FL = null; }); } catch { }
+// (o.track, 3.9.0: the space a PDF puts between letters, in sizes – after each of them, as browsers and PDFs do)
+export const tracked = (o, str) => o.track ? o.track * o.size * [...str].length : 0;
 export function measure(str, o) {
   const f = cssFont(o), font = `${f.style} ${f.weight} 100px "${f.family}"`, fs = document.fonts, k = font + '\u0001' + (fs?.size ?? 0) + '\u0001' + str; // (a font added since: measured again)
   let w = MW.get(k);
   if (w == null) { mctx.font = font; w = mctx.measureText(str).width; let ready = true; try { ready = fs.status !== 'loading' && faceLoaded(f); } catch { } if (ready) { if (MW.size > 20000) MW.clear(); MW.set(k, w); } } // (kept only once its font is here: a stand-in's widths are never kept)
-  return w / 100 * o.size;
+  return w / 100 * o.size + tracked(o, str);
 }
 // Lines as drawn: explicit line breaks, plus word-wrap when the box has a fixed width (o.wrapW, captions).
 const LL = new WeakMap(); // (the lines of a box, kept while its text, width and look stay the same – asked many times a keystroke)
 export function layoutLines(o) {
-  const k = (o.text || '') + '\u0001' + o.wrapW + '|' + o.indent + '|' + o.size + '|' + o.family + '|' + o.bold + '|' + o.italic + '|' + (o.spans ? JSON.stringify(o.spans) : '') + '|' + MWgen + '|' + (document.fonts?.size ?? 0) + (document.fonts?.status === 'loading' ? 'L' : '');
+  const k = (o.text || '') + '\u0001' + o.wrapW + '|' + o.indent + '|' + o.size + '|' + o.family + '|' + o.bold + '|' + o.italic + '|' + (o.track || 0) + '|' + (o.spans ? JSON.stringify(o.spans) : '') + '|' + MWgen + '|' + (document.fonts?.size ?? 0) + (document.fonts?.status === 'loading' ? 'L' : '');
   const c = LL.get(o); if (c && c.k === k) return c.v.slice();
   const v = layoutLines0(o); LL.set(o, { k, v }); return v.slice();
 }

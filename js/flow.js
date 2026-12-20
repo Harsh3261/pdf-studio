@@ -12,8 +12,8 @@
 //   or into the footer, is marked red. On screen a moved block is shown as the page's own picture of it, moved; when
 //   saved, the page's own drawing operators and letters are moved (exactly: nothing is redrawn).
 // Everything here is recomputed from the page as it is (no hidden state but the amounts already applied: flowDy).
-import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.8.3';
-import { padRect, uid, PL, pagePic } from './lib.js?v=3.8.3';
+import { S, ASC, lineH, lookOf, isInert, layoutLines, layoutRich, lineDrops, textLines, pageMeta, effView, srcById } from './state.js?v=3.9.0';
+import { padRect, uid, PL, pagePic } from './lib.js?v=3.9.0';
 
 export const hooks = {}; // lineObject(pv, L) → { o } (panels.js), redraw(key), toast(msg, err)
 const ctxs = new Map(), ready = new Map(); // page key → Promise<context> / the context once known
@@ -104,13 +104,29 @@ export function pageCtx(entry) {
     // the header zone: the top 8 % (running titles, document numbers) – what continues from the page before goes under it
     const ceil = (v ? v[3] : 792) - h * 0.08;
     const out = { key: entry.key, lines, blocks, inBlock, floor, ceil, rules, vrules, items, left: v ? v[0] : 0, right: v ? v[2] : 612 };
+    try { out.spacing = await spacings(page); } catch { out.spacing = []; }
     ready.set(entry.key, out); return out;
   })());
   return ctxs.get(entry.key);
 }
+// the spacing between letters and between words that the page sets for its text (3.9.0): [{ x, y, tc, tw, size }] where each piece of text starts, in points
+export async function spacings(page) {
+  const { OPS: O } = await import('../vendor/pdf.min.mjs?v=3.9.0'), ol = await page.getOperatorList(), out = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  let s = { m: [1, 0, 0, 1, 0, 0], tc: 0, tw: 0, fs: 1, h: 1, ld: 0 }, tm = [1, 0, 0, 1, 0, 0], lm = tm, any = false; const st = [], move = (x, y) => { lm = mul(lm, [1, 0, 0, 1, x, y]); tm = lm; }, flat = (a) => Array.isArray(a?.[0]) || ArrayBuffer.isView(a?.[0]) ? a[0] : a;
+  for (let i = 0; i < ol.fnArray.length; i++) { const fn = ol.fnArray[i], a = ol.argsArray[i];
+    if (fn === O.save) st.push({ ...s }); else if (fn === O.restore) s = st.pop() || s; else if (fn === O.transform) s.m = mul(s.m, a);
+    else if (fn === O.paintFormXObjectBegin) { st.push({ ...s }); if (a?.[0]) s.m = mul(s.m, a[0]); } else if (fn === O.paintFormXObjectEnd) s = st.pop() || s;
+    else if (fn === O.setCharSpacing) s.tc = a[0]; else if (fn === O.setWordSpacing) s.tw = a[0]; else if (fn === O.setHScale) s.h = a[0] / 100; else if (fn === O.setLeading) s.ld = -a[0]; else if (fn === O.setFont) s.fs = a[1];
+    else if (fn === O.beginText) tm = lm = [1, 0, 0, 1, 0, 0]; else if (fn === O.setTextMatrix) tm = lm = [...flat(a)]; else if (fn === O.moveText) move(a[0], a[1]); else if (fn === O.setLeadingMoveText) { s.ld = a[1]; move(a[0], a[1]); } else if (fn === O.nextLine) move(0, s.ld);
+    else if (fn === O.showText || fn === O.showSpacedText) { const g = flat(a) || [], M = mul(s.m, tm), kx = Math.hypot(M[0], M[1]); if (s.tc || s.tw) any = true; out.push({ x: M[4], y: M[5], tc: s.tc * s.h * kx, tw: s.tw * s.h * kx, size: Math.abs(s.fs) * Math.hypot(M[2], M[3]) });
+      let w = 0; for (const c of g) w += typeof c === 'number' ? -c * s.fs / 1000 : c ? (c.width || 0) * s.fs / 1000 + s.tc + (c.isSpace || c.unicode === ' ' ? s.tw : 0) : 0; tm = mul(tm, [1, 0, 0, 1, w * s.h, 0]); } }
+  out.any = any; return out;
+}
+// the spacing set where a piece of text starts; null when not known
+export function spacingAt(entry, x, y, size) { const S = ready.get(entry.key)?.spacing; if (!S) return null; let b = null, bd = size * 1.2; for (const q of S) { if (Math.abs(q.y - y) > size * 0.12) continue; const d = x - q.x; if (d > -size * 0.15 && (Math.abs(d) < bd || d >= 0 && (!b || q.x > b.x))) { b = q; bd = Math.abs(d); } } return b; }
 // every drawing on the page as a box: painted paths (rules, boxes, shapes), pictures, embedded drawings (forms)
 export async function graphics(page) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.8.3');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.9.0');
   const ol = await page.getOperatorList(), out = [];
   let m = [1, 0, 0, 1, 0, 0]; const st = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
