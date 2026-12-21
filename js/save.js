@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.10.4';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.10.4';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.10.4';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.10.4';
-import * as ScanInk from './scanink.js?v=3.10.4';
-import * as Flow from './flow.js?v=3.10.4';
-import * as SH from './shapes.js?v=3.10.4';
-import * as UserFonts from './userfonts.js?v=3.10.4';
-import * as DocFonts from './docfonts.js?v=3.10.4';
-import * as Marks from './marks.js?v=3.10.4';
-import * as DocInfo from './docinfo.js?v=3.10.4';
-import * as Measure from './measure.js?v=3.10.4';
+import { SYMBOL_CHARS } from './symchars.js?v=3.11.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.11.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.11.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.11.0';
+import * as ScanInk from './scanink.js?v=3.11.0';
+import * as Flow from './flow.js?v=3.11.0';
+import * as SH from './shapes.js?v=3.11.0';
+import * as UserFonts from './userfonts.js?v=3.11.0';
+import * as DocFonts from './docfonts.js?v=3.11.0';
+import * as Marks from './marks.js?v=3.11.0';
+import * as DocInfo from './docinfo.js?v=3.11.0';
+import * as Measure from './measure.js?v=3.11.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -149,7 +149,7 @@ async function finishFonts(doc, cache) {
 }
 // (a light test: the shaper and its fonts are fetched only for text that needs them)
 const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
-let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.10.4').catch(e => { shP = null; throw e; });
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.11.0').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -391,7 +391,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.10.4'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.11.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -721,7 +721,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.10.4');
+        const TS = await import('./textstrip.js?v=3.11.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -934,39 +934,61 @@ function flattenExistingAnnots(doc, page) {
 // drawn – the rest stays real text. A page where that cannot be done safely (a picture or a form under a mark, letters
 // whose font gives no widths, turned letters touched) is rendered with the marks painted black and replaced by that
 // picture, as before. Comments and form fields touching a mark go with it.
+// (3.11.0) Everything that repeats the page's words goes too (redactclean.js), and the finished file is read again with a second reader:
+// a page where something under a mark is still found is turned into a picture.
 async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
-  for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); byPage.get(r.i).push(r.rect.map(Number)); }
-  const doc = await PDFDocument.load(bytes);
-  const TS = await import('./textstrip.js?v=3.10.4'), N = (k) => PDFName.of(k), ctx = doc.context;
-  const toPicture = new Map(), why = new Map(); let cut = 0, gone = 0;
-  for (const [i, rects0] of byPage) {
-    progress(`Redacting page ${i + 1}…`);
-    const page = doc.getPage(i), rects = rects0.map(r => [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]);
-    let r = null; try { r = TS.redactPage(doc, page, rects); } catch (e) { console.warn('redact', e); r = { ok: false, why: 'contents' }; }
-    if (!r.ok) { toPicture.set(i, rects0); why.set(r.why, (why.get(r.why) || 0) + 1); continue; }
-    cut += r.cut; gone += r.gone || 0;
-    // comments and fields touching a mark are taken off the page
-    const an = page.node.get(N('Annots')), list = an ? (ctx.lookup(an)?.asArray?.() || []) : [];
-    const keep = list.filter(ref => { const d = ctx.lookup(ref); const R = d?.get?.(N('Rect')); const v = R ? ctx.lookup(R)?.asArray?.().map(x => ctx.lookup(x)?.asNumber?.() ?? 0) : null; if (!v || v.length < 4) return true; const b = [Math.min(v[0], v[2]), Math.min(v[1], v[3]), Math.max(v[0], v[2]), Math.max(v[1], v[3])]; return !rects.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]); });
-    if (an && keep.length !== list.length) { if (keep.length) page.node.set(N('Annots'), ctx.obj(keep)); else page.node.delete(N('Annots')); }
-    // the black boxes, on top of everything (the page's own state wrapped first, so they land where they should)
-    wrapExisting(doc, page);
-    page.pushOperators(PL.pushGraphicsState(), PL.setFillingRgbColor(0, 0, 0), ...rects.flatMap(q => [PL.rectangle(q[0] - 0.5, q[1] - 0.5, q[2] - q[0] + 1, q[3] - q[1] + 1), PL.fill()]), PL.popGraphicsState());
-  }
-  if (toPicture.size) {
-    const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
-    try { await redactAsPictures(doc, pdf, toPicture, progress); } finally { await pdf.destroy(); }
-    const reasons = { picture: 'a picture under a mark', form: 'a drawing group under a mark', font: 'letters in a font without widths', turned: 'turned letters under a mark', contents: 'a page that could not be read' };
-    warn(`${toPicture.size} page${toPicture.size > 1 ? 's' : ''} with redactions ${toPicture.size > 1 ? 'were' : 'was'} turned into ${toPicture.size > 1 ? 'pictures' : 'a picture'} (${[...why.keys()].map(k => reasons[k] || k).join(', ')}): ${toPicture.size > 1 ? 'their' : 'its'} text is no longer selectable or searchable.`);
-  }
-  cleanOrphanFields(doc); sweepDangling(doc);
-  // the page contents, pages, comments and pictures just replaced are still in the file, only no longer used: their old
-  // letters could be read out of it. They are deleted before it is written (1.6.11)
-  pruneUnused(doc, true);
-  const n = byPage.size - toPicture.size;
-  if (n) warn(`Redacted on ${n} page${n > 1 ? 's' : ''}: ${cut} letter${cut === 1 ? '' : 's'}${gone ? ` and ${gone} drawn line${gone === 1 ? '' : 's'}` : ''} taken out of the page${n > 1 ? 's' : ''} under the black boxes; the rest of the text is still real text.`);
-  return doc.save({ useObjectStreams: true, updateFieldAppearances: false });
+  for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); const q = r.rect.map(Number); byPage.get(r.i).push([Math.min(q[0], q[2]), Math.min(q[1], q[3]), Math.max(q[0], q[2]), Math.max(q[1], q[3])]); }
+  const [TS, RC] = await Promise.all([import('./textstrip.js?v=3.11.0'), import('./redactclean.js?v=3.11.0')]);
+  const doc = await PDFDocument.load(bytes), pageRefs = doc.getPages().map(p => p.ref.tag);
+  const toPicture = new Map(), why = new Map(), before = new Map(), runs = []; let cut = 0, gone = 0;
+  const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
+  try {
+    for (const [i, rects] of byPage) { const items = await RC.pageItems(pdf, i); before.set(i, items); for (const r of rects) runs.push(...RC.under(items, r)); }
+    RC.ownResources(doc);
+    for (const [i, rects] of byPage) {
+      progress(`Redacting page ${i + 1}…`);
+      const page = doc.getPage(i);
+      let r = null; try { r = TS.redactPage(doc, page, rects); } catch (e) { console.warn('redact', e); r = { ok: false, why: 'contents' }; }
+      if (!r.ok) { toPicture.set(i, rects); why.set(r.why, (why.get(r.why) || 0) + 1); continue; }
+      cut += r.cut; gone += r.gone || 0;
+      // the black boxes, on top of everything (the page's own state wrapped first, so they land where they should)
+      wrapExisting(doc, page);
+      page.pushOperators(PL.pushGraphicsState(), PL.setFillingRgbColor(0, 0, 0), ...rects.flatMap(q => [PL.rectangle(q[0] - 0.5, q[1] - 0.5, q[2] - q[0] + 1, q[3] - q[1] + 1), PL.fill()]), PL.popGraphicsState());
+    }
+    const F = RC.finder(RC.terms(runs)), goneAnnots = RC.dropAnnots(doc, byPage);
+    RC.cleanTags(doc, new Set([...byPage.keys()].map(i => pageRefs[i])), goneAnnots); RC.dropPrivate(doc, byPage.keys());
+    const did = RC.maskElsewhere(doc, F);
+    const finish = async () => {
+      cleanOrphanFields(doc); RC.cleanFieldOrder(doc); sweepDangling(doc); RC.pruneResources(doc);
+      // the page contents, pages, comments and pictures just replaced are still in the file, only no longer used: their old
+      // letters could be read out of it. They are deleted before it is written (1.6.11)
+      pruneUnused(doc, true);
+      return doc.save({ useObjectStreams: true, updateFieldAppearances: false });
+    };
+    if (toPicture.size) await redactAsPictures(doc, pdf, toPicture, progress);
+    let out = await finish();
+    // read again: is anything that lay under a mark still there?
+    progress('Checking that nothing is left under the marks…');
+    const failed = new Map(), pages = new Set();
+    const again = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: out.slice() }).promise.catch(() => { throw new Error('The redacted file could not be checked, so nothing was saved.'); });
+    try {
+      for (const [i, rects] of byPage) if (!toPicture.has(i) && RC.survives(before.get(i), await RC.pageItems(again, i), rects)) failed.set(i, rects);
+      if (F && again.numPages <= 150) for (let i = 0; i < again.numPages; i++) if (!failed.has(i) && F.has((await RC.pageItems(again, i)).map(t => t.s).join(' '))) pages.add(i + 1);
+    } finally { await again.destroy(); }
+    if (failed.size) { await redactAsPictures(doc, pdf, failed, progress); for (const [i, r] of failed) toPicture.set(i, r); why.set('left', failed.size); out = await finish(); }
+    if (toPicture.size) {
+      const reasons = { picture: 'a picture under a mark', form: 'a drawing group under a mark', font: 'letters whose place could not be worked out safely', contents: 'a page that could not be read', left: 'words were still found under a mark' };
+      warn(`${toPicture.size} page${toPicture.size > 1 ? 's' : ''} with redactions ${toPicture.size > 1 ? 'were' : 'was'} turned into ${toPicture.size > 1 ? 'pictures' : 'a picture'} (${[...why.keys()].map(k => reasons[k] || k).join(', ')}): ${toPicture.size > 1 ? 'their' : 'its'} text is no longer selectable or searchable.`);
+    }
+    const n = byPage.size - toPicture.size;
+    if (n) warn(`Redacted on ${n} page${n > 1 ? 's' : ''}: ${cut} letter${cut === 1 ? '' : 's'}${gone ? ` and ${gone} drawn line${gone === 1 ? '' : 's'}` : ''} taken out of the page${n > 1 ? 's' : ''} under the black boxes; the rest of the text is still real text.`);
+    if (did.info || did.marks) warn(`Redacted words were also blacked out in ${[did.info && 'the document’s properties (such as its title)', did.marks && `${did.marks} bookmark${did.marks > 1 ? 's' : ''}`].filter(Boolean).join(' and ')}.`);
+    const m = RC.mentions(doc, F), also = [pages.size && `on page${pages.size > 1 ? 's' : ''} ${[...pages].slice(0, 12).join(', ')}${pages.size > 12 ? '…' : ''}`, m.notes && `in ${m.notes} comment${m.notes > 1 ? 's' : ''}`, m.fields && `in ${m.fields} form field${m.fields > 1 ? 's' : ''}`, F && S.sources.some(s => F.has(s.name || '')) && 'in the file’s name'].filter(Boolean);
+    if (also.length) warn(`Check: words you redacted still appear elsewhere, where nothing was marked: ${also.join(', ')}.`);
+    if (m.files) warn('This PDF has files attached to it. Redaction does not look inside them.');
+    return out;
+  } finally { await pdf.destroy(); }
 }
 async function redactAsPictures(doc, pdf, byPage, progress) {
   const scale = 200 / 72;
@@ -1020,7 +1042,7 @@ async function inflate(bytes) {
 }
 // a picture of a page → a small form that draws it in layers: the paper, what is kept as it was, the faint marks, the ink (layers.js). null: not such a page, or not smaller
 async function layered(ctx, bitmap, W, H, was) {
-  const { takeApart, jbig2 } = await import('./layers.js?v=3.10.4'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
+  const { takeApart, jbig2 } = await import('./layers.js?v=3.11.0'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
   const px = g.getImageData(0, 0, W, H).data, q = takeApart(px, W, H, { sharp: W < 1900 ? 2 : 1 }), free = () => { c.width = c.height = 0; };
   if (!q || q.share > 0.2 || q.share < 0.0004 || q.kept > 0.4 || q.soft > 0.56) { free(); return null; } // (a photo, an empty page, a page out of focus)
   const jpg = async (w, h, put, Q) => { const k = document.createElement('canvas'); k.width = w; k.height = h; put(k.getContext('2d')); const b = await canvasToBytes(k, 'image/jpeg', Q); k.width = k.height = 0; return b; }, pic = (a) => (g) => g.putImageData(new ImageData(a.rgba, a.w, a.h), 0, 0);

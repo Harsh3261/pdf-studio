@@ -8,6 +8,7 @@ Built by Harsh Patel.
 - **The same engine as [PDF Vista](https://github.com/Harsh3261/pdf-vista) 1.7**, as a PDF tool for everyone: the inspection tools (Balloon / ISIR, QA stamps) and Photo Report are not part of PDF Studio any more. They live on in PDF Vista.
 - **Its own look: black lacquer and champagne foil.** The app is quiet black; one champagne foil carries the light – the name, the main action and the edge of what is chosen. Dark to start with; Light and Auto are on the start screen. Set in Bodoni Moda and Instrument Sans.
 - **Start screen:** a box to drop a file on, beside the tools as a plain list grouped by job. On a computer the tool menus stand down the left side.
+- **Redaction and signatures you can rely on (3.11.0):** redacted words are also taken out of comments' pop-up windows and replies, accessibility tags, shared drawings, form data and other programs' private data, and blacked out in the title and bookmarks; the finished file is read again before it is saved. A signed PDF whose pages changed after signing is now said to be changed.
 - **New since 2.48:** select and copy text on the page, Find & replace, a Pages and Bookmarks sidebar, multi-select and align, a command search (`Ctrl+K`), 2-page and night view, a scan tray, the Merge sheet, symbols, scan look, better reading of scans, samples, and Word and Excel options.
 
 ## Features
