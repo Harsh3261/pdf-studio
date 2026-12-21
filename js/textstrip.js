@@ -6,7 +6,7 @@
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
 // Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
-import { PL } from './lib.js?v=3.10.4';
+import { PL } from './lib.js?v=3.11.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
 // operators with their operand starts and their end, over a latin-1 string of the content
@@ -422,7 +422,7 @@ export function redactPage(doc, page, rects) {
   const parts = [];
   for (const r of refs) {
     const st = look(r); if (!(st instanceof PDFStream)) return { ok: false, why: 'contents' };
-    const b = st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getContents();
+    const b = st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getUnencodedContents?.() ?? st.getContents();
     let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
     parts.push(t);
   }
@@ -435,6 +435,16 @@ export function redactPage(doc, page, rects) {
   const hex = (codes, two) => '<' + codes.map(c => c.toString(16).padStart(two ? 4 : 2, '0')).join('') + '>';
   let ctm = [1, 0, 0, 1, 0, 0], tm = null, tlm = null, TL = 0, Tc = 0, Tw = 0, Th = 1, rise = 0, font = null, fs = 0;
   const st = [], edits = []; let cut = 0, gone = 0, clipped = 0;
+  // (3.11.0) marked parts of the page (BDC … EMC): one with something cut out of it loses its hidden words (ActualText, Alt), only its number stays
+  const res0 = look(page.node.get(N('Resources'))), group = (k) => { const d = res0 instanceof PDFDict ? look(res0.get(N(k))) : null; return d instanceof PDFDict ? d : null; };
+  const props = group('Properties'), states = group('ExtGState'), fontsD = group('Font'), nameOf = (x) => (x?.name || '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  const open = [], touch = () => { for (const m of open) m.hit = true; }, SAID = /\/(ActualText|Alt|E|Contents|T)\b/;
+  const bare = (m) => { const o = m.o, tag = o.args[0]?.name || 'Span', p = o.args[1]; if (tag === 'OC') return; let id = null, said = false;
+    if (p?.name != null) { const d = look(props?.get(N(nameOf(p)))); if (!(d instanceof PDFDict)) return; id = look(d.get(N('MCID')))?.toString(); said = ['ActualText', 'Alt', 'E', 'Contents', 'T'].some(k => d.get(N(k))); }
+    else { const t = src.slice(o.start, o.end); said = SAID.test(t); id = /\/MCID\s+(\d+)/.exec(t)?.[1]; }
+    if (said) edits.push({ start: o.start, end: o.end, text: o.op === 'DP' ? `/${tag} MP` : id != null ? `/${tag} <</MCID ${id}>> BDC` : `/${tag} BMC` }); };
+  let patF = false, patS = false, lost = false; // painting with a pattern (it can hold words of its own); a place on the line no longer known
+  const vertical = (n) => { const f = look(fontsD?.get(N(n || ''))); return /-?V$/.test(f?.get?.(N('Encoding'))?.toString?.() || ''); };
   // drawings (2.47.1): the path being built – its sub-paths, each with its operators and its points on the page
   let path = [], sub = null, clipW = false;
   const PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
@@ -460,6 +470,8 @@ export function redactPage(doc, page, rects) {
       const bb = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
       const touched = subs.filter(s => hits(bb(s.pts)));
       if (!touched.length) continue;
+      if (patF || patS) return { ok: false, why: 'form' };
+      touch();
       const under = touched.filter(s => inside(bb(s.pts))), keep = subs.filter(s => !under.includes(s));
       if (under.length === subs.length) { for (const s of subs) for (const x of s.ops) edits.push({ start: x.start, end: x.end, text: '' }); edits.push({ start: o.start, end: o.end, text: 'n' }); gone += under.length; continue; }
       for (const s of under) for (const x of s.ops) edits.push({ start: x.start, end: x.end, text: '' });
@@ -477,10 +489,18 @@ export function redactPage(doc, page, rects) {
       continue;
     }
     switch (op) {
-      case 'q': st.push([ctm, TL, Tc, Tw, Th, rise, font, fs]); continue;
-      case 'Q': { const p = st.pop(); if (p) [ctm, TL, Tc, Tw, Th, rise, font, fs] = p; continue; }
+      case 'q': st.push([ctm, TL, Tc, Tw, Th, rise, font, fs, patF, patS]); continue;
+      case 'Q': { const p = st.pop(); if (p) [ctm, TL, Tc, Tw, Th, rise, font, fs, patF, patS] = p; continue; }
+      case 'BDC': case 'BMC': open.push({ o, hit: false }); continue;
+      case 'EMC': { const m = open.pop(); if (m?.hit && m.o.op === 'BDC') bare(m); continue; }
+      case 'DP': bare({ o }); continue;
+      case 'scn': patF = a[a.length - 1]?.name != null; continue;
+      case 'SCN': patS = a[a.length - 1]?.name != null; continue;
+      case 'g': case 'rg': case 'k': case 'cs': case 'sc': patF = false; continue;
+      case 'G': case 'RG': case 'K': case 'CS': case 'SC': patS = false; continue;
+      case 'gs': { const g = look(states?.get(N(nameOf(a[0])))); if (g?.get?.(N('Font'))) return { ok: false, why: 'font' }; continue; }
       case 'cm': if (a.length === 6) ctm = mul(a.map(Number), ctm); continue;
-      case 'BT': tm = [1, 0, 0, 1, 0, 0]; tlm = tm.slice(); continue;
+      case 'BT': tm = [1, 0, 0, 1, 0, 0]; tlm = tm.slice(); lost = false; continue;
       case 'ET': tm = tlm = null; continue;
       case 'Tf': font = a[0]?.name || null; fs = +a[1] || 0; continue;
       case 'Tc': Tc = +a[0] || 0; continue;
@@ -488,9 +508,9 @@ export function redactPage(doc, page, rects) {
       case 'Tz': Th = (+a[0] || 100) / 100; continue;
       case 'TL': TL = +a[0] || 0; continue;
       case 'Ts': rise = +a[0] || 0; continue;
-      case 'Td': case 'TD': if (tlm) { if (op === 'TD') TL = -(+a[1] || 0); tlm = mul([1, 0, 0, 1, +a[0] || 0, +a[1] || 0], tlm); tm = tlm.slice(); } continue;
-      case 'Tm': if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } continue;
-      case 'T*': if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } continue;
+      case 'Td': case 'TD': lost = false; if (tlm) { if (op === 'TD') TL = -(+a[1] || 0); tlm = mul([1, 0, 0, 1, +a[0] || 0, +a[1] || 0], tlm); tm = tlm.slice(); } continue;
+      case 'Tm': lost = false; if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } continue;
+      case 'T*': lost = false; if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } continue;
       case 'Do': {
         const x = resX instanceof PDFDict ? look(resX.get(N((a[0]?.name || '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))))) : null;
         if (!(x instanceof PDFStream)) { if (a[0]?.name && hits(boxOf(ctm, [0, 0, 1, 1]))) return { ok: false, why: 'picture' }; continue; } // (a drawing that cannot be found, under a mark: the safe way)
@@ -506,16 +526,18 @@ export function redactPage(doc, page, rects) {
     if (op !== 'Tj' && op !== 'TJ' && op !== "'" && op !== '"') continue;
     if (!tm) continue;
     let pre = '';
-    if (op === "'" || op === '"') { if (op === '"') { Tw = +a[0] || 0; Tc = +a[1] || 0; pre = `${fmt(Tw)} Tw ${fmt(Tc)} Tc `; } tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); pre += 'T* '; }
+    if (op === "'" || op === '"') { lost = false; if (op === '"') { Tw = +a[0] || 0; Tc = +a[1] || 0; pre = `${fmt(Tw)} Tw ${fmt(Tc)} Tc `; } tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); pre += 'T* '; }
     const arr = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : []) : [op === '"' ? a[2] : a[0]];
     const F = fontW(font), M = mul([1, 0, 0, 1, 0, rise], mul(tm, ctm));
+    if (vertical(font)) return { ok: false, why: 'font' };
     const upright = Math.abs(M[1]) < 1e-6 && Math.abs(M[2]) < 1e-6;
     // letters of this show: their boxes (from the font's widths); without widths, a generous box for the whole show
     let x = 0; const out = []; let any = false;
-    if (!F) {
+    if (!F || lost) {
       // (where the letters after it on the line fall is not known either: any mark across the line's height counts)
       const b = boxOf(M, [0, -0.25 * fs, 1, 0.9 * fs]), band = upright ? [-1e6, b[1], 1e6, b[3]] : [-1e6, -1e6, 1e6, 1e6];
       if (hits(band)) return { ok: false, why: 'font' };
+      lost = true; // (what follows on this line starts where these letters end: not known)
       continue; // (untouched: its advance does not matter, nothing of it changes)
     }
     for (const e of arr) {
@@ -528,9 +550,9 @@ export function redactPage(doc, page, rects) {
         // file – the safe side is to take a neighbour too); a hair's breadth trimmed so a box drawn exactly to a word's
         // edge does not take the space-less letter next to it
         const inset = Math.min(w * Th * 0.04, 0.25), b = boxOf(M, [x + inset, -0.2 * fs, x + Math.max(inset * 2, w * Th) - inset, 0.85 * fs]);
-        if (code !== 32 && w > 0 && hits(b)) {
+        if (hits(b)) { // (a space too, and a letter without a width: in some fonts code 32 is a letter, 3.11.0)
           if (kept.length) { out.push({ codes: kept }); kept = []; }
-          out.push(-adv * 1000 / (fs * Th || 1)); any = true; cut++;
+          out.push(-adv * 1000 / (fs * Th || 1)); any = true; if (code !== 32 || F.two) cut++;
         } else kept.push(code);
         x += adv;
       }
@@ -539,9 +561,11 @@ export function redactPage(doc, page, rects) {
     // the text position after the show, as before
     tm = mul([1, 0, 0, 1, x, 0], tm);
     if (!any) continue;
+    touch();
     const merged = []; for (const e of out) { if (typeof e === 'number') { if (typeof merged[merged.length - 1] === 'number') merged[merged.length - 1] += e; else merged.push(e); } else if (e?.codes) merged.push(hex(e.codes, F.two)); else if (e?.str != null) merged.push(e.hex ? `<${e.str}>` : `(${e.str})`); }
     edits.push({ start: o.start, end: o.end, text: pre + '[' + merged.map(e => typeof e === 'number' ? fmt(e) : e).join(' ') + '] TJ' });
   }
+  for (const m of open) if (m.hit && m.o.op === 'BDC') bare(m); // (never closed)
   if (!edits.length) return { ok: true, cut: 0, gone: 0, clipped: 0 };
   edits.sort((p, q) => p.start - q.start);
   let s2 = '', at = 0; for (const e of edits) { if (e.start < at) continue; s2 += src.slice(at, e.start) + e.text; at = e.end; } s2 += src.slice(at);

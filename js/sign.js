@@ -3,18 +3,18 @@
 // valid; the signature covers the whole file. Checking reads every signature in a PDF: who signed, when, whether
 // the signed bytes are unchanged and the signature is mathematically valid, and whether anything was added after.
 // Trust (is the signer's certificate issued by an authority you trust?) is not checked here – said so plainly.
-import { findBytes, PL, el } from './lib.js?v=3.10.4';
-import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=3.10.4';
-import { S } from './state.js?v=3.10.4';
-import { V } from './viewer.js?v=3.10.4';
-import { icon } from './icons.js?v=3.10.4';
+import { findBytes, PL, el, pdfjsLib, PDFJS_OPTS } from './lib.js?v=3.11.0';
+import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=3.11.0';
+import { S } from './state.js?v=3.11.0';
+import { V } from './viewer.js?v=3.11.0';
+import { icon } from './icons.js?v=3.11.0';
 
 let forgeP = null;
 export function loadForge() {
   return forgeP ??= new Promise((res, rej) => {
     if (window.forge?.pkcs7) return res(window.forge);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/forge/forge.min.js?v=3.10.4', import.meta.url).href;
+    s.src = new URL('../vendor/forge/forge.min.js?v=3.11.0', import.meta.url).href;
     s.onload = () => window.forge ? res(window.forge) : rej(new Error('the signing tool did not start'));
     s.onerror = () => { forgeP = null; rej(new Error('the signing tool could not be loaded')); };
     document.head.append(s);
@@ -187,14 +187,19 @@ export async function checkSignatures(bytes) {
   const af = doc.catalog.lookup(N.of('AcroForm')); if (af instanceof PDFDict) walk(af.lookup(N.of('Fields')));
   for (const f of fields) {
     const v = f.d.lookup(N.of('V'));
-    const r = { field: f.name, name: '', time: null, reason: '', location: '', intact: false, valid: false, coversAll: false, later: false, selfSigned: false, issuer: '', notes: [] };
+    const r = { field: f.name, name: '', time: null, reason: '', location: '', intact: false, valid: false, coversAll: false, later: false, partial: false, selfSigned: false, issuer: '', notes: [] };
     try {
       const txt = (k) => { const x = v.lookup(N.of(k)); return x instanceof PDFHexString || x instanceof PDFString ? x.decodeText() : ''; };
       r.reason = txt('Reason'); r.location = txt('Location'); r.name = txt('Name');
       const brA = v.lookup(N.of('ByteRange')); const br = brA instanceof PDFArray ? brA.asArray().map(x => x.asNumber()) : [];
       const c = v.lookup(N.of('Contents')); const cbytes = c instanceof PDFHexString ? c.asBytes() : c instanceof PDFString ? c.asBytes() : null;
       if (br.length !== 4 || !cbytes) { r.notes.push('the signature has no byte range or value'); out.push(r); continue; }
-      const end = br[2] + br[3]; r.coversAll = br[0] === 0 && end === B.length; r.later = end < B.length;
+      // (3.11.0) the signed bytes must be the whole file but for the signature's own value: from the first byte, with a gap that holds that value and
+      // nothing else. After them only blank bytes may follow – anything more was added after signing, and can change every page.
+      const end = br[2] + br[3], gap = bin(B.subarray(br[1], br[2])), hexOf = forge.util.bytesToHex(bin(cbytes));
+      r.partial = br[0] !== 0 || br[2] < br[1] || end > B.length || !/^<[0-9a-fA-F\s]*>$/.test(gap) || gap.replace(/[<>\s]/g, '').toLowerCase() !== hexOf;
+      let last = B.length; while (last > end && (B[last - 1] === 0 || B[last - 1] === 10 || B[last - 1] === 13 || B[last - 1] === 32)) last--;
+      r.later = last > end; r.end = end; r.coversAll = !r.partial && !r.later;
       const signed = bin(B.subarray(br[0], br[0] + br[1])) + bin(B.subarray(br[2], br[2] + br[3]));
       const asn = forge.asn1.fromDer(bin(cbytes), { strict: false, parseAllBytes: false });
       // ContentInfo → SignedData
@@ -228,14 +233,41 @@ export async function checkSignatures(bytes) {
     } catch (e) { r.notes.push('its signature could not be read (' + (e.message || e) + ')'); }
     out.push(r);
   }
+  // something was added after a signature: often harmless (another signature, a time stamp) – told by drawing the file as it was signed beside the file as it is
+  for (const r of out) if (r.later && r.intact && r.valid && !r.partial) r.same = await samePages(B.slice(0, r.end), B);
   return out;
 }
+// (3.11.0) do the pages look the same as when they were signed? Both are drawn by the engine that shows them here, comments and fields too; only the
+// place of a signature field added since may differ. Unsure (cannot be read, very long) counts as no.
+async function samePages(was, now) {
+  const docs = []; let c1 = null, c2 = null;
+  try {
+    for (const d of [was, now]) docs.push(await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: d.slice() }).promise);
+    const [A, Z] = docs; if (A.numPages !== Z.numPages || A.numPages > 300) return false;
+    const draw = async (p, c) => { const u = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: Math.min(1.5, 1400 / Math.max(u.width, u.height)) }); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: g, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise; return { g, vp }; };
+    c1 = document.createElement('canvas'); c2 = document.createElement('canvas');
+    for (let i = 1; i <= A.numPages; i++) {
+      const p = await A.getPage(i), q = await Z.getPage(i), before = await p.getAnnotations(), after = await q.getAnnotations(), key = (a) => JSON.stringify([a.id, a.subtype, a.rect, a.fieldValue ?? null, a.contentsObj?.str ?? '', a.url ?? '']);
+      const had = new Set(before.map(a => a.id)), added = after.filter(a => !had.has(a.id)), sigs = added.filter(a => a.fieldType === 'Sig'); if (sigs.length !== added.length) return false;
+      const sum = (l) => l.filter(a => had.has(a.id)).map(key).sort().join(); if (sum(before) !== sum(after)) return false;
+      const x = await draw(p, c1), y = await draw(q, c2); if (c1.width !== c2.width || c1.height !== c2.height) return false;
+      for (const a of sigs) { const v = y.vp.convertToViewportRectangle(a.rect), b = [Math.min(v[0], v[2]) - 2, Math.min(v[1], v[3]) - 2, Math.abs(v[2] - v[0]) + 4, Math.abs(v[3] - v[1]) + 4]; for (const g of [x.g, y.g]) { g.fillStyle = '#fff'; g.fillRect(...b); } }
+      const m = x.g.getImageData(0, 0, c1.width, c1.height).data, n = y.g.getImageData(0, 0, c2.width, c2.height).data; for (let o = 0; o < m.length; o++) if (m[o] !== n[o]) return false;
+      p.cleanup(); q.cleanup();
+    }
+    return true;
+  } catch { return false; } finally { if (c1) c1.width = c1.height = 0; if (c2) c2.width = c2.height = 0; for (const d of docs) d.destroy().catch(() => { }); }
+}
+// 'ok' | 'changed' (what was signed is whole, but the pages are not the ones that were signed) | 'bad'
+export const standing = (r) => !r.intact || !r.valid || r.partial ? 'bad' : !r.later || r.same ? 'ok' : 'changed';
 export function describe(r) {
   const who = r.name || 'someone', when = r.time ? ` on ${r.time.toLocaleString()}` : '';
   if (r.notes.length && !r.intact) return `Signature by ${who}${when}: ${r.notes.join('; ')}.`;
+  if (r.partial && r.intact && r.valid) return `✗ Signature by ${who}${when} does not cover the whole file: parts of it can be changed without breaking the signature. Do not rely on it.`;
   if (!r.intact || !r.valid) return `✗ Signature by ${who}${when} is BROKEN – the signed content was changed afterwards (or the signature is not valid).`;
-  const after = r.later ? ' Changes were added to the file after this signature (e.g. a later signature or form filling) – the part signed is unchanged.' : '';
+  const after = r.later ? ' Something was added to the file after this signature (such as another signature or a time stamp); its pages are the same as when it was signed.' : '';
   const trust = r.selfSigned ? ' The certificate is self-signed: it proves the file is unchanged since signing, not who signed – check that the name is what you expect.' : ` Issued by ${r.issuer}; whether you trust that issuer is not checked here.`;
+  if (standing(r) === 'changed') return `⚠ Signed by ${who}${when}${r.reason ? ` – ${r.reason}` : ''}, but the file was CHANGED AFTER this signature. What you see now is not what ${who} signed. Ask the signer for the original if it matters.${trust}`;
   return `✓ Signed by ${who}${when}${r.reason ? ` – ${r.reason}` : ''}. The signed content is unchanged and the signature is valid.${after}${trust}`;
 }
 
@@ -254,8 +286,8 @@ export function openSignatures() {
   const all = S.sources.flatMap(s => (s.sigs || []).map(r => ({ r, file: s.name })));
   openSheet('Signatures', (b) => {
     if (!all.length) b.append(el('p', { class: 'hint', text: 'This document has no digital signatures.' }));
-    for (const { r, file } of all) b.append(el('div', { class: 'sig-row ' + (r.intact && r.valid ? 'ok' : 'bad'), 'data-sig': r.field }, el('b', { text: `${r.field} · ${file}` }), el('p', { text: describe(r) })));
-    b.append(el('p', { class: 'hint', text: 'Checked here: that each signature is mathematically valid and the signed content unchanged. Not checked: whether the signer’s certificate comes from an authority you trust (that needs your organisation’s trust list).' }));
+    for (const { r, file } of all) b.append(el('div', { class: 'sig-row ' + standing(r), 'data-sig': r.field }, el('b', { text: `${r.field} · ${file}` }), el('p', { text: describe(r) })));
+    b.append(el('p', { class: 'hint', text: 'Checked here: that each signature is mathematically valid, covers the whole file, and that the pages still look as they did when it was signed. Not checked: whether the signer’s certificate comes from an authority you trust (that needs your organisation’s trust list).' }));
   }, { kind: 'signatures' });
 }
 export function openCertSign(build) {
@@ -268,7 +300,7 @@ export function openCertSign(build) {
     const pick = el('input', { type: 'file', hidden: true, accept: '.p12,.pfx,application/x-pkcs12', 'data-cert': 'file' });
     pick.addEventListener('change', async () => { const f = pick.files[0]; pick.value = ''; if (!f) return; fileBytes = new Uint8Array(await f.arrayBuffer()); fileName = f.name; cred = null; showCert(); pwI.focus(); });
     const certBtns = el('div', { class: 'row wrap' },
-      keep ? el('button', { type: 'button', class: 'btn', 'data-act': 'cert-saved', html: icon('lock') + `<span>${keep.name}</span>`, onclick: () => { fileBytes = unb64(keep.p12); fileName = keep.name + ' (kept on this device)'; showCert(); pwI.focus(); } }) : null,
+      keep ? el('button', { type: 'button', class: 'btn', 'data-act': 'cert-saved', html: icon('lock') + `<span>${String(keep.name).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</span>`, onclick: () => { fileBytes = unb64(keep.p12); fileName = keep.name + ' (kept on this device)'; showCert(); pwI.focus(); } }) : null,
       el('button', { type: 'button', class: 'btn', 'data-act': 'cert-file', html: icon('open') + '<span>Certificate file…</span>', onclick: () => pick.click() }),
       el('button', { type: 'button', class: 'btn', 'data-act': 'cert-create', html: icon('insert') + '<span>Create one</span>', onclick: () => createCert((bytes, name) => { fileBytes = bytes; fileName = name + ' (new)'; showCert(); }) }), pick);
     const pwI = el('input', { class: 'field', type: 'password', 'aria-label': 'Certificate password', 'data-cert': 'password', autocomplete: 'current-password', placeholder: 'Certificate password' });
