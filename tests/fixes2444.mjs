@@ -65,7 +65,7 @@ const errs = [];
   await p.click('#sheet [data-act="scan-next"]'); await p.waitForSelector('#sheet [data-act="scan-add"]'); await p.click('#sheet [data-act="scan-add"]');
   await p.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p.waitForTimeout(600);
   await p.evaluate(() => window.__pdfstudio.Panels.action('lookpage')); await p.waitForSelector('#sheet .look-modes');
-  const chips = await p.evaluate(() => [...document.querySelectorAll('#sheet .look-modes button, #sheet .look-tools button')].map(b => ({ t: b.textContent, cut: b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().height > 48 })));
+  const chips = await p.evaluate(() => [...document.querySelectorAll('#sheet .look-modes button, #sheet .look-tools button')].map(b => ({ t: b.textContent, cut: b.scrollWidth > b.clientWidth + 1 || (b.querySelector('span') || b).getBoundingClientRect().height > 48 || !!b.querySelector('span') && b.querySelector('span').scrollWidth > b.clientWidth + 1 })));
   ok(chips.length >= 8 && chips.every(x => !x.cut), `phone: every preset and tool keeps its whole name on one line (${chips.filter(x => x.cut).map(x => x.t).join(', ') || 'none cut'})`);
   const first = await p.evaluate(() => { const r = document.querySelector('#sheet .look-modes').getBoundingClientRect(), f = document.querySelector('#sheet .look-modes button').getBoundingClientRect(); return f.left >= r.left - 1; });
   ok(first, 'the first preset is not cut off at the left');

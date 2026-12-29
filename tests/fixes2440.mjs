@@ -81,7 +81,7 @@ im.save('${OUT}/photo.jpg', quality=92)`]);
 const p3 = await ctx.newPage(); p3.on('pageerror', e => errs.push(e.message)); await p3.goto(BASE); await p3.waitForSelector('.tile');
 await p3.evaluate(() => window.__pdfstudio.Panels.action('imgpages')).catch(() => { });
 await p3.setInputFiles('#fileImages', `${OUT}/photo.jpg`); await p3.waitForSelector('#sheet[data-kind="photos"]');
-await p3.click('#sheet button:has-text("Letter")'); await p3.click('#sheet button:has-text("Create PDF")');
+await p3.click('#sheet [data-photos="more"] summary'); await p3.click('#sheet button:has-text("Letter")'); await p3.click('#sheet button:has-text("Create PDF")');
 await p3.waitForFunction(() => window.__pdfstudio.S.pages.length === 1); await p3.waitForTimeout(600);
 await p3.evaluate(() => window.__pdfstudio.Panels.action('ocr')); await p3.waitForSelector('#sheet [data-act="ocr-run"]'); await p3.click('#sheet [data-act="ocr-run"]');
 await p3.waitForFunction(() => window.__pdfstudio.S.pages[0].ocr?.words?.length > 3, null, { timeout: 120000 }); await p3.waitForTimeout(500);

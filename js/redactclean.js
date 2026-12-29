@@ -2,7 +2,7 @@
 // words can live in a comment's pop-up window, in the accessibility tags (ActualText, Alt), in a drawing the page only shares, in
 // another program's private data, in a form's value list, in the document's title or its bookmarks. Everything here works on the
 // pdf-lib document; the text helpers read pages with pdf.js, a second reader that knows nothing of how the letters were cut.
-import { PL } from './lib.js?v=3.11.0';
+import { PL } from './lib.js?v=3.12.0';
 
 const { PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFRawStream, PDFNumber, PDFString, PDFHexString } = PL;
 const N = (k) => PDFName.of(k);

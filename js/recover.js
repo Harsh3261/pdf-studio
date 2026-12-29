@@ -4,8 +4,8 @@
 // The copy is deleted as soon as the document is saved, closed or discarded.
 // (3.3.1) Each document has its own copy. There was one for the whole app: a file opened in a second tab wiped the copy of the work in the
 // first, which then could not come back (“a file of the document is missing from the copy”). A document open in another tab is not offered.
-import { idbTx, idbReq, el } from './lib.js?v=3.11.0';
-import { S, addSource, undoDepth } from './state.js?v=3.11.0';
+import { idbTx, idbReq, el, assetBytes, hasPicture } from './lib.js?v=3.12.0';
+import { S, addSource, undoDepth } from './state.js?v=3.12.0';
 
 const STORE = 'recover', LAST = 'pdfstudio.recoverLast', OPEN = 'pdfstudio.open.', KEEP_DAYS = 21, KEEP_MAX = 4;
 const lastKey = (doc) => LAST + '.' + doc, pre = (rec) => (rec.old ? '' : rec.doc + '|'); // (old: a copy from a version before this one)
@@ -33,10 +33,10 @@ async function keep(filesOnly) {
   try {
     const used = new Set(S.pages.flatMap(e => (e.objs || []).flatMap(o => [o.asset, o.inkBase, o.block?.src && null].filter(Boolean)))); for (const e of S.pages) if (e.look?.src) used.add(e.look.src);
     const srcs = S.sources.filter(s => S.pages.some(e => e.src === s.id) || S.pages.some(e => e.objs?.some(o => o.block?.src === s.id)));
+    for (const id of used) { const a = S.assets.get(id), k = 'asset:' + id; if (!hasPicture(a) || written.has(k)) continue; const bytes = await assetBytes(a); if (doc !== docId) return; await idbTx(STORE, 'readwrite', (st) => { st.put({ id: P + k, doc, bytes, mime: a.mime, w: a.w, h: a.h, bw: !!a.bw, source: !!a.source }); }); written.add(k); }
     await idbTx(STORE, 'readwrite', (st) => {
       for (const s of srcs) { const k = 'src:' + s.id; if (!written.has(k)) { st.put({ id: P + k, doc, name: s.name, bytes: s.bytes, encrypted: s.encrypted === true }); written.add(k); } }
-      for (const id of used) { const a = S.assets.get(id), k = 'asset:' + id; if (a?.bytes && !written.has(k)) { st.put({ id: P + k, doc, bytes: a.bytes, mime: a.mime, w: a.w, h: a.h, bw: !!a.bw, source: !!a.source }); written.add(k); } }
-      if (!filesOnly) st.put({ id: P + 'state', doc, t: Date.now(), edits: work(), fileName: S.fileName, pages: S.pages.length, srcs: srcs.map(s => s.id), assets: [...used].filter(id => S.assets.get(id)?.bytes), state: structuredClone(state()) });
+      if (!filesOnly) st.put({ id: P + 'state', doc, t: Date.now(), edits: work(), fileName: S.fileName, pages: S.pages.length, srcs: srcs.map(s => s.id), assets: [...used].filter(id => written.has('asset:' + id)), state: structuredClone(state()) });
       if (!filesOnly && oldCopy) { for (const k of ['state', ...srcs.map(s => 'src:' + s.id), ...[...used].map(id => 'asset:' + id)]) st.delete(k); oldCopy = false; try { localStorage.removeItem(LAST); } catch { } }
     });
   } catch (e) {
@@ -99,7 +99,7 @@ export async function restore(rec, { startDoc, askPassword }) {
     const r = by.get('src:' + id); if (!r) throw new Error('a file of the document is missing from the copy');
     const src = await addSource(new Uint8Array(r.bytes), r.name, askPassword); src.id = id; // (same id: its pages and edits stay attached)
   }
-  for (const id of rec.assets) { const r = by.get('asset:' + id); if (!r) continue; const bytes = new Uint8Array(r.bytes); S.assets.set(id, { id, bytes, mime: r.mime, w: r.w, h: r.h, url: URL.createObjectURL(new Blob([bytes], { type: r.mime })), ...(r.bw ? { bw: true } : {}), ...(r.source ? { source: true } : {}) }); }
+  for (const id of rec.assets) { const r = by.get('asset:' + id); if (!r) continue; const blob = new Blob([r.bytes], { type: r.mime }); S.assets.set(id, { id, blob, mime: r.mime, w: r.w, h: r.h, url: URL.createObjectURL(blob), ...(r.bw ? { bw: true } : {}), ...(r.source ? { source: true } : {}) }); }
   const s = rec.state; S.pages = s.pages; S.formValues = s.formValues || {}; S.delAnnots = s.delAnnots || {}; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null;
   docId = rec.doc; hold(docId); written = new Set(); oldCopy = !!rec.old; baseEdits = rec.edits || 0; keep(true); // (its files are written to the copy afresh)
 }
@@ -120,7 +120,7 @@ export function flushNow(commitTyping) {
   if (!S.dirty) return;
   clearTimeout(timer); first = 0;
   try {
-    const used = [...new Set(S.pages.flatMap(e => (e.objs || []).flatMap(o => [o.asset, o.inkBase]).filter(Boolean)).concat(S.pages.map(e => e.look?.src).filter(Boolean)))].filter(id => S.assets.get(id)?.bytes);
+    const used = [...new Set(S.pages.flatMap(e => (e.objs || []).flatMap(o => [o.asset, o.inkBase]).filter(Boolean)).concat(S.pages.map(e => e.look?.src).filter(Boolean)))].filter(id => hasPicture(S.assets.get(id)));
     const srcs = S.sources.filter(s => S.pages.some(e => e.src === s.id) || S.pages.some(e => e.objs?.some(o => o.block?.src === s.id))).map(s => s.id);
     const files = srcs.every(id => written.has('src:' + id)) && used.every(id => written.has('asset:' + id));
     localStorage.setItem(lastKey(docId), JSON.stringify({ id: 'state', doc: docId, t: Date.now(), edits: work(), fileName: S.fileName, pages: S.pages.length, srcs, assets: used, files, state: state() }));

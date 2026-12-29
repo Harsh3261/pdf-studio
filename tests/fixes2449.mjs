@@ -28,7 +28,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bi
 const errs = [];
 // the colours of a page's picture: share of strongly red and strongly blue pixels, and the red block's width share
 const look = (p, i) => p.evaluate(async (i) => { const { S } = window.__pdfstudio; const e = S.pages[i], a = S.assets.get(e.objs.find(o => o.base).asset);
-  const bm = await createImageBitmap(new Blob([a.bytes], { type: a.mime })); const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const g = c.getContext('2d'); g.drawImage(bm, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data;
+  const bm = await createImageBitmap(a.blob || new Blob([a.bytes], { type: a.mime })); const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const g = c.getContext('2d'); g.drawImage(bm, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data;
   let red = 0, blue = 0, rx0 = 1e9, rx1 = -1, ry0 = 1e9, by0 = 1e9; for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const k = (y * c.width + x) * 4, R = d[k], G = d[k + 1], B = d[k + 2];
     if (R > 140 && G < 90 && B < 90) { red++; rx0 = Math.min(rx0, x); rx1 = Math.max(rx1, x); ry0 = Math.min(ry0, y); } if (B > 140 && R < 90 && G < 120) { blue++; by0 = Math.min(by0, y); } }
   return { w: c.width, h: c.height, red, blue, redW: (rx1 - rx0) / c.width, redTop: ry0 / c.height, blueTop: by0 / c.height, page: e.blank }; }, i);

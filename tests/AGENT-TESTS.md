@@ -5,14 +5,14 @@ For the testing agents: **Gemini (Antigravity)** and **Muse (Saturday)**. Last s
 | | PDF Studio | PDF Vista |
 |---|---|---|
 | Live site | https://harsh3261.github.io/pdf-studio/ | https://harsh3261.github.io/pdf-vista/ |
-| Version under test | **3.11.0** | **1.18.0** |
+| Version under test | **3.12.0** | **1.18.0** |
 | Repo | github.com/harsh3261/pdf-studio | github.com/harsh3261/pdf-vista |
 | Look | Dark wine (damson) with champagne foil | Dark petrol teal with copper, hills at dusk on the start screen |
 | Only here | – | Balloon / ISIR, Photo Report, QA stamps |
 
 ## 1. Your job and the rules
 
-- **This round: section 2g only**, then stop and report. The full plan is for a later round.
+- **This round: section 2h only**, on PDF Studio, then stop and report. The full plan is for a later round.
 - **Muse** (full round) tests the live sites in a real browser: sections 3 to 9, both apps.
 - **Gemini** (full round) tests from the repos: section 10, then section 11 (attack tests).
 - **Test only. Do not change code, commit, push or run `release.py`.** Report what you find.
@@ -267,6 +267,33 @@ Both agents, both apps:
 | P-17 | `table-line.pdf`, Edit text: change `Yew, gum plus Hazel` to `The quick brown fox jumps over the lazy dog and the old grey mare`, then `< 0.01` in the Chestnut row to `testing > 0.01` | Each row grows, all rows below move down together, and the upright line still runs from the Maple row to the Poplar row in one piece, equally dark. No specks of the old words. Save, open the saved file: the same |
 
 Gemini also: `node tests/phonebar.mjs`, `node tests/spacing.mjs`, `node tests/cells.mjs`, `node tests/leftalone.mjs`, `node tests/bentpage.mjs`, `node tests/inkbox.mjs` and `node tests/shadowpage.mjs` against both apps. All must pass.
+
+## 2h. Round 7: many photos, new scan filters, filter previews (PDF Studio 3.12.0 only)
+
+Make the photos yourself. **Never use a real document.** Print or draw a page of invented words, photograph it, or make a 3024 × 4032 JPEG of a white page on a dark desk. You need 6 different ones, then copy them to reach the bigger numbers.
+
+| ID | Do this | Must be true |
+|---|---|---|
+| F-01 | Start screen → Photos to PDF. Choose 6 photos. | "Reading photo 3 of 6…" counts up with a thin bar and a Stop button. Six cards appear. The top line gives the number of photos and the size of the PDF. |
+| F-02 | Choose 50 photos, then 100, then 200. Write the seconds and the browser's memory for each. | No crash, no blank card, no blank page in the saved PDF. Page count = photo count. |
+| F-03 | Choose 50 photos and press Stop near number 20. | It stops within 2 seconds. The photos already read are there and can be made into a PDF. |
+| F-04 | Choose 5 photos and one file renamed to `.jpg` that is not a picture. | The bad file is named. The 5 good photos are added. |
+| F-05 | Order: As picked, Oldest first, Newest first. Then the arrows and the bin on a card. | The order follows the date each photo was taken. The numbers on the cards stay right. |
+| F-06 | With 50 photos added, do not scroll. | The Create button is on the screen. |
+| F-07 | Pages → Clean scan, then create, with 6 photos of pages on a dark desk. | "Cleaning page 2 of 6…". Each page is cut out, straight, with white paper. No desk left at the edges. One Undo removes the whole batch if a document was already open. |
+| F-08 | Scan document → Photos, choose 4 photos at once. | The Photos sheet opens with Clean scan already on. One photo alone still opens the corner screen. |
+| F-09 | After F-07: Pages → Adjust scan on page 3 → Corners. | The whole photo is shown with its corners. Moving one changes only that page. |
+| F-10 | Scan look and Adjust scan: look at the row of filters. | Ten small pictures of **your** page, each different. The chosen one has a foil edge. The large picture changes to match. |
+| F-11 | Auto on a page with a hard shadow, yellow marker, a red stamp, pencil and a small photo. | Shadow gone. Marker, stamp and photo keep their colours. Pencil can still be read. |
+| F-12 | Auto on a real photo with no page in it (a street, a plant). | It still looks like a photo. It is not turned white. |
+| F-13 | Notes on lined paper written in blue, red and black. | The printed lines go. All three pen colours stay. |
+| F-14 | Blueprint on light lines on a dark blue ground. | Dark lines on white paper. |
+| F-15 | Grayscale and Black & white on a page with a shadow and a shaded table head. | No black patches where the shadow was. Every word can be read. |
+| F-16 | Reload the page after making 20 photo pages, without saving. | The work comes back, or is offered back, with all 20 photos. |
+| F-17 | 1280 × 800: open Photos to PDF from the start screen. | The tool names beside the sheet stay on one line. |
+| F-18 | Open `phone-test.html` → How many photos at once? | It runs 10, 25, 50, 100, 200 and ends with a clear result. |
+
+Also check three old things that this release touched: save and reopen a scanned page (Adjust scan must still work), edit a word on a scan, and compress a PDF made from 10 photos.
 
 ## 3. Scanner (test this hard)
 

@@ -2,15 +2,15 @@
 // video several times a second; when the page holds still it is captured on its own, straightened and cleaned, and the
 // camera waits for the next page (a page that changed, or one brought back after the view lost it). Shutter, Auto on/off
 // and Retake work by hand; the phone's own camera app and the photo library stay one tap away.
-import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.11.0';
-import { S, emit } from './state.js?v=3.11.0';
-import { toast } from './ui.js?v=3.11.0';
-import { cornerEditor, quadArea, convex } from './corners.js?v=3.11.0';
-import { icon } from './icons.js?v=3.11.0';
-import { showEmpty, updateChrome } from './app.js?v=3.11.0';
-import { scrollToPage } from './viewer.js?v=3.11.0';
-import { blurOf, detectQuad, detectCard, MIN_CARD, refineQuad, refineCard, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.11.0';
-import * as Ocr from './ocr.js?v=3.11.0';
+import { $, el, svgEl, isIOS, freeCanvas } from './lib.js?v=3.12.0';
+import { S, emit } from './state.js?v=3.12.0';
+import { toast } from './ui.js?v=3.12.0';
+import { cornerEditor, quadArea, convex } from './corners.js?v=3.12.0';
+import { icon } from './icons.js?v=3.12.0';
+import { showEmpty, updateChrome } from './app.js?v=3.12.0';
+import { scrollToPage } from './viewer.js?v=3.12.0';
+import { blurOf, detectQuad, detectCard, MIN_CARD, refineQuad, refineCard, orderQuad, outSize, warp, straighten, pushScanPage, prefs, MODES, enhance, sharpness, lightOf, lookControls, turnImage, rememberLook, loupe, OUT_SIDE, addScanned, scanKind, cleanAdj, editEdges, applyEdges, kindControls, spreadQuad, readScans, reapplyFilterToPages, SCAN_QUALITIES, scanQuality } from './scan.js?v=3.12.0';
+import * as Ocr from './ocr.js?v=3.12.0';
 
 const DETECT = 400;     // long side (px) of the frame copy the outline is traced on
 const STILL_MS = 900;   // the page must hold still this long before an automatic capture
@@ -505,14 +505,15 @@ function showReview() {
   // and Before held (the page as photographed); Rotate a quarter turn
   const before = (on) => { const cv = pic.querySelector('canvas'); if (!cv) return; if (on) cv.getContext('2d').putImageData(p.flat.width === cv.width ? p.flat : scaleTo(p.flat, cv.width, cv.height), 0, 0); else { const im = reviewEnhanced || lastPrev; if (im) show(im); } };
   const modes = p.photo ? null : lookControls({ change: () => { for (const b of c.root.querySelectorAll('.cam-bottom [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === prefs.mode)); render(); }, before });
-  const turnB = p.photo ? null : el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-rotate', html: icon('rotr') + '<span>Rotate</span>', onclick: () => { p.flat = turnImage(p.flat, 1); p.turn = ((p.turn || 0) + 1) % 4; render(); } });
+  if (modes) modes.paint(p.flat);
+  const turnB = p.photo ? null : el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-rotate', html: icon('rotr') + '<span>Rotate</span>', onclick: () => { p.flat = turnImage(p.flat, 1); p.turn = ((p.turn || 0) + 1) % 4; render(); modes?.paint(p.flat); } });
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
     el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}${!p.photo && p.angle ? ` – text levelled ${Math.abs(p.angle).toFixed(1)}°` : ''}` }),
     p.warn ? el('div', { class: 'cam-review-warn', 'data-cam': 'warn', text: `${p.warn.split(' – ')[0]}: check it can be read, or Retake.` }) : null,
     el('div', { class: 'cam-review-zoomhint', 'data-cam': 'zoom-hint', text: 'Pinch or double-tap to zoom in and check the words can be read' }), pic, modes,
     el('div', { class: 'cam-row cam-review-acts' },
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-retake', html: icon('undo') + '<span>Retake</span>', onclick: () => reviewAct('retake') }),
-      p.src ? el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-adjust', html: icon('crop') + '<span>Corners</span>', onclick: () => openAdjust(box, render) }) : null, turnB,
+      p.src ? el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-adjust', html: icon('crop') + '<span>Corners</span>', onclick: () => openAdjust(box, () => { render(); modes?.paint(p.flat); }) }) : null, turnB,
       el('button', { type: 'button', class: 'cam-keep', 'data-act': 'cam-review-keep', html: icon('check') + `<span>Keep & ${p.photo ? 'take another' : 'scan next'}</span>`, onclick: () => reviewAct('keep') }),
       el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-done', text: 'Done', onclick: () => reviewAct('done') })));
   c.reviewBox = box; c.root.append(box); c.root.dataset.mode = 'review';

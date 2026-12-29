@@ -1,16 +1,16 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
-import { SYMBOL_CHARS } from './symchars.js?v=3.11.0';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas } from './lib.js?v=3.11.0';
-import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.11.0';
-import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.11.0';
-import * as ScanInk from './scanink.js?v=3.11.0';
-import * as Flow from './flow.js?v=3.11.0';
-import * as SH from './shapes.js?v=3.11.0';
-import * as UserFonts from './userfonts.js?v=3.11.0';
-import * as DocFonts from './docfonts.js?v=3.11.0';
-import * as Marks from './marks.js?v=3.11.0';
-import * as DocInfo from './docinfo.js?v=3.11.0';
-import * as Measure from './measure.js?v=3.11.0';
+import { SYMBOL_CHARS } from './symchars.js?v=3.12.0';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas, assetBytes, hasPicture } from './lib.js?v=3.12.0';
+import { S, srcById, sourcesChecked, pageMeta, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift } from './state.js?v=3.12.0';
+import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.12.0';
+import * as ScanInk from './scanink.js?v=3.12.0';
+import * as Flow from './flow.js?v=3.12.0';
+import * as SH from './shapes.js?v=3.12.0';
+import * as UserFonts from './userfonts.js?v=3.12.0';
+import * as DocFonts from './docfonts.js?v=3.12.0';
+import * as Marks from './marks.js?v=3.12.0';
+import * as DocInfo from './docinfo.js?v=3.12.0';
+import * as Measure from './measure.js?v=3.12.0';
 
 const { PDFDocument, PDFName, PDFHexString, PDFString, PDFArray, PDFDict, PDFRef, PDFRawStream, StandardFonts, degrees, rgb, cmyk, grayscale } = PL;
 const N = (s) => PDFName.of(s);
@@ -149,7 +149,7 @@ async function finishFonts(doc, cache) {
 }
 // (a light test: the shaper and its fonts are fetched only for text that needs them)
 const needsShaper = (t) => /[\u0530-\u1cff\u2e80-\udfff\uf900-\ufdff\ufe30-\uffef]/.test(t);
-let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.11.0').catch(e => { shP = null; throw e; });
+let shP = null; const shaper = () => shP ??= import('./shaper.js?v=3.12.0').catch(e => { shP = null; throw e; });
 // Split a line into runs so every character uses the first font that actually contains it.
 async function fontRuns(doc, cache, o, text) {
   const family = famOf(o), idx = fontIndex(o), fam = FAMILIES[family];
@@ -391,7 +391,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         const e0 = S.pages.find(p => p.src === o.block.src && p.idx === o.block.idx), c0 = e0 && await Flow.pageCtx(e0);
         const inB = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return x > B[0] && x < B[2] && y > B[1] && y < B[3]; };
         const drop = c0 ? c0.lines.filter(L => !inB(L.rect)).map(L => L.rect) : [];
-        if (drop.length) { const TS = await import('./textstrip.js?v=3.11.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
+        if (drop.length) { const TS = await import('./textstrip.js?v=3.12.0'); TS.rewritePage(fd, fd.getPage(o.block.idx), { drop }); }
       } catch (err) { console.warn('carried block: words outside it kept (hidden)', err); }
       return fd;
     })());
@@ -413,7 +413,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         return;
       }
     }
-    if (!imgCache.has(o.asset)) imgCache.set(o.asset, a.mime === 'image/png' ? doc.embedPng(a.bytes) : doc.embedJpg(a.bytes));
+    if (!imgCache.has(o.asset)) imgCache.set(o.asset, assetBytes(a).then(b => (a.mime === 'image/png' ? doc.embedPng(b) : doc.embedJpg(b))));
     const img = await imgCache.get(o.asset);
     const f = frame(o.rect, o.rot || 0);
     page.drawImage(img, { x: f.ax + f.dx * f.H, y: f.ay + f.dy * f.H, width: f.W, height: f.H, rotate: degrees(f.rot), opacity: op });
@@ -471,13 +471,13 @@ function pruneUnused(doc, must = false) { // must: a failure stops the save (red
 export const keepScanOriginals = () => { try { return localStorage.getItem('pdfstudio.keepScanSrc') !== '0'; } catch { return true; } };
 async function markLook(doc, page, e, bo, imgCache) {
   try {
-    const sa = e.look?.src ? S.assets.get(e.look.src) : null, pa = S.assets.get(bo.asset); if (!pa?.bytes || (e.look?.src && (!sa?.bytes || sa.mime !== 'image/jpeg'))) return;
+    const sa = e.look?.src ? S.assets.get(e.look.src) : null, pa = S.assets.get(bo.asset); if (!hasPicture(pa) || (e.look?.src && (!hasPicture(sa) || sa.mime !== 'image/jpeg'))) return;
     // (written as its own image, not drawn; marked so a quick look at the file's bytes finds it – a page's own dictionary
     //  may be packed away in a compressed object stream). A photo page has no photo as taken: its picture is all.
-    const src = !sa ? null : doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Type: 'XObject', Subtype: 'Image', Width: sa.w, Height: sa.h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode', PDFStudioScan: true, Length: sa.bytes.length }), sa.bytes));
+    const sb = sa ? await assetBytes(sa) : null, src = !sa ? null : doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Type: 'XObject', Subtype: 'Image', Width: sa.w, Height: sa.h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode', PDFStudioScan: true, Length: sb.length }), sb));
     let pic = null;
     if (pa.mime === 'image/jpeg' && !pa.bw) pic = (await imgCache.get(bo.asset))?.ref; // (a PNG is kept as it is: the page holds it unpacked)
-    if (!pic) pic = doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Length: pa.bytes.length }), pa.bytes)); // (black & white: the page's PNG as it is – the page shows a 1-bit copy)
+    if (!pic) { const pb = await assetBytes(pa); pic = doc.context.register(PL.PDFRawStream.of(doc.context.obj({ Length: pb.length }), pb)); } // (black & white: the page's PNG as it is – the page shows a 1-bit copy)
     const look = { v: 1, ...(sa ? { mode: e.look.mode, contrast: e.look.contrast, sharpen: e.look.sharpen, adj: e.look.adj || null } : { photo: true }), pic: pa.mime, bw: !!pa.bw, w: pa.w, h: pa.h, rect: bo.rect, rot: bo.rot || 0, scan: !!e.scan, ...(e.ocr?.words?.length ? { ocr: e.ocr } : {}) }; // (its read words too: the page's invisible text comes back with it, 2.45.0)
     const lk = PL.PDFHexString.fromText(JSON.stringify(look));
     // (a photo page: the mark the quick look finds is on a small stream of its own)
@@ -487,7 +487,7 @@ async function markLook(doc, page, e, bo, imgCache) {
 }
 async function bitImage(doc, a) {
   try {
-    const bmp = await createImageBitmap(new Blob([a.bytes], { type: a.mime })), w = bmp.width, h = bmp.height;
+    const bmp = await createImageBitmap(a.blob || new Blob([a.bytes], { type: a.mime })), w = bmp.width, h = bmp.height;
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); bmp.close?.();
     const px = g.getImageData(0, 0, w, h).data; freeCanvas(c);
     const row = Math.ceil(w / 8), bits = new Uint8Array(row * h);
@@ -721,7 +721,7 @@ export async function buildPdf(opts = {}) {
       for (const o of te) if (o.retype && o.home0 && flowPlan) drop.push(o.home0); // (a header split by its columns: its words retyped, part by part)
       if (flowPlan?.offBlocks?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offBlocks.has(flowPlan.ctx.inBlock.get(L.id))) drop.push(L.rect); // (a table's own words, with it)
       try {
-        const TS = await import('./textstrip.js?v=3.11.0');
+        const TS = await import('./textstrip.js?v=3.12.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
         const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
@@ -939,7 +939,7 @@ function flattenExistingAnnots(doc, page) {
 async function applyRedactions(bytes, reds, progress, warn) {
   const byPage = new Map();
   for (const r of reds) { if (!byPage.has(r.i)) byPage.set(r.i, []); const q = r.rect.map(Number); byPage.get(r.i).push([Math.min(q[0], q[2]), Math.min(q[1], q[3]), Math.max(q[0], q[2]), Math.max(q[1], q[3])]); }
-  const [TS, RC] = await Promise.all([import('./textstrip.js?v=3.11.0'), import('./redactclean.js?v=3.11.0')]);
+  const [TS, RC] = await Promise.all([import('./textstrip.js?v=3.12.0'), import('./redactclean.js?v=3.12.0')]);
   const doc = await PDFDocument.load(bytes), pageRefs = doc.getPages().map(p => p.ref.tag);
   const toPicture = new Map(), why = new Map(), before = new Map(), runs = []; let cut = 0, gone = 0;
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes.slice() }).promise;
@@ -1042,7 +1042,7 @@ async function inflate(bytes) {
 }
 // a picture of a page → a small form that draws it in layers: the paper, what is kept as it was, the faint marks, the ink (layers.js). null: not such a page, or not smaller
 async function layered(ctx, bitmap, W, H, was) {
-  const { takeApart, jbig2 } = await import('./layers.js?v=3.11.0'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
+  const { takeApart, jbig2 } = await import('./layers.js?v=3.12.0'), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(bitmap, 0, 0);
   const px = g.getImageData(0, 0, W, H).data, q = takeApart(px, W, H, { sharp: W < 1900 ? 2 : 1 }), free = () => { c.width = c.height = 0; };
   if (!q || q.share > 0.2 || q.share < 0.0004 || q.kept > 0.4 || q.soft > 0.56) { free(); return null; } // (a photo, an empty page, a page out of focus)
   const jpg = async (w, h, put, Q) => { const k = document.createElement('canvas'); k.width = w; k.height = h; put(k.getContext('2d')); const b = await canvasToBytes(k, 'image/jpeg', Q); k.width = k.height = 0; return b; }, pic = (a) => (g) => g.putImageData(new ImageData(a.rgba, a.w, a.h), 0, 0);

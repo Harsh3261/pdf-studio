@@ -1,27 +1,27 @@
 // Sheets and actions: text/note editors, signatures, search, comments, page organizer, save/export.
-import * as ScanInk from './scanink.js?v=3.11.0';
-import * as Symbols from './symbols.js?v=3.11.0';
-import * as Flow from './flow.js?v=3.11.0';
-import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.11.0';
-import { lineFam, undoDepth, forgetStep, S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.11.0';
-import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.11.0';
-import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.11.0';
-import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.11.0';
-import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.11.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.11.0';
-import * as Basics from './basics.js?v=3.11.0';
-import * as Recent from './recent.js?v=3.11.0';
-import * as Ocr from './ocr.js?v=3.11.0';
-import * as DocFonts from './docfonts.js?v=3.11.0';
-import * as UserFonts from './userfonts.js?v=3.11.0';
-import * as Marks from './marks.js?v=3.11.0';
-import * as DocInfo from './docinfo.js?v=3.11.0';
-import { icon } from './icons.js?v=3.11.0';
-import * as Remote from './remote.js?v=3.11.0';
-import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.11.0';
-import { byWidths } from './fontwidths.js?v=3.11.0';
-import { startScan, adjustPage } from './scan.js?v=3.11.0';
-import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.11.0';
+import * as ScanInk from './scanink.js?v=3.12.0';
+import * as Symbols from './symbols.js?v=3.12.0';
+import * as Flow from './flow.js?v=3.12.0';
+import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.12.0';
+import { lineFam, undoDepth, forgetStep, S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.12.0';
+import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.12.0';
+import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.12.0';
+import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.12.0';
+import { buildPdf, subsetPdf, renderImages, COMPRESS, FIT_STEPS, SaveError, keepScanOriginals } from './save.js?v=3.12.0';
+import { openSheet, closeSheet, sheetOpen, toast, busy, modal, seg, check, swatches, ibtn, promptText, deliverFile, sentMsg, stoppable, isStopped } from './ui.js?v=3.12.0';
+import * as Basics from './basics.js?v=3.12.0';
+import * as Recent from './recent.js?v=3.12.0';
+import * as Ocr from './ocr.js?v=3.12.0';
+import * as DocFonts from './docfonts.js?v=3.12.0';
+import * as UserFonts from './userfonts.js?v=3.12.0';
+import * as Marks from './marks.js?v=3.12.0';
+import * as DocInfo from './docinfo.js?v=3.12.0';
+import { icon } from './icons.js?v=3.12.0';
+import * as Remote from './remote.js?v=3.12.0';
+import { identifyFont, describeFont, shortFont } from './fontid.js?v=3.12.0';
+import { byWidths } from './fontwidths.js?v=3.12.0';
+import { startScan, adjustPage } from './scan.js?v=3.12.0';
+import { fileToAsset, imagesAsPages, closeDocument, setTab, setTool, renderProps, updateChrome, startDoc, showEmpty } from './app.js?v=3.12.0';
 
 const entryByKey = (k) => S.pages.find(p => p.key === k);
 let editing = null; // {o, pv}
@@ -58,7 +58,7 @@ export function action(a) {
     case 'imgpages': openPhotos(); return $('#fileImages').click();
     case 'scan': return startScan();
     case 'lookpage': return adjustPage(cur);
-    case 'bcard': return import('./bcard.js?v=3.11.0').then(m => m.readCard(cur));
+    case 'bcard': return import('./bcard.js?v=3.12.0').then(m => m.readCard(cur));
     case 'extract': return openExport('extract');
     case 'split': return openExport('split');
     case 'saveopts': return openSave();
@@ -72,19 +72,19 @@ export function action(a) {
     case 'copytext': return Basics.openCopyText(build);
     case 'word': return exportWord();
     case 'excel': return exportExcel();
-    case 'certsign': return import('./sign.js?v=3.11.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
-    case 'sigcheck': return import('./sign.js?v=3.11.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
+    case 'certsign': return import('./sign.js?v=3.12.0').then(m => m.openCertSign(build)).catch(e => toast('Signing could not start: ' + e.message, true));
+    case 'sigcheck': return import('./sign.js?v=3.12.0').then(async m => { for (const s of S.sources) if (!s.sigs) await m.checkSource(s); m.openSignatures(); }).catch(e => toast('Signatures could not be checked: ' + e.message, true));
     case 'print': return Basics.printDoc(build);
     case 'ocr': return Ocr.openOcr();
     case 'fonts': return UserFonts.open();
-    case 'compare': return import('./compare.js?v=3.11.0').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
+    case 'compare': return import('./compare.js?v=3.12.0').then(m => m.openCompare(build)).catch(e => toast('Compare could not start: ' + e.message, true));
     case 'headfoot': return Marks.openHeaderFooter();
     case 'control': return Marks.openControl();
     case 'bookmarks': return DocInfo.openBookmarks();
     case 'props': return DocInfo.openProperties();
     case 'watermark': return Marks.openWatermark();
-    case 'pdfa': return import('./pdfa.js?v=3.11.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
-    case 'findfields': return import('./formdetect.js?v=3.11.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
+    case 'pdfa': return import('./pdfa.js?v=3.12.0').then(m => m.openPdfA(() => openSave({ pdfa: true }))).catch(e => toast('PDF/A could not start: ' + e.message, true));
+    case 'findfields': return import('./formdetect.js?v=3.12.0').then(m => m.openFind()).catch(e => { busy(); toast('Find form fields could not start: ' + e.message, true); });
   }
 }
 export function insertIndex() {
@@ -1899,7 +1899,7 @@ export async function exportWord() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Word file…');
   try {
-    const W = await import('./word.js?v=3.11.0');
+    const W = await import('./word.js?v=3.12.0');
     const d = await W.pdfToDocx(await somePages(r, ask.idx), { plain: !ask.keep, onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const meta = d.pages ? `${d.pages} page${d.pages === 1 ? '' : 's'}${d.pageSize ? ' · ' + d.pageSize : ''}.` : '';
@@ -1914,7 +1914,7 @@ export async function exportExcel() {
   const r = await build({}); if (!r) return;
   stoppable('Making the Excel file…');
   try {
-    const X = await import('./toexcel.js?v=3.11.0');
+    const X = await import('./toexcel.js?v=3.12.0');
     const d = await X.pdfToXlsx(await somePages(r, ask.idx), { numbers: ask.idx.map(i => i + 1), onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
     const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
@@ -1970,7 +1970,7 @@ export async function offerUnlock(src, direct) {
 export async function unlockSource(src) {
   busy('Unlocking on this device…');
   try {
-    const { decryptPdf } = await import('./qpdf.js?v=3.11.0');
+    const { decryptPdf } = await import('./qpdf.js?v=3.12.0');
     const bytes = await decryptPdf(src.bytes, src.pw);
     await replaceSourceBytes(src, bytes);
     emit('all');
@@ -2032,7 +2032,7 @@ export function openSave(opts = {}) {
       let lockNote = opts._sanitize ? ' · sanitized' : '';
       if (A) { // the archive copy, made here; its buttons then deliver it
         status.textContent = 'Making the PDF/A copy…';
-        const P = await import('./pdfa.js?v=3.11.0');
+        const P = await import('./pdfa.js?v=3.12.0');
         const first = S.pages.find(p => p.src), src = first && srcById(first.src);
         let meta = {}; try { meta = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { }
         const di = S.docInfo || { title: meta.Title || '', author: meta.Author || '', subject: meta.Subject || '', keywords: meta.Keywords || '' };
@@ -2048,7 +2048,7 @@ export function openSave(opts = {}) {
       if (protOn()) {
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
-        try { const { protectPdf } = await import('./qpdf.js?v=3.11.0'); pr = await protectPdf(r.bytes, prot); }
+        try { const { protectPdf } = await import('./qpdf.js?v=3.12.0'); pr = await protectPdf(r.bytes, prot); }
         catch (pe) { if (my !== building) return; status.textContent = 'Could not add the protection: ' + pe.message; status.className = 'save-status err'; return; }
         if (my !== building) return;
         r.bytes = pr.bytes;
@@ -2270,105 +2270,5 @@ const one = imgs.length === 1, parts = imgs.map((bytes, k) => ({ name: nm(idx[k]
 }
 export { openExport, orgSel, readFile, normRect, frame, rerender, srcById, imagesAsPages, fileToAsset, promptText };
 
-// ---------- Photos to PDF ----------
-const photos = { list: [], size: 'letter', margin: 'small', quality: 'high' };
-const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
-export function photosAdd(files) {
-  const imgs = files.filter(f => f.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
-  if (!imgs.length) { toast('Those files are not photos.', true); return; }
-  busy('Reading photos…');
-  (async () => {
-    try {
-      for (const f of imgs) {
-        try { photos.list.push(await fileToAsset(f, 3000)); }
-        catch { toast(`“${f.name}” could not be read${/heic|heif/i.test(f.name) ? ' (HEIC: choose it from Photos so the phone converts it, or set Camera → Formats → Most Compatible)' : ''}.`, true); }
-      }
-    } finally { busy(null); }
-    openPhotos();
-  })();
-}
-export function openPhotos(pick) {
-  openSheet('Photos to PDF', (b) => {
-    b.append(el('p', { class: 'hint', text: 'Pick photos or scans, put them in order, then create the PDF. Each photo becomes one page.' }));
-    const grid = el('div', { class: 'pgrid' });
-    const draw = () => {
-      grid.innerHTML = '';
-      photos.list.forEach((a, i) => {
-        const mv = (d) => { const j = i + d; if (j < 0 || j >= photos.list.length) return; [photos.list[i], photos.list[j]] = [photos.list[j], photos.list[i]]; draw(); };
-        const im = el('img', { alt: 'Photo ' + (i + 1), ...(a.thumb ? { src: a.thumb } : {}) }); if (!a.thumb) thumbOf(a).then(u => { im.src = u; });
-        grid.append(el('div', { class: 'pcard' }, im, el('span', { class: 'pnum2', text: String(i + 1) }),
-          el('div', { class: 'pbtns' },
-            el('button', { type: 'button', class: 'ib sm', 'aria-label': 'Move earlier', html: icon('left'), onclick: () => mv(-1) }),
-            el('button', { type: 'button', class: 'ib sm', 'aria-label': 'Move later', html: icon('right'), onclick: () => mv(1) }),
-            el('button', { type: 'button', class: 'ib sm', 'aria-label': 'Remove', html: icon('trash'), onclick: () => { photos.list.splice(i, 1); draw(); } }))));
-      });
-      grid.append(
-        el('button', { type: 'button', class: 'pcard add', html: icon('insert') + '<span>Add photos</span>', onclick: () => $('#fileImages').click() }),
-        el('button', { type: 'button', class: 'pcard add', 'data-act': 'photos-link', html: icon('link') + '<span>Link / Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Add Photos from Link / Drive', accept: 'images', multiple: true, onFiles: (fs) => { openPhotos(); photosAdd(fs); }, onBack: () => openPhotos() }) }));
-      create.disabled = !photos.list.length;
-      create.querySelector('span').textContent = S.pages.length ? `Add ${photos.list.length} page${photos.list.length === 1 ? '' : 's'} to this PDF` : `Create PDF (${photos.list.length} page${photos.list.length === 1 ? '' : 's'})`;
-    };
-    const create = el('button', { type: 'button', class: 'btn primary big wide', html: icon('check') + '<span></span>' });
-    b.append(grid);
-    b.append(el('div', { class: 'col' }, el('label', { text: 'Page size' }), seg([['letter', 'Letter'], ['a4', 'A4'], ['fit', 'Fit photo']], photos.size, (v) => { photos.size = v; })));
-    b.append(el('div', { class: 'col' }, el('label', { text: 'Margins' }), seg([['none', 'None'], ['small', 'Small'], ['large', 'Large']], photos.margin, (v) => { photos.margin = v; })));
-    b.append(el('div', { class: 'col' }, el('label', { text: 'Quality' }), seg([['high', 'High'], ['small', 'Smaller file']], photos.quality, (v) => { photos.quality = v; })));
-    create.onclick = () => createFromPhotos();
-    b.append(el('div', { class: 'save-actions' }, create));
-    draw();
-  }, { kind: 'photos' });
-  if (pick) $('#fileImages').click();
-}
-// the cards show small copies (2.45.1): 40 phone photos shown whole kept more than a gigabyte of pictures decoded – an
-// iPhone closes the page well before that. Made one at a time (each photo is decoded once, briefly).
-let thumbQ = Promise.resolve();
-function thumbOf(a) {
-  if (a.thumbP) return a.thumbP;
-  a.thumbP = thumbQ = thumbQ.then(async () => {
-    try {
-      const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = a.url; });
-      const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.src = '';
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8)); freeCanvas(c);
-      a.thumb = blob ? URL.createObjectURL(blob) : a.url; return a.thumb;
-    } catch { return a.url; }
-  });
-  return a.thumbP;
-}
-async function shrink(a, max, q) {
-  if (Math.max(a.w, a.h) <= max && a.mime === 'image/jpeg') return a;
-  const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = a.url; });
-  const k = Math.min(1, max / Math.max(a.w, a.h));
-  const c = document.createElement('canvas'); c.width = Math.round(a.w * k); c.height = Math.round(a.h * k);
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); const cw = c.width, ch = c.height; c.width = c.height = 0;
-  if (!blob) throw new Error('A photo could not be prepared on this device.');
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const id = uid('a'); const n = { id, bytes, mime: 'image/jpeg', w: cw, h: ch, url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) };
-  S.assets.set(id, n); return n;
-}
-async function createFromPhotos() {
-  if (!photos.list.length) return;
-  busy('Creating PDF…');
-  try {
-    const entries = [];
-    for (let a of photos.list) {
-      if (photos.quality === 'small') a = await shrink(a, 1800, 0.8);
-      let pw, ph;
-      if (photos.size === 'fit') { const k = 792 / Math.max(a.w, a.h); pw = Math.round(a.w * k); ph = Math.round(a.h * k); }
-      else { [pw, ph] = PAGE[photos.size]; if (a.w > a.h) [pw, ph] = [ph, pw]; }
-      const m = photos.size === 'fit' ? 0 : { none: 0, small: 18, large: 42 }[photos.margin];
-      const k = Math.min((pw - 2 * m) / a.w, (ph - 2 * m) / a.h);
-      const w = a.w * k, h = a.h * k, x = (pw - w) / 2, y = (ph - h) / 2;
-      entries.push({ key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [x, y, x + w, y + h], base: true }] });
-    }
-    const fresh = !S.pages.length;
-    if (fresh) startDoc('Photos.pdf'); else checkpoint();
-    const at = fresh ? 0 : insertIndex();
-    S.pages.splice(at, 0, ...entries);
-    photos.list = [];
-    closeSheet(true); showEmpty(false); emit('pages');
-    if (fresh) { S.dirty = true; updateChrome(); }
-    toast(`${entries.length} page${entries.length > 1 ? 's' : ''} created. Tap Save to keep the PDF.`);
-  } finally { busy(null); }
-}
+export { photosAdd, openPhotos } from './photos.js?v=3.12.0';
+import { photosAdd, openPhotos } from './photos.js?v=3.12.0';

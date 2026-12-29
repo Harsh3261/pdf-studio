@@ -103,3 +103,7 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
 - `editscan.mjs` – Edit text on scans (photo page and image-only PDF): offer to read the page, OCR, 6 tappable lines, a tapped line names itself as scanned text with its size, size / paper / ink sampled, retyped, saved: new line real text once, old line's words gone from the text layer, other lines searchable, clean file; Undo. Desktop + phone touch.
 - `redactleak.mjs` – redacted words are nowhere in the saved file: 28 small PDFs (`files/redact/`, made by `redactleak-fixture.py`) each hide the word in one more place; ordinary pages stay text.
 - `signlater.mjs` – a signed PDF changed afterwards is called changed, also when somebody signs it again; a second signature on unchanged pages is fine.
+- `photobatch.mjs` – many photos at once (3.12.0): the count and Stop, each photo opened and held once, order by date taken, a file that is no picture, Clean scan for a batch
+  (pages cut out, straight, white), one step to undo, the work back after a reload.
+- `filters.mjs` – the clean-up filters measured on made-up pages: shadows, marker, stamp, pencil, shaded boxes, a picture on the page, lined paper (Notes), a blueprint, and a photo that is
+  not a page. Release 3.11.0 fails half of it.

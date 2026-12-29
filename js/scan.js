@@ -1,13 +1,14 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { edgesOf, bentAt, flattenPage, hideFingers, crispness } from './curves.js?v=3.11.0';
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.11.0';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.11.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.11.0';
-import { icon } from './icons.js?v=3.11.0';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.11.0';
-import { scrollToPage } from './viewer.js?v=3.11.0';
-import * as Live from './livescan.js?v=3.11.0';
+import { paperOf, cleanPage, rowsOf, turnRound } from './paper.js?v=3.12.0';
+import { edgesOf, bentAt, flattenPage, hideFingers, crispness } from './curves.js?v=3.12.0';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.12.0';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.12.0';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.12.0';
+import { icon } from './icons.js?v=3.12.0';
+import { startDoc, showEmpty, updateChrome } from './app.js?v=3.12.0';
+import { scrollToPage } from './viewer.js?v=3.12.0';
+import * as Live from './livescan.js?v=3.12.0';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -536,21 +537,33 @@ function scene(src, d, out, w, h, contrast, sharpen) {
   if (sharpen > 0) { const bl = boxBlur(Y2, w, h, 1), amt = 0.5 * sharpen; for (let i = 0, o = 0; i < Y2.length; i++, o += 4) { const k = amt * (Y2[i] - bl[i]); if (Math.abs(k) < 2) continue; d[o] += k; d[o + 1] += k; d[o + 2] += k; } }
   return out;
 }
+function paperLight(P, w, h) { // one row read at a time (every user goes row by row)
+  const N = P.w * P.h, m = new Float32Array(N); for (let i = 0; i < N; i++) m[i] = Math.max(24, 0.299 * P.bg[0][i] + 0.587 * P.bg[1][i] + 0.114 * P.bg[2][i]);
+  const read = rowsOf(m, P.w, P.h, w, h), row = new Float32Array(w); let at = -1; return (x, y) => { if (y !== at) { read(y, row); at = y; } return row[x]; };
+}
+function blockLight(L, w, h, mode) {
+  // paper brightness map (lighting + shadows): block maxima, blurred, interpolated back
+  const bs = Math.max(8, Math.round(Math.min(w, h) / 40)), gw = Math.ceil(w / bs), gh = Math.ceil(h / bs);
+  let grid = new Float32Array(gw * gh);
+  for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { const v = []; for (let y = by * bs; y < Math.min(h, by * bs + bs); y += 2) for (let x = bx * bs; x < Math.min(w, bx * bs + bs); x += 2) v.push(L[y * w + x]); v.sort((a, b) => a - b); grid[by * gw + bx] = v[Math.floor(v.length * 0.92)] || 255; }
+  // a shaded box or a dark patch a few blocks across is not paper: each block takes the brightest paper near it
+  { const mx = new Float32Array(grid.length), r = 2; for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { let v = 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const y = by + dy, x = bx + dx; if (x >= 0 && y >= 0 && x < gw && y < gh) v = Math.max(v, grid[y * gw + x]); } const g0 = grid[by * gw + bx]; mx[by * gw + bx] = mode !== 'auto' && g0 < v * 0.8 ? v : g0; } grid = mx; } // (a shadow fades gradually and stays: only a sudden drop is filled)
+  grid = boxBlur(boxBlur(grid, gw, gh, 1), gw, gh, 1);
+  return (x, y) => { const gx = clamp(x / bs - 0.5, 0, gw - 1), gy = clamp(y / bs - 0.5, 0, gh - 1), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(x0 + 1, gw - 1), y1 = Math.min(y0 + 1, gh - 1), fx = gx - x0, fy = gy - y0;
+    return Math.max(24, (grid[y0 * gw + x0] * (1 - fx) + grid[y0 * gw + x1] * fx) * (1 - fy) + (grid[y1 * gw + x0] * (1 - fx) + grid[y1 * gw + x1] * fx) * fy); };
+}
 function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   // (memory, 2.40.1: a black & white page needs no colour copy of the photo, and each big working buffer is let go as
   // soon as it has been used – about half the peak memory of 2.39.2–2.40.0, the same result to the pixel)
   const w = img.width, h = img.height;
   let d = mode === 'bw' ? null : new Uint8ClampedArray(img.data), out = d ? new ImageData(d, w, h) : null;
   if (mode === 'original') return out;
-  // paper brightness map (lighting + shadows): block maxima, blurred, interpolated back
-  let L = gray(img); const bs = Math.max(8, Math.round(Math.min(w, h) / 40)), gw = Math.ceil(w / bs), gh = Math.ceil(h / bs);
-  let grid = new Float32Array(gw * gh);
-  for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { const v = []; for (let y = by * bs; y < Math.min(h, by * bs + bs); y += 2) for (let x = bx * bs; x < Math.min(w, bx * bs + bs); x += 2) v.push(L[y * w + x]); v.sort((a, b) => a - b); grid[by * gw + bx] = v[Math.floor(v.length * 0.92)] || 255; }
-  // a shaded box or a dark patch a few blocks across is not paper: each block takes the brightest paper near it
-  { const mx = new Float32Array(grid.length), r = 2; for (let by = 0; by < gh; by++) for (let bx = 0; bx < gw; bx++) { let v = 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const y = by + dy, x = bx + dx; if (x >= 0 && y >= 0 && x < gw && y < gh) v = Math.max(v, grid[y * gw + x]); } const g0 = grid[by * gw + bx]; mx[by * gw + bx] = mode !== 'auto' && g0 < v * 0.8 ? v : g0; } grid = mx; } // (a shadow fades gradually and stays: only a sudden drop is filled)
-  grid = boxBlur(boxBlur(grid, gw, gh, 1), gw, gh, 1);
-  const bg = (x, y) => { const gx = clamp(x / bs - 0.5, 0, gw - 1), gy = clamp(y / bs - 0.5, 0, gh - 1), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(x0 + 1, gw - 1), y1 = Math.min(y0 + 1, gh - 1), fx = gx - x0, fy = gy - y0;
-    return Math.max(24, (grid[y0 * gw + x0] * (1 - fx) + grid[y0 * gw + x1] * fx) * (1 - fy) + (grid[y1 * gw + x0] * (1 - fx) + grid[y1 * gw + x1] * fx) * fy); };
+  // (3.12.0) the paper found properly first: a dark or shaded page was taken for a photo and its shadows were left on it
+  const P = opts.paper || paperOf(img);
+  if (mode === 'autocolor') { if (P.page) return cleanPage(img, P, { contrast, sharpen }); }
+  let L = gray(img);
+  // the paper's brightness at every place (3.12.0: from paper.js; a page with too little paper on it to follow, as before: block by block)
+  const bg = P.page ? paperLight(P, w, h) : blockLight(L, w, h, mode);
   if (mode === 'autocolor') return autoColor(img, d, out, w, h, bg, contrast, sharpen, opts);
   if (mode === 'auto') {
     const bp = 0.06 + 0.34 * contrast, wp = 0.95 - 0.12 * contrast; // levels: below bp → black, above wp → white
@@ -698,7 +711,7 @@ let st = null; // { img (full ImageData ≤ 4100px), small (ImageData for detect
 // Presets as in a scanning app (a white page; whiteboard; light text: pencil, faded print; grey; black & white; the
 // photo as taken), then fine adjustments on top: brightness, contrast, shadows, highlights, colour, warmth, sharpness.
 // The page's straightened picture is kept, so any of it can be changed again later without losing anything.
-export const MODES = [['autocolor', 'Auto'], ['auto', 'Bright white'], ['color', 'Colour pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
+export const MODES = [['autocolor', 'Auto'], ['auto', 'Bright white'], ['notes', 'Notes'], ['color', 'Colour pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['blueprint', 'Blueprint'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
 export const ADJ0 = { brightness: 0, contrast: 0, shadows: 0, highlights: 0, saturation: 0, warmth: 0, sharpness: 0 };
 export const ADJ_SLIDERS = [['brightness', 'Brightness', -1, 1], ['contrast', 'Contrast', -1, 1], ['shadows', 'Shadows', -1, 1], ['highlights', 'Highlights', -1, 1], ['saturation', 'Colour', -1, 1], ['warmth', 'Warmth', -1, 1], ['sharpness', 'Sharpness', 0, 1]];
 export const neutralAdj = (a) => !a || ADJ_SLIDERS.every(([k]) => !a[k]);
@@ -713,9 +726,13 @@ export function rememberLook() { try { localStorage.setItem('pdfstudio.scanMode'
 // a preset: one of the clean-ups, with its own touch
 export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   const adj = opts.adj === undefined ? prefs.adj : opts.adj;
-  let out;
-  if (mode === 'color') out = finish(enhance0(img, 'auto', contrast, sharpen, opts), { saturation: 0.45, contrast: 0.1 });
-  else if (mode === 'whiteboard') out = finish(enhance0(img, 'auto', Math.max(contrast, 0.85), sharpen, opts), { saturation: 0.7, highlights: 0.4, shadows: -0.2 });
+  let out; const P = opts.paper || (mode === 'original' || mode === 'blueprint' ? null : paperOf(img)); if (P) opts = { ...opts, paper: P }; // (the paper is found once, whatever the preset does with it)
+  // Notes: ruled lines and the other side's print go with the paper. Colour pop, Whiteboard: the page cleaned, its marks stronger (3.12.0)
+  if (mode === 'notes' && P.dark) mode = 'blueprint'; // (light writing on a dark board)
+  if (mode === 'notes') out = cleanPage(img, P, { contrast: Math.min(1, contrast + 0.25), sharpen, white: 1, vivid: 1.25, notes: true });
+  else if (mode === 'blueprint') { const t = turnRound(img); out = finish(cleanPage(t, paperOf(t), { contrast: Math.min(1, contrast + 0.3), sharpen, white: 1 }), { saturation: -1 }); }
+  else if (mode === 'color') out = P.page ? cleanPage(img, P, { contrast: Math.min(1, contrast + 0.15), sharpen, white: 0.9, vivid: 1.45 }) : finish(enhance0(img, 'auto', contrast, sharpen, opts), { saturation: 0.45, contrast: 0.1 });
+  else if (mode === 'whiteboard') out = P.page ? cleanPage(img, P, { contrast: Math.max(contrast, 0.9), sharpen, white: 1, vivid: 1.8 }) : finish(enhance0(img, 'auto', Math.max(contrast, 0.85), sharpen, opts), { saturation: 0.7, highlights: 0.4, shadows: -0.2 });
   else if (mode === 'lighttext') out = finish(enhance0(img, 'gray', Math.min(1, contrast + 0.3), Math.max(sharpen, 0.6), opts), { shadows: -0.55, contrast: 0.25, brightness: -0.05 });
   else out = enhance0(img, mode, contrast, sharpen, opts);
   if (out && mode !== 'bw' && !neutralAdj(adj)) out = finish(out, adj);
@@ -751,13 +768,14 @@ export function finish(img, a) {
 }
 // the look controls: presets, then Adjust (sliders), Reset, and Before (held: the page as photographed). change() is
 // called after each change (the caller redraws its preview); before(on) shows or hides the photo as taken.
-export function lookControls({ change, before, chip = 'cam-chip', look = prefs }) {
+// (3.12.0) each preset shows the page itself, cleaned that way: box.paint(picture) draws them, one after another so nothing waits. simple: presets only
+export function lookControls({ change, before, chip = 'cam-chip', look = prefs, simple = false }) {
   const box = el('div', { class: 'look', role: 'group', 'aria-label': 'Look of the page' });
-  const modes = el('div', { class: 'cam-modes look-modes', role: 'group', 'aria-label': 'Preset' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: chip, 'data-mode': k, 'aria-pressed': String(look.mode === k), text: l, onclick: () => {
+  const modes = el('div', { class: 'cam-modes look-modes', role: 'group', 'aria-label': 'Preset' }, ...MODES.map(([k, l]) => el('button', { type: 'button', class: 'look-tile', 'data-mode': k, 'aria-pressed': String(look.mode === k), onclick: () => {
     look.mode = k; if (k === 'original') { Object.assign(look.adj, ADJ0); for (const x in sl) { sl[x].r.value = 0; sl[x].show(); } moved(); } // (Original: the photo as taken, nothing on top)
-    if (look === prefs) rememberLook(); modes.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === k))); syncBw(); change(); } })));
+    if (look === prefs) rememberLook(); modes.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === k))); syncBw(); change(); } }, el('canvas', { class: 'look-pic', width: '96', height: '124', 'aria-hidden': 'true' }), el('span', { text: l }))));
   const fade = () => { modes.classList.toggle('more-l', modes.scrollLeft > 4); modes.classList.toggle('more-r', modes.scrollLeft + modes.clientWidth < modes.scrollWidth - 4); }; // (more to the side: the edge fades)
-  modes.addEventListener('scroll', fade, { passive: true }); if (window.ResizeObserver) new ResizeObserver(fade).observe(modes);
+  modes.addEventListener('scroll', fade, { passive: true }); modes.addEventListener('wheel', (e) => { if (modes.scrollWidth > modes.clientWidth + 2 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { modes.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false }); if (window.ResizeObserver) new ResizeObserver(fade).observe(modes);
   const sl = {};
   const moved = () => { box.classList.toggle('adjusted', !neutralAdj(look.adj)); }; // (a dot on Adjust while any slider is off zero)
   const panel = el('div', { class: 'look-adj', hidden: '' }, ...ADJ_SLIDERS.map(([k, label, lo, hi]) => {
@@ -778,8 +796,16 @@ export function lookControls({ change, before, chip = 'cam-chip', look = prefs }
   const syncBw = () => { const bw = look.mode === 'bw'; for (const k of ['saturation', 'warmth', 'shadows', 'highlights', 'brightness', 'contrast', 'sharpness']) sl[k].r.disabled = bw; panel.classList.toggle('bw', bw); bwNote.hidden = !bw; };
   const bwNote = el('p', { class: 'hint look-bwnote', text: 'Black & white: only the clean-up preset applies – choose another preset to adjust tones and colour.' });
   panel.append(bwNote);
-  box.append(modes, el('div', { class: 'cam-row look-tools' }, adjB, reset, bef), panel);
-  syncBw();
+  box.append(modes); if (!simple) box.append(el('div', { class: 'cam-row look-tools' }, adjB, reset, bef), panel);
+  syncBw(); requestAnimationFrame(() => { const on = modes.querySelector('[aria-pressed="true"]'); if (on && modes.scrollWidth > modes.clientWidth) modes.scrollLeft = Math.max(0, on.offsetLeft - modes.clientWidth / 2 + on.offsetWidth / 2); fade(); });
+  let turn = 0; box.paint = (img) => {
+    if (!img?.width) return; const me = ++turn, t = smaller(img, 420)[0], tiles = [...modes.children]; let P = null; const from = performance.now();
+    const next = (i) => { if (me !== turn || i >= tiles.length || (from + 400 < performance.now() && !box.isConnected)) return; const b = tiles[i], cv = b.firstElementChild; try {
+      if (!P) P = paperOf(t); const r = b.dataset.mode === 'original' ? t : enhance(t, b.dataset.mode, look.contrast ?? 0.5, 0.35, { adj: ADJ0, ...(b.dataset.mode === 'blueprint' ? {} : { paper: P }) });
+      // (the page's own shape, its top part when it is long)
+      const c = document.createElement('canvas'); c.width = r.width; c.height = r.height; c.getContext('2d').putImageData(r, 0, 0); cv.width = 222; cv.height = 285; const k = Math.max(cv.width / c.width, cv.height / c.height), w = cv.width / k, h = cv.height / k, g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, Math.max(0, (c.width - w) / 2), 0, w, h, 0, 0, cv.width, cv.height); freeCanvas(c); cv.classList.add('in');
+    } catch (e) { console.warn(e); } setTimeout(() => next(i + 1), 0); }; setTimeout(() => next(0), 40);
+  };
   return box;
 }
 // a magnifier while a corner is dragged (2.43.7): the picture around the corner, enlarged ×3.5 with cross hairs, shown
@@ -830,6 +856,7 @@ function autoQuad() {
   return m.map(([x, y]) => [x / st.km, y / st.km]);
 }
 export async function scanFiles(files) {
+  if (files.length > 1 && scanKind.k === 'doc' && !scanKind.front) { const { photosAdd } = await import('./photos.js?v=3.12.0'); return photosAdd(files, { look: 'scan' }); } // (several: all cleaned at once, 3.12.0)
   const f = [...files].find(x => x.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(x.name)); if (!f) return;
   busy('Finding the page…');
   try { releaseScan(); const p = await loadPhoto(f); if (!scanKind.front) cleanAdj(); st = { ...p, ...prefs }; setAuto(); }
@@ -837,6 +864,29 @@ export async function scanFiles(files) {
   finally { busy(null); }
   cropStage();
 }
+// a picture made smaller → ImageData
+function smaller(img, max) {
+  const k = Math.min(1, max / Math.max(img.width, img.height)); if (k === 1) return [img, 1];
+  const a = document.createElement('canvas'); a.width = img.width; a.height = img.height; a.getContext('2d').putImageData(img, 0, 0);
+  const b = document.createElement('canvas'); b.width = Math.max(1, Math.round(img.width * k)); b.height = Math.max(1, Math.round(img.height * k)); const g = b.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(a, 0, 0, b.width, b.height);
+  const out = g.getImageData(0, 0, b.width, b.height); freeCanvas(a); freeCanvas(b); return [out, k];
+}
+// the page in a photo found by itself, without the corner screen → { quad, found }
+function findPage(img) {
+  const W = img.width, H = img.height, whole = [[0, 0], [W, 0], [W, H], [0, H]]; const [small, ks] = smaller(img, 420); let q = null; try { q = detectQuad(small); } catch { }
+  if (!q) return { quad: whole, found: false };
+  const [mid, km] = smaller(img, 1400); try { q = refineQuad(mid, q.map(([x, y]) => [x / ks * km, y / ks * km])); } catch { return { quad: whole, found: false }; }
+  q = orderQuad(q.map(([x, y]) => [clamp(x / km, 0, W), clamp(y / km, 0, H)])); return pageLike(q, W, H) && area(q) > W * H * 0.1 ? { quad: q, found: true } : { quad: whole, found: false };
+}
+// many photos cleaned as scans (3.12.0, Photos to PDF → Clean scan): one of them → a scanned page at the end of the document. Its corners and look can be
+// changed later like any scan's: the photo itself is kept as its whole picture
+export async function scanPhoto(a, { undo = true } = {}) {
+  let img = await imageOf(a.id); if (!img) throw new Error('the photo is no longer there'); const { quad, found } = findPage(img); let flat = img;
+  // (2600 long: about 235 dots to the inch on Letter. A batch works page after page without a rest, and at full size a phone's memory filled up)
+  if (found) { const [w, h] = outSize(quad, 2600, img.width, img.height); flat = straighten(img, quad, w, h, false).flat; } else flat = smaller(img, 2600)[0]; img = null;
+  a.frame = true; const r = await pushScanPage(flat, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, undo, frame: { id: a.id, quad, turn: 0 } }); await r.framed; return { ...r, found };
+}
+export async function quickFlat(a) { const img = await imageOf(a.id); if (!img) return null; const { quad, found } = findPage(img); let f = img; if (found) { const [w, h] = outSize(quad, 900, img.width, img.height); f = warp(img, orderQuad(quad), w, h); } return smaller(f, 700)[0]; }
 // Live camera (traces the page on the video, captures by itself) where the browser allows it; otherwise the phone's camera app.
 export function startScan() { if (Live.liveSupported()) Live.openLive(); else $('#fileScan').click(); }
 // four corners that could be a page's: none inside the others, no sides crossing, not a sliver (3.1.6: crossed ones were straightened
@@ -868,7 +918,7 @@ function cropStage() {
       el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn small', 'data-act': 'redetect', text: 'Detect again', onclick: () => { setAuto(); st.hand = false; draw(); toast(st.found ? 'Page found.' : 'No clear page edge – set the corners by hand.', !st.found); } }),
         el('button', { type: 'button', class: 'btn small', 'data-act': 'whole', text: 'Whole photo', onclick: () => { st.quad = [[0, 0], [W, 0], [W, H], [0, H]]; st.hand = true; draw(); } })),
-      el('div', { class: 'save-actions' }, next));
+      el('div', { class: 'save-actions stick' }, next));
   }, { kind: 'scan', onClose: putAway });
 }
 let flat = null; // straightened full-size ImageData
@@ -891,9 +941,9 @@ function lookStage() {
       // the look (2.43.7): presets, Adjust, Reset, Before held (the photo straightened, as taken)
       const smallImg = small.getContext ? small.getContext('2d').getImageData(0, 0, small.width, small.height) : small;
       const look = lookControls({ change: () => { st.mode = prefs.mode; show(); }, before: (on) => { clearTimeout(t); if (on) prev.getContext('2d').putImageData(smallImg, 0, 0); else show(); }, chip: 'tg' });
-      const chips = look, sliders = '';
+      const chips = look, sliders = ''; look.paint(smallImg);
       b.append(el('div', { class: 'scan-box' }, prev), st.angle ? el('p', { class: 'hint', 'data-scan': 'level', text: `The text was sloping: page turned ${Math.abs(st.angle).toFixed(1)}° to level it.` }) : '', kindControls((k) => { const s = document.querySelector('#sheet [data-act="scan-add"] span'); if (s) s.textContent = k === 'book' ? 'Add 2 pages' : k === 'id' ? 'Keep the front' : 'Add page'; document.querySelector('#sheet [data-scan="card-back"]')?.remove(); }, 'tg'), scanKind.front ? el('p', { class: 'hint', 'data-scan': 'card-back', text: 'The card’s front is kept – this photo is its back.' }) : '', chips, sliders,
-        el('div', { class: 'save-actions' },
+        el('div', { class: 'save-actions stick two' },
           el('button', { type: 'button', class: 'btn big', 'data-act': 'scan-back', html: icon('left') + '<span>Edges</span>', onclick: () => cropStage() }),
           el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'scan-add', html: icon('check') + `<span>${scanKind.k === 'book' ? 'Add 2 pages' : scanKind.k === 'id' && !scanKind.front ? 'Keep the front' : 'Add page'}</span>`, onclick: () => addPage() })));
       show();
@@ -904,7 +954,7 @@ function lookStage() {
 // a picture → { bytes, mime, w, h, url } (or null: no memory for it)
 async function encodeImg(img, mime, q) {
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  try { c.getContext('2d').putImageData(img, 0, 0); const bytes = await bytesOf(c, mime, q); if (!bytes) return null; return { bytes, mime, w: c.width, h: c.height, url: URL.createObjectURL(new Blob([bytes], { type: mime })) }; }
+  try { c.getContext('2d').putImageData(img, 0, 0); const bytes = await bytesOf(c, mime, q); if (!bytes) return null; const blob = new Blob([bytes], { type: mime }); return { blob, mime, w: c.width, h: c.height, url: URL.createObjectURL(blob) }; }
   catch { return null; } finally { freeCanvas(c); }
 }
 async function imageOf(asset) {
@@ -919,7 +969,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.11.0'), St = await import('./state.js?v=3.11.0');
+  const Ocr = await import('./ocr.js?v=3.12.0'), St = await import('./state.js?v=3.12.0');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -928,7 +978,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.11.0'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const App = await import('./app.js?v=3.12.0'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -950,13 +1000,13 @@ export async function adjustPage(e) {
     const prev = el('canvas', { class: 'scan-prev', 'data-scan': 'adjust-prev' }); prev.width = small.width; prev.height = small.height;
     let t; const show = () => { clearTimeout(t); t = setTimeout(() => { try { prev.getContext('2d').putImageData(enhance(small, look.mode, look.contrast, look.sharpen, { adj: look.adj }), 0, 0); } catch { } }, 30); };
     const ctl = lookControls({ change: show, before: (on) => { clearTimeout(t); if (on) prev.getContext('2d').putImageData(small, 0, 0); else show(); }, chip: 'tg', look });
-    const others = S.pages.filter(p => p !== e && p.look?.src);
+    ctl.paint(small); const others = S.pages.filter(p => p !== e && p.look?.src);
     const edgeB = el('button', { type: 'button', class: 'btn', 'data-act': 'look-edges', html: icon('crop') + '<span>Corners</span>', title: 'Move the page’s corners and straighten it again', onclick: async () => {
       let r = null; try { r = await editEdges(e); } catch (er) { toast('The page could not be straightened: ' + (er.message || er), true); } if (!r) return;
-      if (geom?.frame.canvas && geom.frame.canvas !== r.frame.canvas) freeCanvas(geom.frame.canvas); geom = r; srcImg = r.flat; shrink(); prev.width = small.width; prev.height = small.height; show(); toast('Straightened from your corners – tap Apply to keep it.');
+      if (geom?.frame.canvas && geom.frame.canvas !== r.frame.canvas) freeCanvas(geom.frame.canvas); geom = r; srcImg = r.flat; shrink(); prev.width = small.width; prev.height = small.height; show(); ctl.paint(small); toast('Straightened from your corners – tap Apply to keep it.');
     } });
     b.append(el('div', { class: 'scan-box' }, prev), el('p', { class: 'hint', text: e.look?.src ? 'Changed from the page’s picture as it was taken – nothing is lost, and it can be changed again.' : 'Changed from the page’s picture as it is now.' }), el('div', { class: 'row' }, edgeB), ctl,
-      el('div', { class: 'save-actions' },
+      el('div', { class: 'save-actions stick' },
         others.length ? el('button', { type: 'button', class: 'btn big', 'data-act': 'look-all', text: `Apply to all ${others.length + 1} scanned pages`, onclick: () => apply([e, ...others]) }) : null,
         el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'look-apply', html: icon('check') + '<span>Apply</span>', onclick: () => apply([e]) })));
     show();
@@ -1015,12 +1065,13 @@ export async function reapplyFilterToPages(entries, mode, qOverride) {
 // ---------- the whole picture a page was cut from (3.1.4) ----------
 // kept with the page while the app is open, so its corners can be moved again at any time (Adjust scan, or the pages taken in the
 // camera). Not written into the saved file. Together at most about 90 MB: then the oldest are let go.
+const framesFit = () => { const all = [...S.assets.values()].filter(a => a.frame && a.blob); let sum = all.reduce((n, a) => n + a.blob.size, 0); while (sum > 90e6 && all.length > 1) { const a = all.shift(); sum -= a.blob.size; URL.revokeObjectURL(a.url); S.assets.delete(a.id); } };
 async function keepFrame(f) {
-  if (!f) return null; if (f.id) return f;
+  if (!f) return null; if (f.id) { framesFit(); return f; }
   try {
     const blob = await new Promise(r => f.canvas.toBlob(r, 'image/jpeg', 0.86)); if (!blob) return null;
     const id = uid('a'); S.assets.set(id, { id, blob, url: URL.createObjectURL(blob), mime: 'image/jpeg', w: f.canvas.width, h: f.canvas.height, frame: true });
-    const all = [...S.assets.values()].filter(a => a.frame); let sum = all.reduce((n, a) => n + a.blob.size, 0); while (sum > 90e6 && all.length > 1) { const a = all.shift(); sum -= a.blob.size; URL.revokeObjectURL(a.url); S.assets.delete(a.id); }
+    framesFit();
     return { id, quad: f.quad.map(p => p.slice()), turn: f.turn || 0 };
   } catch { return null; }
 }
@@ -1033,7 +1084,7 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.11.0');
+  const { cornerEditor } = await import('./corners.js?v=3.12.0');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -1064,7 +1115,7 @@ export async function applyEdges(e, r, look = null) {
     resetCaches(); emit('pages'); S.dirty = true; updateChrome();
   } finally { busy(null); }
 }
-export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true, frame = null, letter = false } = {}) {
+export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = true, frame = null, letter = false, undo = true } = {}) {
   const pre = arguments[4] && arguments[4].enhanced;
   // (written in the background: a busy browser may take seconds over it, and the page does not need it – only its Corners do)
   const framed = Promise.resolve(frame).then(keepFrame).catch(() => null);
@@ -1083,13 +1134,13 @@ export async function pushScanPage(flatImg, mode, contrast, sharpen, { scroll = 
   if (!bytes && mode === 'bw' && res.width > flatImg.width) { res = null; ({ bytes, cw, ch } = await encode(make(1))); }
   const mime = mode === 'bw' ? 'image/png' : 'image/jpeg'; // black & white: loss-free, written as 1-bit when saved
   if (!bytes) throw new Error('this device ran out of memory for the picture');
-  const id = uid('a'), url = URL.createObjectURL(new Blob([bytes], { type: mime })); S.assets.set(id, { id, bytes, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
+  const blob = new Blob([bytes], { type: mime }), id = uid('a'), url = URL.createObjectURL(blob); bytes = null; S.assets.set(id, { id, blob, mime, w: cw, h: ch, url, ...(mode === 'bw' ? { bw: true } : {}) });
   // the straightened picture, as taken, kept with the page: its look can be changed later from it, nothing lost (2.43.7)
   let look = null;
   try { const src = await encodeImg(flatImg, 'image/jpeg', 0.92); if (src) { const sid = uid('a'); S.assets.set(sid, { id: sid, ...src, source: true }); look = { src: sid, mode, contrast, sharpen, adj: { ...prefs.adj } }; } } catch { }
   const [pw, ph] = pageFor(cw, ch, letter ? null : S.pages.at(-1));
   const fresh = !S.pages.length;
-  if (fresh) startDoc('Scan.pdf'); else checkpoint();
+  if (fresh) startDoc('Scan.pdf'); else if (undo) checkpoint(); // (a batch is one step to undo)
   const key = uid('p');
   S.pages.push({ key, src: null, idx: 0, rot: 0, crop: null, blank: { w: pw, h: ph }, scan: true, ...(look ? { look } : {}), objs: [{ id: uid(), type: 'image', asset: id, rot: 0, rect: [0, 0, pw, ph], base: true }] });
   showEmpty(false); emit('pages'); S.dirty = true; updateChrome();
@@ -1149,9 +1200,9 @@ export async function restoreLooks(bytes, entries) {
       const raw = (k) => { const st = m.lookup(N(k)); return st instanceof PL.PDFRawStream ? st.contents : null; };
       const sb = raw('Src'), pb = raw('Pic'); if ((!sb && !look.photo) || !pb) continue;
       const sid = uid('a'), pid = uid('a'), pm = look.bw ? 'image/png' : (look.pic || 'image/jpeg');
-      if (sb) { const sd = await dims(sb, 'image/jpeg'); if (!sd) continue; S.assets.set(sid, { id: sid, bytes: sb.slice(), mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(new Blob([sb], { type: 'image/jpeg' })), source: true }); }
+      if (sb) { const sd = await dims(sb, 'image/jpeg'); if (!sd) continue; const blob = new Blob([sb], { type: 'image/jpeg' }); S.assets.set(sid, { id: sid, blob, mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(blob), source: true }); }
       else if (!(await dims(pb, pm))) continue;
-      S.assets.set(pid, { id: pid, bytes: pb.slice(), mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(new Blob([pb], { type: pm })), ...(look.bw ? { bw: true } : {}) });
+      const pblob = new Blob([pb], { type: pm }); S.assets.set(pid, { id: pid, blob: pblob, mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(pblob), ...(look.bw ? { bw: true } : {}) });
       const { width: w, height: h } = pg.getMediaBox(), e = entries[i];
       Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: look.photo ? !!look.scan : true, rot: (pg.getRotation().angle || 0) % 360,
         ...(sb ? { look: { src: sid, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: look.adj || { ...ADJ0 } } } : {}),
@@ -1244,7 +1295,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.11.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.12.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can

@@ -42,7 +42,7 @@ for (const [file, ang] of [['tight3', 3], ['tight-4.5', -4.5], ['tight1.2', 1.2]
   await click('#sheet [data-act="scan-next"]'); await p.waitForSelector('#sheet canvas.scan-prev', { timeout: 30000 });
   const hint = await p.evaluate(() => document.querySelector('#sheet [data-scan="level"]')?.textContent || '');
   await click('#sheet [data-act="scan-add"]'); await p.waitForSelector('#sheet[data-kind="scan-done"]', { timeout: 60000 });
-  const b64 = await p.evaluate(async () => { const { S } = window.__pdfstudio; const a = S.assets.get(S.pages.at(-1).objs[0].asset); let s = ''; for (let i = 0; i < a.bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, a.bytes.subarray(i, i + 0x8000)); return btoa(s); });
+  const b64 = await p.evaluate(async () => { const { S } = window.__pdfstudio; const a = S.assets.get(S.pages.at(-1).objs[0].asset); const u = a.bytes || new Uint8Array(await a.blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); });
   const f = `${OUT}/${file}-page.png`; fs.writeFileSync(f, Buffer.from(b64, 'base64'));
   const after = slope(f);
   ok(Math.abs(after) < 0.3, `${file}: text slope ${before}° in the photo → ${after}° on the added page (${/find|Couldn/.test(edges) && !/Page found/.test(edges) ? 'no edge found' : 'edges found'})`);

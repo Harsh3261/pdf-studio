@@ -1,6 +1,6 @@
 // Small UI primitives: sheet, toast, busy overlay, modal, form controls.
-import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.11.0';
-import { icon } from './icons.js?v=3.11.0';
+import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.12.0';
+import { icon } from './icons.js?v=3.12.0';
 
 let sheetClose = null, sheetHome = null;
 export function openSheet(title, build, opts = {}) {
@@ -88,10 +88,11 @@ export function stoppable(msg) {
   return me;
 }
 export const isStopped = (e) => e?.name === 'Stopped';
-export function busy(msg) {
+export function busy(msg, part = null) { // (part: how much of a counted job is done, 0..1 – a thin bar under the words, 3.12.0)
   if (msg && job?.stopped) throw new Stopped();
   if (!msg) { job?._cleanup?.(); job = null; const b = $('#busyStop'); if (b) b.hidden = true; }
   if (!(msg && job?.stopped)) $('#busyMsg').textContent = msg || 'Working…';
+  const bar = $('#busyBar'); if (bar) { bar.hidden = part == null || !msg; bar.firstElementChild.style.transform = `scaleX(${Math.max(0.02, Math.min(1, part || 0))})`; }
   $('#busy').hidden = !msg;
 }
 export function modal(title, body, actions, opts = {}) { // actions: [{label, value, primary, danger}]

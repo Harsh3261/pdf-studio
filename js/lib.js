@@ -1,8 +1,8 @@
 // Shared helpers: library setup, geometry, colours, files, zip.
-import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.11.0';
-import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.11.0';
+import * as pdfjsLib from '../vendor/pdf.min.mjs?v=3.12.0';
+import * as PL from '../vendor/pdf-lib.esm.min.js?v=3.12.0';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.11.0', import.meta.url).href;
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs?v=3.12.0', import.meta.url).href;
 export const PDFJS_OPTS = {
   cMapUrl: new URL('../vendor/cmaps/', import.meta.url).href,
   cMapPacked: true,
@@ -18,7 +18,7 @@ export async function fontkit() {
   if (!_fontkit) _fontkit = new Promise((res, rej) => {
     if (window.fontkit) return res(window.fontkit);
     const s = document.createElement('script');
-    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.11.0', import.meta.url).href;
+    s.src = new URL('../vendor/fontkit.umd.min.js?v=3.12.0', import.meta.url).href;
     s.onload = () => window.fontkit ? res(window.fontkit) : rej(new Error('Font engine failed to load'));
     s.onerror = () => { _fontkit = null; rej(new Error('Font engine could not be loaded')); };
     document.head.appendChild(s);
@@ -149,6 +149,10 @@ export function readFile(file) {
     fr.readAsArrayBuffer(file);
   });
 }
+// A picture kept by the app (3.12.0): photos and scans are held once, as a Blob – the browser may keep that outside the page's own memory – and
+// their bytes are read when they are needed. They were held twice (bytes and Blob), and a hundred photos cost an iPhone twice their size.
+export const assetBytes = async (a) => !a ? null : a.bytes || (a.blob ? new Uint8Array(await a.blob.arrayBuffer()) : null);
+export const hasPicture = (a) => !!(a && (a.bytes || a.blob));
 export const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const isTouch = window.matchMedia('(pointer:coarse)').matches;
 // the app's accent as the theme sets it (2.46.2: drawings read it, so one setting in the stylesheet changes them too)
