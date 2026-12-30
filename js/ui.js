@@ -76,10 +76,10 @@ export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) {
 // its next page. busy(null) ends the job.
 export class Stopped extends Error { constructor() { super('Stopped'); this.name = 'Stopped'; } }
 let job = null;
-export function stoppable(msg) {
+export function stoppable(msg, onStop) {
   job = { stopped: false }; const me = job, b = $('#busyStop');
   b.hidden = false; b.disabled = false; b.textContent = 'Stop';
-  const stopNow = () => { if (job !== me) return; me.stopped = true; b.disabled = true; b.textContent = 'Stopping…'; $('#busyMsg').textContent = 'Stopping…'; };
+  const stopNow = () => { if (job !== me) return; me.stopped = true; onStop?.(); b.disabled = true; b.textContent = 'Stopping…'; $('#busyMsg').textContent = 'Stopping…'; };
   b.onclick = stopNow;
   const onKey = (e) => { if (e.key === 'Escape' && job === me) { e.preventDefault(); stopNow(); } };
   me._cleanup = () => document.removeEventListener('keydown', onKey);

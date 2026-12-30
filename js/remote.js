@@ -2,13 +2,13 @@
 // 100% client-side — no backend server; works with direct CORS URLs, ?url= deep links, and Google Drive.
 import { $, el, fmtBytes } from './lib.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.12.0';
+import { openSheet, closeSheet, toast, busy, stoppable, isStopped } from './ui.js?v=3.12.0';
 
 const GDRIVE_CID_KEY = 'pdfstudio.gdriveClientId';
 const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 let gdriveToken = null;
 let gdriveTokenExp = 0;
-let gisLoaded = null;
+let gisLoaded = null, stopSignal = null;
 
 export const getDriveClientId = () => {
   try { return (localStorage.getItem(GDRIVE_CID_KEY) || '').trim(); } catch { return ''; }
@@ -82,6 +82,7 @@ function sniffNameAndType(bytes, headerName, headerType, fallbackUrl) {
   else if (starts(0xff, 0xd8, 0xff)) { mime = 'image/jpeg'; ext = '.jpg'; }
   else if (starts(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) { mime = 'image/webp'; ext = '.webp'; }
   else if (starts(0x47, 0x49, 0x46, 0x38)) { mime = 'image/gif'; ext = '.gif'; }
+  else if (starts(0x50, 0x4b, 0x03, 0x04) && !/openxmlformats/.test(mime)) { const t = new TextDecoder('latin1').decode(new Uint8Array(bytes)); if (/word\/document\d*\.xml/.test(t)) { ext = '.docx'; mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'; } else if (/xl\/workbook\.xml/.test(t)) { ext = '.xlsx'; mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; } }
   else if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') ext = '.docx';
   else if (mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') ext = '.xlsx';
   else if (mime === 'text/csv') ext = '.csv';
@@ -234,8 +235,9 @@ export async function fetchRemoteFile(rawUrl) {
 
   let r;
   try {
-    r = await fetch(parsed.fetchUrl, { mode: 'cors', credentials: 'omit' });
-  } catch {
+    r = await fetch(parsed.fetchUrl, { mode: 'cors', credentials: 'omit', signal: stopSignal?.signal });
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
     const err = new Error('This website blocks direct browser downloads (CORS). Open the link to download it, then drop it into PDF Studio.');
     err.code = 'CORS';
     err.downloadUrl = parsed.fetchUrl;
@@ -259,14 +261,15 @@ export async function fetchRemoteFile(rawUrl) {
 export async function fetchRemoteUrls(rawUrls) {
   const list = (Array.isArray(rawUrls) ? rawUrls : String(rawUrls || '').split(/\r?\n/)).map(s => s.trim()).filter(Boolean);
   if (!list.length) return [];
-  const out = [];
-  busy(list.length > 1 ? `Downloading ${list.length} files…` : 'Downloading from link…');
+  const out = [], bad = []; stopSignal = new AbortController();
+  stoppable(list.length > 1 ? `Downloading ${list.length} files…` : 'Downloading from link…', () => stopSignal?.abort()); // (a server that never ends kept the whole app behind the card)
   try {
     for (let i = 0; i < list.length; i++) {
       if (list.length > 1) busy(`Downloading ${i + 1} of ${list.length}…`);
-      out.push(await fetchRemoteFile(list[i]));
+      try { out.push(await fetchRemoteFile(list[i])); } catch (e) { if (list.length === 1 || e?.name === 'AbortError' || isStopped(e)) throw e?.name === 'AbortError' ? new Error('Stopped.') : e; bad.push(`${list[i]}: ${e.message}`); }
     }
-  } finally { busy(null); }
+  } finally { busy(null); stopSignal = null; }
+  if (bad.length) { if (!out.length) throw new Error(bad.join(' ')); setTimeout(() => toast(`Not opened: ${bad.join(' ')}`, true), 600); } // (one bad link no longer costs the good ones)
   return out;
 }
 
