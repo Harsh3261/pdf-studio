@@ -152,7 +152,7 @@ async function run(mobile) {
   const ol = outlineOf(f);
   ok(JSON.stringify(ol.map(x => [x[0], x[1], x[2]])) === JSON.stringify([[0, 'Introduction', 2], [0, 'Part A', 3], [1, 'Section A.1', 4], [0, 'My checkpoint', 5], [0, 'Annexe', 1]]) && ol[2][3] === 400, `${tag} saved outline: ${JSON.stringify(ol)}`);
   const info = spawnSync('pdfinfo', [f], { encoding: 'utf8' }).stdout;
-  ok(/Title:\s+Spec 43 rev B/.test(info) && /Author:\s+QA Team/.test(info) && /Keywords:\s+bore gauge rev B/.test(info) && /Subject:\s+Test spec/.test(info), `${tag} saved properties: ${info.split('\n').filter(l => /^(Title|Author|Subject|Keywords)/.test(l)).join(' / ')}`);
+  ok(/Title:\s+Spec 43 rev B/.test(info) && /Author:\s+QA Team/.test(info) && /Keywords:\s+bore, gauge, rev B/.test(info) && /Subject:\s+Test spec/.test(info), `${tag} saved properties: ${info.split('\n').filter(l => /^(Title|Author|Subject|Keywords)/.test(l)).join(' / ')}`);
   ok(/No syntax or stream encoding errors/.test(spawnSync('qpdf', ['--check', f], { encoding: 'utf8' }).stdout), `${tag} saved file is clean`);
   // links in the saved file still work (pdf.js reads them back)
   // a PDF without bookmarks
