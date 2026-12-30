@@ -2,11 +2,12 @@
 // heights, merged cells, fonts, fills, borders, alignment and wrapping, number / date / percent formats, the print
 // area, title rows, page breaks, orientation, paper, margins, fit-to-page and the header / footer — and laid out
 // into PDF pages with real, searchable text in the bundled fonts that match Excel's (Calibri → Carlito …).
-// What it does not draw (pictures, charts, conditional formatting colours) is said, not dropped silently.
+// Pictures stand where they are in the sheet, and colours by a plain rule (a cell above, below, between, equal to a
+// value, or with a word in it) are shown (3.13.0). What is not drawn (charts, shapes, colours by formula, scales, data bars) is said.
 import { PL, fontkit } from './lib.js?v=3.12.0';
 import { identifyFont } from './fontid.js?v=3.12.0';
 import { textRunsFor } from './save.js?v=3.12.0';
-import { readZip } from './word.js?v=3.12.0';
+import { readZip, rasterEmbed, tidy } from './word.js?v=3.12.0';
 
 // ---------- number formats ----------
 const BUILTIN = { 0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??', 14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'm/d/yyyy h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mmss.0', 48: '##0.0E+0', 49: '@' };
@@ -71,10 +72,12 @@ function fmtNumberSection(v, sec, neg) {
   s = s.replace(/"([^"]*)"|\\(.)|_(.)|\*(.)/g, (m, q, e, u, st) => { if (st != null) return ''; lit.push(q ?? e ?? ' '); return String.fromCharCode(0xE000 + lit.length - 1); });
   const pct = (s.match(/%/g) || []).length; let x = Math.abs(v) * Math.pow(100, pct);
   const back = (t) => t.replace(/[\uE000-\uE0FF]/g, (m) => lit[m.charCodeAt(0) - 0xE000]);
-  if (/General/i.test(s)) return back(s.replace(/General/i, general(neg ? Math.abs(v) : v)));
+  if (/General/i.test(s)) return back(s.replace(/General/i, general(Math.abs(v)))); // (the minus sign is put in front by formatValue)
   const first = s.search(/[0#?]/); if (first < 0) return back(s);
   let last = -1; for (let i = s.length - 1; i >= 0; i--) if (/[0#?]/.test(s[i])) { last = i; break; }
-  let pre = s.slice(0, first), num = s.slice(first, last + 1), post = s.slice(last + 1);
+  { const m = /^\s*\/\s*\d+/.exec(s.slice(last + 1)) || /\/\s*[1-9]\d*$/.exec(s.slice(0, last + 1)) && /^\d+/.exec(s.slice(last + 1)); if (m) last += m[0].length; } // ("# ??/16", "# ?/8": the 16 is part of it – 1.375 came out as " 1/16")
+  const lead = first > 0 && s[first - 1] === '.' ? 1 : 0; // (".000": the point too – 0.375 came out as ".000")
+  let pre = s.slice(0, first - lead), num = s.slice(first - lead, last + 1), post = s.slice(last + 1);
   // a decimal point right after the last placeholder ("0." or "#,##0.") belongs to the number
   // scientific
   const ei = num.search(/[eE][+-]/);
@@ -108,7 +111,7 @@ function fmtNumberSection(v, sec, neg) {
   if (is === '0') is = '';
   let intOut;
   if (group) { const minZ = (ipat.match(/0/g) || []).length; let d = is.padStart(minZ, '0'); d = d.replace(/\B(?=(\d{3})+(?!\d))/g, ','); intOut = ipat.replace(/[0#?]+/, '\u0003').replace(/[0#?]/g, '').replace('\u0003', d); }
-  else intOut = fillInt(is, ipat);
+  else intOut = /[0#?]/.test(ipat) ? fillInt(is, ipat) : ipat + is; // (".000" with 1.375: Excel still shows the 1)
   let fracOut = '';
   if (fpat != null) {
     let k = 0, digs = '';
@@ -190,7 +193,7 @@ export function formatValue(v, code, d1904 = false) {
     body = body.replace(/\[[^\]]*\]/g, '');
     text = fmtNumberSection(v, body, neg);
     // one section for everything: a negative number gets its minus sign
-    if (v < 0 && !neg && secs.length === 1 && /[0-9]/.test(text) && +text.replace(/[^0-9.]/g, '') !== 0) text = '-' + text;
+    if (v < 0 && !neg && (secs.length === 1 || secs.some(cond) && !/^<=?0(\.0*)?$/.test((cond(sec) || []).slice(1).join(''))) && /[0-9]/.test(text) && +text.replace(/[^0-9.]/g, '') !== 0) text = '-' + text;
   }
   return { text, color: color && COLORS[color.toLowerCase()] };
 }
@@ -210,15 +213,21 @@ function tint(hex, t) {
 const hexRgb = (h) => PL.rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255);
 
 // ---------- reading the workbook ----------
+const unX = (t) => t.replace(/_x([0-9A-F]{4})_/gi, (_, h) => { const c = parseInt(h, 16); return c === 13 ? '' : String.fromCharCode(c); }); // (Excel writes a control sign in a text as _x000D_)
 const kids = (n, name) => n ? [...n.children].filter(c => !name || c.localName === name) : [];
 const kid = (n, name) => n ? [...n.children].find(c => c.localName === name) || null : null;
 const colIdx = (s) => s.replace(/[^A-Z]/gi, '').toUpperCase().split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 const refRC = (ref) => { const m = /\$?([A-Z]+)\$?(\d+)/i.exec(ref); return m ? [+m[2] - 1, colIdx(m[1])] : null; };
 const rangeOf = (s) => { const [a, b] = s.replace(/\$/g, '').split(':'); const p = refRC(a), q = refRC(b || a); return p && q ? { r0: Math.min(p[0], q[0]), c0: Math.min(p[1], q[1]), r1: Math.max(p[0], q[0]), c1: Math.max(p[1], q[1]) } : null; };
 
+// the print area: one range, several (each on pages of its own, as Excel prints them), whole columns ($A:$F) or whole rows
+const areasOf = (ref, maxR, maxC) => {
+  const list = [...String(ref || '').matchAll(/!\$?([A-Z]{1,3})?\$?(\d+)?(?::\$?([A-Z]{1,3})?\$?(\d+)?)?(?=,|$)/gi)].map(m => { const c0 = m[1] ? colIdx(m[1]) : 0, r0 = m[2] ? +m[2] - 1 : 0, c1 = m[3] ? colIdx(m[3]) : m[1] ? c0 : maxC, r1 = m[4] ? +m[4] - 1 : m[2] ? r0 : maxR; return m[1] || m[2] ? { r0, c0, r1, c1 } : null; }).filter(Boolean);
+  return { area: list[0] || null, areas: list };
+};
 export async function readWorkbook(bytes) {
   let z;
-  try { z = await readZip(bytes); } catch { throw new Error('this is not an Excel (.xlsx) file'); }
+  try { z = await readZip(bytes); } catch (e) { throw /password/.test(e?.message) ? e : new Error('this is not an Excel (.xlsx) file'); }
   const dp = new DOMParser(), dec = new TextDecoder();
   const xml = async (n) => { const g = z.get(n); return g ? dp.parseFromString(dec.decode(await g()), 'application/xml') : null; };
   const rels = async (part) => { const i = part.lastIndexOf('/'), p = part.slice(0, i) + '/_rels/' + part.slice(i + 1) + '.rels'; const x = await xml(p); const m = new Map(); if (x) for (const r of x.getElementsByTagName('Relationship')) m.set(r.getAttribute('Id'), { target: r.getAttribute('Target'), type: r.getAttribute('Type') || '' }); return m; };
@@ -239,7 +248,7 @@ export async function readWorkbook(bytes) {
   };
   // shared strings (rich text joined)
   const shared = []; const ss = await xml('xl/sharedStrings.xml');
-  if (ss) for (const si of kids(ss.documentElement, 'si')) shared.push([...si.getElementsByTagNameNS('*', 't')].filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
+  if (ss) for (const si of kids(ss.documentElement, 'si')) shared.push([...si.getElementsByTagNameNS('*', 't')].filter(t => t.parentNode.localName !== 'rPh').map(t => unX(t.textContent)).join(''));
   // styles
   const st = await xml('xl/styles.xml'), sx = st?.documentElement;
   const numFmts = new Map(); for (const f of kids(kid(sx, 'numFmts'), 'numFmt')) numFmts.set(+f.getAttribute('numFmtId'), f.getAttribute('formatCode'));
@@ -248,10 +257,37 @@ export async function readWorkbook(bytes) {
   const borders = kids(kid(sx, 'borders'), 'border').map(b => Object.fromEntries(['left', 'right', 'top', 'bottom'].map(s => { const e = kid(b, s) || kid(b, s === 'left' ? 'start' : s === 'right' ? 'end' : ''); const style = e?.getAttribute('style'); return [s, style ? { style, color: color(kid(e, 'color'), '000000') } : null]; })));
   const xfs = kids(kid(sx, 'cellXfs'), 'xf').map(x => { const a = kid(x, 'alignment'); const id = +(x.getAttribute('numFmtId') || 0); return { fmt: numFmts.get(id) ?? BUILTIN[id] ?? 'General', font: fonts[+(x.getAttribute('fontId') || 0)] || fonts[0], fill: fills[+(x.getAttribute('fillId') || 0)] || null, border: borders[+(x.getAttribute('borderId') || 0)] || {}, h: a?.getAttribute('horizontal') || 'general', v: a?.getAttribute('vertical') || 'bottom', wrap: a?.getAttribute('wrapText') === '1' || a?.getAttribute('wrapText') === 'true', indent: +(a?.getAttribute('indent') || 0), rot: +(a?.getAttribute('textRotation') || 0), shrink: a?.getAttribute('shrinkToFit') === '1' }; });
   if (!xfs.length) xfs.push({ fmt: 'General', font: fonts[0] || { name: 'Calibri', size: 11, color: '000000' }, fill: null, border: {}, h: 'general', v: 'bottom', wrap: false, indent: 0, rot: 0 });
+  const dxfs = kids(kid(sx, 'dxfs'), 'dxf').map(d => { const f = kid(d, 'font'), p = kid(kid(d, 'fill'), 'patternFill'), is = (n) => { const e = kid(f, n); return e ? e.getAttribute('val') !== '0' : undefined; }; return { fill: p ? color(kid(p, 'bgColor') || kid(p, 'fgColor'), null) : null, color: kid(f, 'color') ? color(kid(f, 'color'), '000000') : null, bold: is('b'), italic: is('i'), strike: is('strike') }; });
   const defFont = fonts[0] || { name: 'Calibri', size: 11, color: '000000' };
   // defined names: print areas and title rows
   const names = [...wb.getElementsByTagNameNS('*', 'definedName')].map(n => ({ name: n.getAttribute('name'), sheet: n.hasAttribute('localSheetId') ? +n.getAttribute('localSheetId') : null, ref: n.textContent }));
   const wbRels = await rels('xl/workbook.xml');
+  const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', path = (from, to) => new URL(to, 'http://x/' + from).pathname.slice(1);
+  // a sheet's pictures: where each begins (column and row, and how far into them, in points) and its size; the rest of the drawing is counted
+  const drawingOf = async (part) => {
+    const x = await xml(part), pics = [], left = { chart: 0, shape: 0, pic: 0 }; if (!x) return { pics, left }; const dr = await rels(part), pt = (v) => (+v || 0) / 12700;
+    for (const a of kids(x.documentElement)) {
+      const pic = kid(a, 'pic'); if (!pic) { if (/Anchor$/.test(a.localName)) kid(a, 'graphicFrame') ? left.chart++ : left.shape++; else if (a.localName === 'AlternateContent') left.shape++; continue; }
+      const blip = pic.getElementsByTagNameNS('*', 'blip')[0], r = dr.get(blip?.getAttribute('r:embed') || blip?.getAttributeNS(REL, 'embed')), get = r && z.get(path(part, r.target)), f = kid(a, 'from'), at = (n) => ({ c: +kid(n, 'col')?.textContent, x: pt(kid(n, 'colOff')?.textContent), r: +kid(n, 'row')?.textContent, y: pt(kid(n, 'rowOff')?.textContent) });
+      const xf = pic.getElementsByTagNameNS('*', 'xfrm')[0], e = kid(xf, 'ext') || kid(a, 'ext'), w = pt(e?.getAttribute('cx')), h = pt(e?.getAttribute('cy')), pos = kid(a, 'pos'), sr = pic.getElementsByTagNameNS('*', 'srcRect')[0], cut = ['l', 't', 'r', 'b'].map(k => (+sr?.getAttribute(k) || 0) / 1e5);
+      if (!get || !(w > 1 && h > 1) || +(xf?.getAttribute('rot') || 0) % 21600000 || cut.some(v => v < 0) || /\.(emf|wmf|svg)$/i.test(r.target)) { left.pic++; continue; }
+      pics.push({ get, name: path(part, r.target), from: f ? at(f) : { c: 0, x: pt(pos?.getAttribute('x')), r: 0, y: pt(pos?.getAttribute('y')) }, w, h, cut });
+    }
+    return { pics, left };
+  };
+  // colours by a plain rule: [{ ranges, test(value), look }] in the order they win; anything with a formula, a scale, bars or icons is only noted
+  const rulesOf = (root) => {
+    const list = []; let other = false; const lit = (t) => { t = (t ?? '').trim(); return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? +t : /^"([^"]|"")*"$/.test(t) ? t.slice(1, -1).replace(/""/g, '"') : undefined; };
+    const val = (v) => typeof v === 'string' ? v.toLowerCase() : v ?? 0, rank = (v) => typeof v === 'number' ? 0 : typeof v === 'string' ? 1 : 2, cmp = (a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0); // (Excel: a word is more than any number, an empty cell counts as 0)
+    for (const cf of kids(root, 'conditionalFormatting')) for (const q of kids(cf, 'cfRule')) {
+      const type = q.getAttribute('type'), op = q.getAttribute('operator'), look = dxfs[+q.getAttribute('dxfId')], F = kids(q, 'formula').map(n => lit(n.textContent)), word = q.getAttribute('text')?.toLowerCase(); let test = null;
+      if (type === 'cellIs' && F.length && F.every(v => v !== undefined)) { const [a, b] = F.map(val), c = (v) => cmp(val(v), a); test = { lessThan: v => c(v) < 0, lessThanOrEqual: v => c(v) <= 0, greaterThan: v => c(v) > 0, greaterThanOrEqual: v => c(v) >= 0, equal: v => c(v) === 0, notEqual: v => c(v) !== 0, between: v => c(v) >= 0 && cmp(val(v), b) <= 0, notBetween: v => c(v) < 0 || cmp(val(v), b) > 0 }[op]; }
+      else if (word) test = { containsText: v => String(v ?? '').toLowerCase().includes(word), notContainsText: v => !String(v ?? '').toLowerCase().includes(word), beginsWith: v => String(v ?? '').toLowerCase().startsWith(word), endsWith: v => String(v ?? '').toLowerCase().endsWith(word) }[type];
+      if (!test || !q.hasAttribute('dxfId') || !look) { other = true; continue; }
+      list.push({ ranges: (cf.getAttribute('sqref') || '').split(/\s+/).map(rangeOf).filter(Boolean), test, look, stop: /^(1|true)$/.test(q.getAttribute('stopIfTrue') || ''), order: +q.getAttribute('priority') || 0 });
+    }
+    return { list: list.sort((a, b) => a.order - b.order), other };
+  };
   const sheets = [];
   const sheetEls = [...wb.getElementsByTagNameNS('*', 'sheet')];
   for (const [si, s] of sheetEls.entries()) {
@@ -276,7 +312,7 @@ export async function readWorkbook(bytes) {
         const t = c.getAttribute('t'), vn = kid(c, 'v'), v = vn?.textContent;
         let val = null;
         if (t === 's') val = v != null ? shared[+v] ?? '' : null;
-        else if (t === 'inlineStr') val = [...(kid(c, 'is')?.getElementsByTagNameNS('*', 't') || [])].map(x => x.textContent).join('');
+        else if (t === 'inlineStr') val = [...(kid(c, 'is')?.getElementsByTagNameNS('*', 't') || [])].map(x => unX(x.textContent)).join('');
         else if (t === 'str') val = v ?? null;
         else if (t === 'e') val = v ?? '#VALUE!';
         else if (t === 'b') val = v === '1';
@@ -298,15 +334,16 @@ export async function readWorkbook(bytes) {
     const titles = loc.find(n => /_xlnm\.Print_Titles/i.test(n.name))?.ref;
     let titleRows = null; if (titles) { const m = /\$(\d+):\$(\d+)/.exec(titles); if (m) titleRows = [+m[1] - 1, +m[2] - 1]; }
     const sheetRels = await rels(part);
-    const hasDrawing = !!kid(root, 'drawing') && [...sheetRels.values()].some(r => /drawing/.test(r.type));
+    const dRel = sheetRels.get(kid(root, 'drawing')?.getAttribute('r:id') || kid(root, 'drawing')?.getAttributeNS(REL, 'id')), drawing = dRel ? await drawingOf(path(part, dRel.target)) : null, dataR = maxR, dataC = maxC;
+    for (const p of drawing?.pics || []) { const upTo = (n, rest, size) => { while (n < 16383) { rest -= size(n); if (rest <= 0.5) break; n++; } return n; }; maxC = Math.max(maxC, upTo(p.from.c, p.from.x + p.w, c => { const k = cols.find(q => c >= q.min && c <= q.max); return k?.hidden ? 0 : colPt(k?.width ?? defW); })); maxR = Math.max(maxR, upTo(p.from.r, p.from.y + p.h, r => rows.get(r)?.hidden ? 0 : rows.get(r)?.ht ?? defH)); } // (a picture beside or under the table belongs to the page)
     sheets.push({
       name, hidden: state !== 'visible', kind: 'sheet', cells, rows, cols, merges, maxR, maxC, defH, defW, noValue,
-      area: area ? rangeOf(area.split('!').pop().split(',')[0]) : null, titleRows,
+      ...areasOf(area, maxR, maxC), titleRows,
       breaks: kids(kid(root, 'rowBreaks'), 'brk').map(b => +b.getAttribute('id')),
       setup: { orientation: ps?.getAttribute('orientation') || null, paper: +(ps?.getAttribute('paperSize') || 0), scale: +(ps?.getAttribute('scale') || 100), fitW: ps?.hasAttribute('fitToWidth') ? +ps.getAttribute('fitToWidth') : 1, fitH: ps?.hasAttribute('fitToHeight') ? +ps.getAttribute('fitToHeight') : 1, fit: kid(spr, 'pageSetUpPr')?.getAttribute('fitToPage') === '1' || kid(spr, 'pageSetUpPr')?.getAttribute('fitToPage') === 'true', grid: po?.getAttribute('gridLines') === '1' || po?.getAttribute('gridLines') === 'true', hCenter: po?.getAttribute('horizontalCentered') === '1' },
       margins: pm ? { l: +pm.getAttribute('left') * 72, r: +pm.getAttribute('right') * 72, t: +pm.getAttribute('top') * 72, b: +pm.getAttribute('bottom') * 72, h: +pm.getAttribute('header') * 72, f: +pm.getAttribute('footer') * 72 } : { l: 50.4, r: 50.4, t: 54, b: 54, h: 21.6, f: 21.6 },
-      header: kid(hf, 'oddHeader')?.textContent || '', footer: kid(hf, 'oddFooter')?.textContent || '',
-      condFmt: !!kid(root, 'conditionalFormatting'), hasDrawing,
+      header: kid(hf, 'oddHeader')?.textContent || '', footer: kid(hf, 'oddFooter')?.textContent || '', first: /^(1|true)$/.test(hf?.getAttribute('differentFirst') || '') ? [kid(hf, 'firstHeader')?.textContent || '', kid(hf, 'firstFooter')?.textContent || ''] : null, startNo: /^(1|true)$/.test(ps?.getAttribute('useFirstPageNumber') || '') ? +ps.getAttribute('firstPageNumber') : null,
+      rules: rulesOf(root), drawing, dataR, dataC,
     });
   }
   return { sheets, xfs, defFont, d1904 };
@@ -358,19 +395,24 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
   const report = [];
   const visible = W.sheets.filter(s => !s.hidden);
   for (const s of W.sheets) if (!s.hidden && s.kind === 'chart') warn(`“${s.name}” is a chart sheet; charts are not drawn.`);
-  const sheets = visible.filter(s => s.kind === 'sheet');
+  const sheets = visible.filter(s => s.kind === 'sheet').flatMap(s => s.areas?.length > 1 ? s.areas.map(area => ({ ...s, area })) : [s]);
   if (!sheets.length) throw new Error('the workbook has no visible worksheets');
-  let total = 0;
+  let total = 0; const later = [], pictures = new Map();
   for (const [sIdx, sh] of sheets.entries()) {
     onProgress?.(`Laying out “${sh.name}” (${sIdx + 1} of ${sheets.length})…`);
-    if (sh.hasDrawing) warn(`Pictures and charts on “${sh.name}” are not drawn.`);
-    if (sh.condFmt) warn(`Conditional formatting colours on “${sh.name}” are not applied.`);
+    { const l = sh.drawing?.left, some = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : '', t = l ? [some(l.chart, 'chart'), some(l.shape, 'shape'), some(l.pic, 'picture')].filter(Boolean) : []; if (t.length) warn(`On “${sh.name}”, ${t.join(' and ')} ${l.chart + l.shape + l.pic > 1 ? 'are' : 'is'} not drawn.`); }
+    if (sh.rules?.other) warn(`On “${sh.name}”, colours set by a formula, a colour scale, data bars or icons are left out.`);
     if (sh.noValue) warn(`${sh.noValue} formula${sh.noValue > 1 ? 's' : ''} on “${sh.name}” had no saved result and show${sh.noValue > 1 ? '' : 's'} empty (open and save the file in Excel to fill them in).`);
     if (sh.maxR < 0) { report.push({ name: sh.name, pages: 0, empty: true }); continue; }
     const rg = sh.area || { r0: 0, c0: 0, r1: sh.maxR, c1: sh.maxC };
     if (rg.r1 - rg.r0 > 60000) throw new Error(`“${sh.name}” has more than 60,000 rows — too many to lay out on a phone`);
     const cell = (r, c) => sh.cells.get(r * 16384 + c);
     const xfOf = (r, c) => { const x = cell(r, c); if (x) return W.xfs[x.s] || W.xfs[0]; const rr = sh.rows.get(r); if (rr?.style != null) return W.xfs[rr.style] || W.xfs[0]; const col = sh.cols.find(k => c >= k.min && c <= k.max); return col?.style ? W.xfs[col.style] || W.xfs[0] : W.xfs[0]; };
+    // a cell's look with the rules' colours on it (a rule that comes first wins, detail by detail)
+    const lookOf = (r, c) => {
+      const xf = xfOf(r, c), hits = []; if (sh.rules?.list.length) for (const q of sh.rules.list) if (q.ranges.some(g => r >= g.r0 && r <= g.r1 && c >= g.c0 && c <= g.c1) && q.test(cell(r, c)?.v)) { hits.push(q.look); if (q.stop) break; }
+      if (!hits.length) return xf; const of = (k) => hits.find(h => h[k] != null)?.[k]; return { ...xf, fill: of('fill') || xf.fill, font: { ...xf.font, color: of('color') || xf.font.color, bold: of('bold') ?? xf.font.bold, italic: of('italic') ?? xf.font.italic, strike: of('strike') ?? xf.font.strike } };
+    };
     // columns and rows actually printed
     const colsUsed = [], colW = [];
     for (let c = rg.c0; c <= rg.c1; c++) { const k = sh.cols.find(x => c >= x.min && c <= x.max); if (k?.hidden) continue; colsUsed.push(c); colW.push(k ? colPt(k.width) : colPt(sh.defW)); }
@@ -389,13 +431,13 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
         for (let ci = 0; ci < colsUsed.length; ci++) {
           const c = colsUsed[ci], x = cell(r, c); if (!x || x.v == null || x.v === '') continue;
           if (covered.has(r * 16384 + c) || mergeAt.has(r * 16384 + c)) continue;
-          const xf = W.xfs[x.s] || W.xfs[0]; if (xf.wrap) continue;
-          let { text } = x.err ? { text: String(x.v) } : formatValue(x.v, xf.fmt, W.d1904); text = String(text ?? '').split(/\r?\n/)[0]; if (!text) continue;
+          const xf = W.xfs[x.s] || W.xfs[0]; if (xf.wrap) continue; if (xf.rot && xf.rot !== 255) { need[ci] = Math.max(need[ci], xf.font.size * 1.3 + 2); continue; }
+          let { text } = x.err ? { text: String(x.v) } : formatValue(x.v, xf.fmt, W.d1904); text = String(text ?? '').replace(/\s*\r?\n/g, ' '); if (!text) continue;
           const isNum = (typeof x.v === 'number' || x.num) && !x.err;
           if (!isNum) { // (text with an empty cell to run on into needs no room of its own)
             const h = xf.h === 'general' ? 'left' : xf.h, nb = h === 'right' ? colsUsed[ci - 1] : colsUsed[ci + 1], y = nb != null ? cell(r, nb) : null;
             if ((h === 'left' || h === 'right') && nb != null && (!y || y.v == null || y.v === '')) continue;
-            if (ci === colsUsed.length - 1 && h !== 'right') continue; // (the last column runs on past the table)
+            if (ci === colsUsed.length - 1 && h !== 'right' && !xf.border.right) continue; // (the last column runs on past the table, unless a line closes it)
           }
           const w = await widthOf(xf.font, text, xf.font.size) + 2 * (1.5 + xf.indent * 9 * 0.75) + 3;
           if (w > need[ci]) need[ci] = w;
@@ -411,7 +453,7 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
         for (let ci = 0; ci < colsUsed.length; ci++) {
           const c = colsUsed[ci], x = cell(r, c); if (!x || x.v == null || x.v === '') continue; if (covered.has(r * 16384 + c)) continue;
           const xf = W.xfs[x.s] || W.xfs[0];
-          h = Math.max(h, xf.font.size * 1.33);
+          h = Math.max(h, xf.font.size * 1.33); if (xf.rot && xf.rot !== 255) h = Math.max(h, Math.abs(Math.sin((xf.rot > 90 ? 90 - xf.rot : xf.rot) * Math.PI / 180)) * await widthOf(xf.font, String(formatValue(x.v, xf.fmt, W.d1904).text), xf.font.size) + 6);
           if (xf.wrap && typeof x.v === 'string') { const lines = await wrapLines(widthOf, xf.font, String(x.v), xf.font.size, colW[ci] - 4); h = Math.max(h, lines.length * xf.font.size * 1.22 + 3); }
         }
       }
@@ -425,7 +467,19 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
     // the page
     let [PW, PH] = PAPER[sh.setup.paper] || [612, 792];
     const M = sh.margins;
-    const natW = colW.reduce((a, b) => a + b, 0), natH = rowH.reduce((a, b) => a + b, 0);
+    // text that runs on past the last column (a title over a narrow table, a long remark at the end of a row): its room belongs to the page (it was cut off at the table's edge)
+    let runOn = 0;
+    if (!sh.area) {
+      const at = [0]; for (const w of colW) at.push(at.at(-1) + w);
+      for (const r of rowsUsed) {
+        let ci = colsUsed.length - 1; while (ci >= 0) { const x = cell(r, colsUsed[ci]); if (x && x.v != null && x.v !== '' || covered.has(r * 16384 + colsUsed[ci])) break; ci--; }
+        const x = ci >= 0 ? cell(r, colsUsed[ci]) : null; if (!x || typeof x.v !== 'string' || x.num || covered.has(r * 16384 + colsUsed[ci]) || mergeAt.has(r * 16384 + colsUsed[ci])) continue;
+        const xf = W.xfs[x.s] || W.xfs[0]; if (xf.wrap || !/^(general|left)$/.test(xf.h)) continue;
+        runOn = Math.max(runOn, at[ci] + await widthOf(xf.font, String(formatValue(x.v, xf.fmt).text).replace(/\s*\r?\n/g, ' '), xf.font.size) + 6 + xf.indent * 7 - at.at(-1));
+      }
+    }
+    const tabW = colW.reduce((a, b) => a + b, 0); { const most = Math.max(0, 1.6 * ((PAPER[sh.setup.paper] || [612, 792])[1] - sh.margins.l - sh.margins.r) - tabW); if (runOn > most) { runOn = most; warn(`A text on “${sh.name}” is longer than the page is wide; its end is cut off (turn on Wrap text for that cell).`); } }
+    const natW = tabW + runOn, natH = rowH.reduce((a, b) => a + b, 0);
     let land = sh.setup.orientation === 'landscape';
     if (!sh.setup.orientation && natW > PW - M.l - M.r + 1) land = true; // wide, no orientation set: turn the page
     if (land) [PW, PH] = [PH, PW];
@@ -458,7 +512,7 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
     const nPages = pagesRows.length * bands.length;
     if (total + nPages > 2000) throw new Error('the workbook would make more than 2,000 pages');
     const sheetPages = [];
-    for (const band of bands) for (const [k, pr] of pagesRows.entries()) sheetPages.push({ band, rows: k > 0 && titleIdx.length ? [...titleIdx.filter(i => !pr.includes(i)), ...pr] : pr });
+    for (const band of bands) for (const [k, pr] of pagesRows.entries()) sheetPages.push({ band, rows: k > 0 && titleIdx.length ? [...titleIdx.filter(i => !pr.includes(i)), ...pr] : pr, own: pr });
     for (const [pi, P] of sheetPages.entries()) {
       onProgress?.(`Drawing “${sh.name}”: page ${pi + 1} of ${sheetPages.length}…`);
       const page = doc.addPage([PW, PH]);
@@ -479,7 +533,7 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
       // 1) fills
       for (const [j, ri] of P.rows.entries()) for (const [k, ci] of cIdx.entries()) {
         const r = rowsUsed[ri], c = colsUsed[ci]; if (covered.has(r * 16384 + c)) continue;
-        const xf = xfOf(r, c); if (!xf.fill) continue;
+        const xf = lookOf(r, c); if (!xf.fill) continue;
         const b = mergeAt.has(r * 16384 + c) ? boxOf(r, c) : { x0: X(k), x1: X(k + 1), y1: Y(j), y0: Y(j + 1) };
         page.drawRectangle({ x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0, color: hexRgb(xf.fill) });
       }
@@ -488,12 +542,12 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
         const g = PL.rgb(0.62, 0.62, 0.62), tk = Math.max(0.25, 0.4 * scale);
         const mOf = (r, c) => mergeAt.get(r * 16384 + c) || covered.get(r * 16384 + c) || null;
         for (let j = 0; j <= P.rows.length; j++) for (let k = 0; k < cIdx.length; k++) {
-          const c = colsUsed[cIdx[k]];
+          const c = colsUsed[cIdx[k]]; if (c > (sh.dataC ?? Infinity) || rowsUsed[P.rows[Math.max(0, j - 1)]] > (sh.dataR ?? Infinity)) continue;
           if (j > 0 && j < P.rows.length) { const ma = mOf(rowsUsed[P.rows[j - 1]], c); if (ma && ma === mOf(rowsUsed[P.rows[j]], c)) continue; }
           page.drawLine({ start: { x: X(k), y: Y(j) }, end: { x: X(k + 1), y: Y(j) }, thickness: tk, color: g });
         }
         for (let k = 0; k <= cIdx.length; k++) for (let j = 0; j < P.rows.length; j++) {
-          const r = rowsUsed[P.rows[j]];
+          const r = rowsUsed[P.rows[j]]; if (r > (sh.dataR ?? Infinity) || colsUsed[cIdx[Math.max(0, k - 1)]] > (sh.dataC ?? Infinity)) continue;
           if (k > 0 && k < cIdx.length) { const ma = mOf(r, colsUsed[cIdx[k - 1]]); if (ma && ma === mOf(r, colsUsed[cIdx[k]])) continue; }
           page.drawLine({ start: { x: X(k), y: Y(j) }, end: { x: X(k), y: Y(j + 1) }, thickness: tk, color: g });
         }
@@ -521,16 +575,24 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
         const r = rowsUsed[ri], c = colsUsed[ci];
         if (covered.has(r * 16384 + c)) continue;
         const x = cell(r, c); if (!x || x.v == null || x.v === '') continue;
-        const xf = W.xfs[x.s] || W.xfs[0], f = xf.font;
+        const xf = lookOf(r, c), f = xf.font;
         let { text, color } = x.err ? { text: String(x.v) } : formatValue(x.v, xf.fmt, W.d1904);
         text = String(text ?? ''); if (!text) continue;
+        const ang = xf.rot === 255 ? 0 : xf.rot > 90 ? 90 - xf.rot : xf.rot;
+        if (ang) { // turned words (the heads of narrow columns): along their own line, clipped to nothing – Excel lets them stand over the edge too
+          const bb = mergeAt.has(r * 16384 + c) ? boxOf(r, c) : { x0: X(k), x1: X(k + 1), y1: Y(j), y0: Y(j + 1) }, sz = f.size * scale, line = text.replace(/\s*\r?\n/g, ' '), lw = await widthOf(f, line, sz), A = ang * Math.PI / 180, up = Math.abs(ang) === 90, dy = Math.abs(Math.sin(A)) * lw, p2 = 2 * scale;
+          let yy = xf.v === 'top' ? bb.y1 - p2 - dy : xf.v === 'center' ? (bb.y0 + bb.y1 - dy) / 2 : bb.y0 + p2; if (ang < 0) yy += dy;
+          let xx = up ? (bb.x0 + bb.x1) / 2 + Math.sign(ang) * sz * 0.35 : bb.x0 + p2 + (ang > 0 ? sz * 0.7 * Math.sin(A) : 0);
+          for (const rr of await runs(f, line)) { if (rr.text.trim()) page.drawText(rr.text, { x: xx, y: yy, size: sz, font: rr.font, rotate: PL.degrees(ang), color: hexRgb((color || '#' + f.color).replace('#', '').toUpperCase().padStart(6, '0')) }); xx += Math.cos(A) * rr.w1 * sz; yy += Math.sin(A) * rr.w1 * sz; }
+          continue;
+        }
         const size = f.size * scale, pad = 1.5 * scale + xf.indent * 9 * 0.75 * scale;
         const b = mergeAt.has(r * 16384 + c) ? boxOf(r, c) : { x0: X(k), x1: X(k + 1), y1: Y(j), y0: Y(j + 1) };
         const isNum = (typeof x.v === 'number' || x.num) && !x.err;
         let h = xf.h === 'general' ? (isNum ? 'right' : typeof x.v === 'boolean' || x.err ? 'center' : 'left') : xf.h;
         if (h === 'centerContinuous') h = 'center'; if (h === 'fill' || h === 'distributed') h = h === 'fill' ? 'left' : 'center';
         const cw = b.x1 - b.x0 - 2 * pad;
-        let lines = xf.wrap || h === 'justify' ? await wrapLines(widthOf, f, text, size, cw) : text.split(/\r?\n/).slice(0, 1);
+        let lines = xf.wrap || h === 'justify' ? await wrapLines(widthOf, f, text, size, cw) : [text.replace(/\s*\r?\n/g, ' ')]; // (no wrapping: one line, as in Excel – what stood after the line break was left out)
         let wide = await widthOf(f, lines[0], size);
         // numbers that do not fit: General shows fewer decimals, others ####
         // (Excel's on-screen fonts are hinted a little narrower than the true widths: allow that much)
@@ -543,7 +605,7 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
         let cx0 = b.x0, cx1 = b.x1;
         if (!xf.wrap && !isNum && wide > cw && !mergeAt.has(r * 16384 + c)) {
           const empty = (kk) => { if (kk < 0 || kk >= cIdx.length) return false; const cc = colsUsed[cIdx[kk]], y = cell(r, cc); return !(y && y.v != null && y.v !== '') && !covered.has(r * 16384 + cc) && !mergeAt.has(r * 16384 + cc); };
-          if (h === 'left' || h === 'center') for (let kk = k + 1; empty(kk) && cx1 - cx0 - 2 * pad < wide; kk++) cx1 = X(kk + 1);
+          if (h === 'left' || h === 'center') { let kk = k + 1; for (; empty(kk) && cx1 - cx0 - 2 * pad < wide; kk++) cx1 = X(kk + 1); if (h === 'left' && kk >= cIdx.length && P.band[1] === colW.length - 1) cx1 = Math.min(PW - 6, Math.max(cx1, X(cIdx.length) + runOn * scale)); }
           if (h === 'right' || h === 'center') for (let kk = k - 1; empty(kk) && cx1 - cx0 - 2 * pad < wide; kk--) cx0 = X(kk);
         }
         const lh = size * 1.22, blockH = lines.length * lh;
@@ -566,9 +628,21 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
         }
         if (clip) page.pushOperators(PL.popGraphicsState());
       }
+      // 5) pictures: from the corner they hang on, cut at the edge of the printed part; one that runs over a page break goes on on the next page
+      for (const p of sh.drawing?.pics || []) {
+        const ci = colsUsed.findIndex(c => c >= p.from.c), ri = rowsUsed.findIndex(r => r >= p.from.r); if (ci < 0 || ri < 0) continue;
+        const sum = (a, n) => a.slice(0, n).reduce((q, v) => q + v, 0), px = sum(colW, ci) + (colsUsed[ci] === p.from.c ? Math.min(p.from.x, colW[ci]) : 0), py = sum(rowH, ri) + (rowsUsed[ri] === p.from.r ? Math.min(p.from.y, rowH[ri]) : 0);
+        const own = P.own, j0 = own[0], x1 = sum(colW, P.band[0]), y1 = sum(rowH, j0), yTop = Y(P.rows.indexOf(j0)), wide = xs[xs.length - 1] / scale + (P.band[1] === colW.length - 1 ? runOn : 0), tall = own.reduce((q, i) => q + rowH[i], 0);
+        if (px >= x1 + wide || px + p.w <= x1 || py >= y1 + tall || py + p.h <= y1) continue;
+        let im = pictures.get(p.name); if (im === undefined) { const b = await p.get(); im = await (b[0] === 0x89 && b[1] === 0x50 ? doc.embedPng(b) : b[0] === 0xFF && b[1] === 0xD8 ? doc.embedJpg(b) : rasterEmbed(doc, { bytes: b })).catch(() => null); pictures.set(p.name, im); if (!im) warn(`A picture on “${sh.name}” could not be drawn.`); }
+        if (!im) continue; const [l, t, r, b] = p.cut, W1 = p.w / (1 - l - r), H1 = p.h / (1 - t - b), at = (x, y) => [left + (x - x1) * scale, yTop - (y - y1) * scale], [ax, ay] = at(Math.max(px, x1), Math.max(py, y1)), [bx, by] = at(Math.min(px + p.w, x1 + wide), Math.min(py + p.h, y1 + tall)), [ix, iy] = at(px - l * W1, py - t * H1);
+        page.pushOperators(PL.pushGraphicsState(), PL.rectangle(ax, by, bx - ax, ay - by), PL.clip(), PL.endPath()); page.drawImage(im, { x: ix, y: iy - H1 * scale, width: W1 * scale, height: H1 * scale }); page.pushOperators(PL.popGraphicsState());
+      }
       // header / footer
-      const ctx = { page: pi + 1, pages: sheetPages.length, sheet: sh.name, file: name, date: dateS, time: timeS };
-      for (const [code, y] of [[sh.header, PH - M.h - 8], [sh.footer, M.f]]) {
+      const base = sh.startNo != null ? sh.startNo - 1 : total, [headT, footT] = sh.first && pi === 0 ? sh.first : [sh.header, sh.footer];
+      later.push(async (all) => { // (the count runs on over the sheets, as when Excel prints the whole workbook: the number of all pages is known at the end)
+      const ctx = { page: base + pi + 1, pages: all, sheet: sh.name, file: name, date: dateS, time: timeS };
+      for (const [code, y] of [[headT, PH - M.h - 8], [footT, M.f]]) {
         if (!code) continue;
         const parts = hfText(code, ctx), f = W.defFont, size = 10;
         for (const [side, t] of Object.entries(parts)) {
@@ -581,13 +655,15 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
           }
         }
       }
+      });
     }
     total += sheetPages.length;
     report.push({ name: sh.name, pages: sheetPages.length, scale: Math.round(scale * 100), landscape: land, grid: showGrid && !sh.setup.grid, bands: bands.length, widened });
   }
+  for (const f of later) await f(total);
   if (!total) throw new Error('the workbook has nothing to print (every sheet is empty)');
   doc.setProducer('PDF Studio (Excel → PDF)'); doc.setTitle(name);
-  return { bytes: await doc.save({ useObjectStreams: true }), pages: total, warnings, sheets: report };
+  return { bytes: await doc.save({ useObjectStreams: true }), pages: total, warnings: tidy(warnings), sheets: report };
 }
 async function wrapLines(widthOf, f, text, size, width) {
   const out = [];
