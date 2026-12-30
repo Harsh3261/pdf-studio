@@ -101,7 +101,7 @@ async function run(mobile) {
   await p.waitForSelector('#sheet[data-kind="scan"] canvas.scan-prev', { timeout: 30000 }); await p.waitForTimeout(400);
   ok(await p.$$eval('#sheet .look-modes button', n => n.map(x => x.textContent).join('|')) === 'Auto|Bright white|Notes|Color pop|Whiteboard|Light text|Blueprint|Grayscale|Black & white|Original', `${tag} look: the presets (Auto keeps colour, 2.44.0)`);
   await click('#sheet [data-act="look-adjust"]'); await p.waitForTimeout(200);
-  ok(await p.$$eval('#sheet .look-adj input[type=range]', n => n.map(x => x.getAttribute('aria-label')).join('|')) === 'Brightness|Contrast|Shadows|Highlights|Colour|Warmth|Sharpness' && await p.isVisible('#sheet input[aria-label="Brightness"]'), `${tag} Adjust: brightness, contrast, shadows, highlights, colour, warmth, sharpness`);
+  ok(await p.$$eval('#sheet .look-adj input[type=range]', n => n.map(x => x.getAttribute('aria-label')).join('|')) === 'Brightness|Contrast|Shadows|Highlights|Color|Warmth|Sharpness' && await p.isVisible('#sheet input[aria-label="Brightness"]'), `${tag} Adjust: brightness, contrast, shadows, highlights, colour, warmth, sharpness`);
   { const px = () => p.evaluate(() => { const c = document.querySelector('#sheet canvas.scan-prev'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i]; return s / (d.length / 4); });
     const a0 = await px(); await p.$eval('#sheet input[aria-label="Brightness"]', (r) => { r.value = -60; r.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(400); const a1 = await px();
     ok(a1 < a0 - 15, `${tag} Brightness down: the preview darker (${a0.toFixed(0)} → ${a1.toFixed(0)})`);

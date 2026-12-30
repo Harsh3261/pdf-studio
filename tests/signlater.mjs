@@ -24,7 +24,7 @@ const cases = { signed: [signed, /unchanged since signing/, 'ok'], changed: [tam
   const pre = Buffer.from('%PDF-1.7\n% unsigned words\n'), t = signed.toString('latin1'); cases.partial = [Buffer.concat([pre, Buffer.from(t.replace(/\/ByteRange \[([\d ]+)\]/, (m, n) => { const v = n.trim().split(/\s+/).map(Number), r = `/ByteRange [${v[0] + pre.length} ${v[1]} ${v[2] + pre.length} ${v[3]}]`; return r.length <= m.length ? r.slice(0, -1).padEnd(m.length - 1) + ']' : r; }), 'latin1')]), /not valid/, 'bad']; }
 for (const [name, [bytes, says, st]] of Object.entries(cases)) {
   const path = `${OUT}/${name}.pdf`; fs.writeFileSync(path, bytes); const p = await page();
-  await p.evaluate(() => { window.__said = []; setInterval(() => { const t = document.querySelector('#toast')?.textContent; if (t && !window.__said.includes(t)) window.__said.push(t); }, 50); });
+  await p.evaluate(() => { window.__said = []; setInterval(() => { for (const n of document.querySelectorAll('#toast, .notice span')) { const t = n.textContent; if (t && !window.__said.includes(t)) window.__said.push(t); } }, 50); });
   await p.setInputFiles('#fileOpen', path); await p.waitForFunction(() => window.__pdfstudio.S.sources[0]?.sigs, null, { timeout: 30000 }); await p.waitForTimeout(1600);
   const r = await p.evaluate(async (u) => { const M = await import(u), L = window.__pdfstudio.S.sources[0].sigs; M.openSignatures(); return { said: window.__said, st: L.map(M.standing), text: L.map(M.describe), rows: [...document.querySelectorAll('.sig-row')].map(e => e.className) }; }, url);
   ok(r.said.some(t => says.test(t)), `${name}: on opening it says “${r.said.find(t => /sign/i.test(t)) || r.said.join(' / ')}”`);
