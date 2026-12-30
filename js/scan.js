@@ -173,7 +173,8 @@ export function refineCard(img, q0) {
 export function quadByEdges(img, any) { // any: not only paper (a card)
   const w = img.width, h = img.height, g = boxBlur(boxBlur(gray(img), w, h, 1), w, h, 1), n = w * h, gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n), some = [];
   const hue = new Float32Array(n); for (let i = 0, o = 0; i < n; i++, o += 4) hue[i] = (img.data[o] - img.data[o + 2]) * 0.7; const c2 = boxBlur(boxBlur(hue, w, h, 1), w, h, 1); // (red against blue: a teal heading on a grey table is as light as the table, 3.14.0)
-  for (const g1 of [g, c2]) for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g1[i + 1] - g1[i - 1]) * 2 + g1[i + 1 - w] - g1[i - 1 - w] + g1[i + 1 + w] - g1[i - 1 + w], b = (g1[i + w] - g1[i - w]) * 2 + g1[i + w - 1] - g1[i - w - 1] + g1[i + w + 1] - g1[i - w + 1], m = Math.hypot(a, b) / 4; if (m > mag[i]) { gx[i] = a / 4; gy[i] = b / 4; mag[i] = m; } if (g1 === c2 && !(i % 7)) some.push(mag[i]); }
+  for (const g1 of [g, c2]) for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g1[i + 1] - g1[i - 1]) * 2 + g1[i + 1 - w] - g1[i - 1 - w] + g1[i + 1 + w] - g1[i - 1 + w], b = (g1[i + w] - g1[i - w]) * 2 + g1[i + w - 1] - g1[i - w - 1] + g1[i + w + 1] - g1[i - w + 1], m = a * a + b * b; if (m > mag[i]) { gx[i] = a / 4; gy[i] = b / 4; mag[i] = m; } }
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, m = mag[i] = Math.sqrt(mag[i]) / 4; if (!(i % 7)) some.push(m); }
   some.sort((a, b) => a - b); const t = Math.max(0.9, some[some.length >> 1] * 2.2);
   const NT = 120, off = Math.ceil(Math.hypot(w, h)), NR = off + 1, acc = new Float32Array(NT * NR), cs = [], sn = [], ori = new Int16Array(n).fill(-1); // (rho in steps of 2 px, −off…off)
   for (let k = 0; k < NT; k++) { cs.push(Math.cos(k * Math.PI / NT)); sn.push(Math.sin(k * Math.PI / NT)); }
@@ -197,29 +198,32 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
   }
   const meet = (a, b) => { const d = a.c * b.s - a.s * b.c; return Math.abs(d) < 0.5 ? null : [(a.r * b.s - b.r * a.s) / d, (a.c * b.r - b.c * a.r) / d]; };
   const hitAt = (l, x, y) => { for (let d = -2; d <= 2; d++) { const X = Math.round(x + l.c * d), Y = Math.round(y + l.s * d); if (X < 3 || Y < 3 || X > w - 4 || Y > h - 4) continue; const o = ori[Y * w + X]; if (o < 0) continue; let dk = Math.abs(o - l.k); if (dk > NT / 2) dk = NT - dk; if (dk <= 10) return 1; } return 0; };
-  const inside = (p) => p[0] > -w * 0.06 && p[1] > -h * 0.06 && p[0] < w * 1.06 && p[1] < h * 1.06;
+  const inside = (p) => p[0] > -w * 0.12 && p[1] > -h * 0.12 && p[0] < w * 1.12 && p[1] < h * 1.12; // (a corner a little outside the picture, 3.14.0: with 1% the true outline was not even looked at, and a line of print was taken for the page's end)
   // how much of a side is there between two corners, and how much of the line goes on past them
-  const memo = new Map(), side = (l, li, a, b) => { const key = li + '|' + (a[0] | 0) + ',' + (a[1] | 0) + '|' + (b[0] | 0) + ',' + (b[1] | 0); let m = memo.get(key); if (m) return m; const len = Math.hypot(b[0] - a[0], b[1] - a[1]), N = Math.max(12, Math.min(60, Math.round(len / 4))); let s = 0, third = [0, 0, 0]; for (let i = 0; i < N; i++) { const f = (i + 0.5) / N, q = hitAt(l, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f); s += q; third[Math.floor(f * 3)] += q; }
+  const K = L.length, memo = [], cut = [], corner = (a, b) => { const k = a * K + b; let p = cut[k]; if (p === undefined) { p = meet(L[a], L[b]); if (p && !inside(p)) p = null; cut[k] = cut[b * K + a] = p; } return p; };
+  const side = (li, from, to) => { const key = (li * K + from) * K + to; let m = memo[key]; if (m) return m; const l = L[li], a = corner(li, from), b = corner(li, to), len = Math.hypot(b[0] - a[0], b[1] - a[1]), N = Math.max(12, Math.min(60, Math.round(len / 4))); let s = 0, third = [0, 0, 0], of = [0, 0, 0]; for (let i = 0; i < N; i++) { const f = (i + 0.5) / N, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, j = Math.floor(f * 3); if (x < 3 || y < 3 || x > w - 4 || y > h - 4) continue; const q = hitAt(l, x, y); s += q; third[j] += q; of[j]++; }
+    // (a side that leaves the picture: what lies outside is neither there nor missing, but what is seen of it has to be there nearly all along, 3.14.0)
+    const all = of[0] + of[1] + of[2], out = 1 - all / N, low = Math.min(...third.map((v, j) => of[j] > 1 ? v / of[j] : 1)), there = out < 0.1 ? s / N : s >= all * 0.8 && low >= 0.5 ? s / N + out * 0.6 : 0;
     let ex = 0, en = 0; const past = []; for (const [p, q] of [[a, b], [b, a]]) { let n = 0, on = 0, m4 = 0, on4 = 0; for (let i = 2; i <= 9; i++) { const f = -i * 0.02 * 1.2, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) continue; const hit = hitAt(l, x, y); n++; on += hit; if (i < 6) { m4++; on4 += hit; } } en += n; ex += on; past.push(m4 > 2 ? on4 / m4 : 0); }
-    m = { s: s / N, low: Math.min(...third) / (N / 3), ex: en ? ex / en : 0, past }; memo.set(key, m); return m; };
+    return memo[key] = { s: there, low, ex: en ? ex / en : 0, past }; };
   const par = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { let dk = Math.abs(L[i].k - L[j].k), r2 = L[j].r; if (dk > NT / 2) { dk = NT - dk; r2 = -r2; } if (dk <= 16 && Math.abs(L[i].r - r2) > Math.min(w, h) * 0.22) par.push([i, j]); }
   let best = null;
   for (let p = 0; p < par.length; p++) for (let q = p + 1; q < par.length; q++) {
     const [a, b] = par[p], [c, d] = par[q]; if (a === c || a === d || b === c || b === d) continue;
     let dk = Math.abs(L[a].k - L[c].k); if (dk > NT / 2) dk = NT - dk; if (dk < NT * 0.36) continue; // (the two pairs cross at 65° or more)
-    const P = [meet(L[a], L[c]), meet(L[a], L[d]), meet(L[b], L[d]), meet(L[b], L[c])]; if (P.some(x => !x || !inside(x))) continue;
+    const p0 = corner(a, c), p1 = p0 && corner(a, d), p2 = p1 && corner(b, d), p3 = p2 && corner(b, c); if (!p3) continue; const P = [p0, p1, p2, p3];
     const ar = area(P) / (w * h); if (ar < 0.14 || ar > 0.97) continue; if (best && ar * 1.0 <= best.score) continue;
-    const S = [side(L[a], a, P[0], P[1]), side(L[d], d, P[1], P[2]), side(L[b], b, P[2], P[3]), side(L[c], c, P[3], P[0])];
-    const lo = Math.min(...S.map(x => x.s)), mean = S.reduce((x, y) => x + y.s, 0) / 4, ex = S.reduce((x, y) => x + y.ex, 0) / 4; if (lo < 0.5 || mean < 0.66 || Math.min(...S.map(x => x.low)) < 0.25 || ex > 0.45) continue;
+    const no = (x) => x.s < 0.5 || x.low < 0.25, s0 = side(a, c, d); if (no(s0)) continue; const s1 = side(d, a, b); if (no(s1)) continue; const s2 = side(b, d, c); if (no(s2)) continue; const s3 = side(c, b, a); if (no(s3)) continue;
+    const S = [s0, s1, s2, s3], mean = (s0.s + s1.s + s2.s + s3.s) / 4, ex = (s0.ex + s1.ex + s2.ex + s3.ex) / 4; if (mean < 0.66 || ex > 0.45) continue;
     const thro = S.filter((x, i) => S[(i + 3) % 4].past[1] > 0.6 && S[(i + 1) % 4].past[0] > 0.6).length; // (both sides beside it run on past it: a line of print or the edge of a marker across the page, not its end, 3.14.0)
     const score = ar * mean * (1 - 0.6 * ex) * 0.6 ** thro; if (best && score <= best.score) continue; const o = orderQuad(P), sc = any ? score : score * 0.92 ** paperRound(img, o); // (a side with more of the same paper right outside it is a line printed on the page)
-    if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex };
+    if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex, thro };
   }
   // three sides seen, the fourth without any shadow (the light comes from there): it is where the two sides beside it stop
   if (!best) for (const [a, b] of par) for (let c = 0; c < L.length; c++) {
     if (c === a || c === b) continue; let dk = Math.abs(L[a].k - L[c].k); if (dk > NT / 2) dk = NT - dk; if (dk < NT * 0.36) continue;
-    const A = meet(L[a], L[c]), B = meet(L[b], L[c]); if (!A || !B || !inside(A) || !inside(B)) continue;
-    const base = side(L[c], c, A, B); if (base.s < 0.75 || base.low < 0.4 || base.ex > 0.35) continue;
+    const A = corner(a, c), B = corner(b, c); if (!A || !B) continue;
+    const base = side(c, a, b); if (base.s < 0.75 || base.low < 0.4 || base.ex > 0.35) continue;
     const end = (l, p, dir) => { let last = 0, hits = 0, N = 0; for (let d = 4; d < off; d += 3) { const x = p[0] - l.s * dir * d, y = p[1] + l.c * dir * d; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) return null; if (hitAt(l, x, y)) { last = d; hits++; } N++; if (d - last > 30) break; } return last > Math.max(w, h) * 0.2 && hits / Math.max(1, last / 3) > 0.7 ? [p[0] - l.s * dir * last, p[1] + l.c * dir * last] : null; };
     for (const dir of [1, -1]) {
       const same = L[a].c * L[b].c + L[a].s * L[b].s >= 0 ? dir : -dir, E = end(L[a], A, dir), F = E && end(L[b], B, same); if (!F) continue;
@@ -227,6 +231,7 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
       const P = [A, B, F, E], ar = area(P) / (w * h); if (ar < 0.16 || ar > 0.95) continue; const score = ar * base.s * (1 - 0.6 * base.ex); if (!best || score > best.score) best = { score, P };
     }
   }
+  if (best?.thro && !any) best = null; // (nothing better than a page that ends at a line of print: the whole picture is kept, rather than a page cut through, 3.14.0)
   if (!best) return null;
   const o = orderQuad(best.P); for (let i = 0; i < 4; i++) if (cross(o[i], o[(i + 1) % 4], o[(i + 2) % 4]) <= 0) return null;
   return o;
