@@ -51,7 +51,7 @@ function splitLine(L, parted = () => false, comma = false) {
     if (!it.str.trim()) continue;
     const gap = cur ? it.x - end : 0;
     const numSplit = cur && gap > L.size * 0.65 && (typeof cellValue(cur.str, false, comma) === 'number' || typeof cellValue(it.str, false, comma) === 'number');
-    if (cur && (gap > L.size * 1.2 || numSplit || gap > -1 && parted(end, it.x, L))) cur = null;
+    if (cur && (gap > L.size * 1.2 || numSplit || gap > -1 && parted(end, it.x, L, gap > L.size * 0.45 || /\d$/.test(cur.str.trim()) || /^[-+−–±(]?\d/.test(it.str.trim())))) cur = null;
     if (!cur) { cur = { str: '', x0: it.x, x1: it.x, fontName: it.fontName || L.fontName, size: it.size || L.size }; parts.push(cur); }
     if (cur.str && it.x - end > L.size * 0.15 && !/\s$/.test(cur.str)) cur.str += ' ';
     cur.str += it.str; end = it.x + it.w; cur.x1 = end; (cur.its ??= []).push(it);
@@ -137,8 +137,9 @@ export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null }
       // an upright rule between them, or a place where pieces begin in row after row
       const rules = rulesOf(ol, (page.rotate || 0) % 360 ? uprightM(page) : [1, 0, 0, 1, 0, 0]), up = rules.V, v1 = page.getViewport({ scale: 1 }), grids = gridsOf(rules, v1.width * v1.height), starts = [];
       for (const L of lines) { let e = null; for (const it of L.items) { if (!it.str.trim()) continue; if (e != null) { const q = starts.find(z => Math.abs(z.x - it.x) < 0.8); q ? q.ys.push(L.y) : starts.push({ x: it.x, ys: [L.y] }); } e = it.x + it.w; } }
-      const edges = starts.filter(q => q.ys.length >= 3 && q.ys.length >= 0.5 * lines.filter(L => L.x < q.x - 2 && L.x + L.w > q.x + 2 && L.y <= Math.max(...q.ys) + 1 && L.y >= Math.min(...q.ys) - 1).length);
-      const parted = (a, b, L) => { const y = L.y + L.size * 0.3; return up.some(r => r[2] > a - 1 && r[0] < b + 1 && r[1] < y && r[3] > y) || edges.some(q => Math.abs(q.x - b) < 0.8 && q.ys.some(v => Math.abs(v - L.y) < 0.5)); };
+      const edges = starts.filter(q => q.ys.length >= 3 && q.ys.length >= 0.5 * lines.filter(L => L.x < q.x - 2 && L.x + L.w > q.x + 2 && L.y <= Math.max(...q.ys) + 1 && L.y >= Math.min(...q.ys) - 1).length
+        && lines.filter(L => L.y <= Math.max(...q.ys) + 1 && L.y >= Math.min(...q.ys) - 1 && L.items.some(it => it.str.trim() && it.x < q.x - 1.5 && it.x + it.w > q.x + 1.5)).length <= q.ys.length * 0.1); // (no column begins where words of other rows run across: “Port depth” and “Wall thickness” under “Groove width”)
+      const parted = (a, b, L, apart) => { const y = L.y + L.size * 0.3; return up.some(r => r[2] > a - 1 && r[0] < b + 1 && r[1] < y && r[3] > y) || apart && edges.some(q => Math.abs(q.x - b) < 0.8 && q.ys.some(v => Math.abs(v - L.y) < 0.5)); };
       // tables drawn with rules: cell for cell; a cell's wrapped words stay in it, merged cells stay merged
       const inG = (L) => grids.some(g => g.used && L.x + L.w / 2 > g.box[0] && L.x + L.w / 2 < g.box[2] && L.y + L.size * 0.3 > g.box[1] && L.y + L.size * 0.3 < g.box[3]);
       for (const g of grids) { const gr = gridRows(g, lines); if (gr.filter(r => r.cells.filter(c => c.lines.length).length > 1).length > 1) { g.used = true; g.rows = gr; } }
