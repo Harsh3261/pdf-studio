@@ -816,8 +816,9 @@ async function carryTo(pv, e, next, c1, items) {
       ...c2.blocks.filter(b => b[1] > upper && c1.blocks.some(B => same(B, b))).map(b => b[1])];
     const headBottom = Math.min(c2.ceil, ...rep);
     // the next page's first content under its header: the carried text goes just above it
-    const tops = [...c2.lines.filter(L => !L.ocr).map(L => L.rect[3]), ...c2.blocks.map(b => b[3])].filter(t => t < headBottom - 0.3);
-    const y = (tops.length ? Math.max(...tops) : headBottom) + 0.5;
+    // (not its footer, on a page with hardly anything on it: the text ran over the footer and off the page, 3.14.0; there it goes under the header's own lines)
+    const tops = [...c2.lines.filter(L => !L.ocr).map(L => L.rect[3]), ...c2.blocks.map(b => b[3])].filter(t => t < headBottom - 0.3 && t > c2.floor);
+    const y = (tops.length ? Math.max(...tops) : Math.min(headBottom, ...c2.lines.filter(L => !L.ocr && L.rect[1] < headBottom && L.rect[3] >= headBottom - 0.3).map(L => L.rect[1] - L.size * 0.4))) + 0.5;
     items.sort((a, b) => b.top - a.top);
     let cur = y, prevBottom = null;
     for (const it of items) {
