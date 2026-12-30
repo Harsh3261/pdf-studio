@@ -296,6 +296,9 @@ export function redo() { return step(redoStack, undoStack); }
 export const canUndo = () => undoStack.length > 0;
 export const undoDepth = () => undoStack.length; // (for the tests)
 export const canRedo = () => redoStack.length > 0;
+// the document is still the file as it was opened: nothing on screen that is not in its bytes (3.13.0: signing took the opened file for the saved one, without what had been filled in)
+export const asOpened = (src) => S.pages.length === src.count && S.pages.every((p, i) => p.src === src.id && p.idx === i && !p.rot && !p.crop && !p.objs.length && !p.ocr?.words?.length && !p.look)
+  && !Object.keys(S.formValues).some(k => k.startsWith(src.id + '|')) && !Object.values(S.delAnnots).some(Boolean) && !Object.values(S.marks || {}).some(Boolean) && !S.bmEdited && !S.docInfo;
 export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
 
 // ---------- sources ----------

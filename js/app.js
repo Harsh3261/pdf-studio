@@ -1201,12 +1201,12 @@ async function repairForSaving(src, name) {
 }
 export async function insertFiles(files, at, fresh) {
   busy('Opening…'); opening++;
-  let added = 0; const no = docNo, gone = () => no !== docNo;
+  let added = 0; const no = docNo, gone = () => no !== docNo, missed = []; let pics = 0;
   const drop = (src) => { const i = S.sources.indexOf(src); if (i >= 0) S.sources.splice(i, 1); src.pdf.destroy?.(); };
   try {
     const entries = [];
     for (const f of files) {
-      if (f.type.startsWith('image/')) continue;
+      if (f.type.startsWith('image/')) { busy('Adding images…'); const e = await imageEntry(f); if (gone()) return; if (e) { entries.push(e); pics++; } continue; } // (at its place in the list, 3.13.0: pictures all went to the end)
       try {
         const bytes = await readFile(f); if (gone()) return;
         let src;
@@ -1236,21 +1236,20 @@ export async function insertFiles(files, at, fresh) {
       } catch (e) {
         if (gone()) return;
         console.warn(e);
-        busy(null); toast(e?.name === 'PasswordException' || /password|destroy/i.test(e?.message || '') ? `“${f.name}” was not opened: it needs its password.` : `“${f.name}” could not be opened: ${e.message || 'not a valid PDF'}`, true);
+        missed.push(e?.name === 'PasswordException' || /password|destroy/i.test(e?.message || '') ? `“${f.name}” was not opened: it needs its password.` : `“${f.name}” could not be opened: ${e.message || 'not a valid PDF'}`);
+        busy(null); toast(missed[missed.length - 1], true);
       }
     }
     if (entries.length) {
       if (!fresh) checkpoint();
       S.pages.splice(at, 0, ...entries); added += entries.length;
     }
-    const imgs = files.filter(f => f.type.startsWith('image/'));
-    if (imgs.length) { busy(null); await imagesAsPages(imgs, at + entries.length, fresh && !entries.length); if (gone()) return; }
     if (!S.pages.length) { showEmpty(true); return; }
     if (fresh) { V.scroller.scrollTop = 0; V.scroller.scrollLeft = 0; }
     showEmpty(false);
     for (const pv of V.views.values()) pv.el.classList.toggle('drawing', DRAW_TOOLS.has(V.tool));
     await syncPages(); if (gone()) return;
-    if (fresh) { if (V.scroller.scrollTop < 40) V.scroller.scrollTop = 0; applyIntent(); }
+    if (fresh) { if (V.scroller.scrollTop < 40) V.scroller.scrollTop = 0; if (pics) { emit('pages'); toast(`${pics} image page${pics > 1 ? 's' : ''} added.`); } applyIntent(); }
     else if (added) {
       // where they went (2.47.1): after the page in view – said, and shown, so a merge is not a hunt through the pages
       emit('pages');
@@ -1258,6 +1257,7 @@ export async function insertFiles(files, at, fresh) {
       toast(`${added} page${added > 1 ? 's' : ''} added ${where} (page${added > 1 ? `s ${at + 1}–${at + added}` : ' ' + (at + 1)}). To move them: Pages → Organize.`);
       setTimeout(() => { try { scrollToPage(at); } catch { } }, 60);
     }
+    if (missed.length && files.length > 1) toast(missed.join(' '), true); // (last, or the next message covers it: a merged file that lacks one was easy to miss, 3.13.0)
   } catch (e) { if (!gone()) throw e; // (closed while its pages were being laid out)
   } finally { opening--; if (!gone() || !opening) busy(null); updateChrome(); } // (another file being opened meanwhile keeps its message)
 }
@@ -1289,18 +1289,17 @@ export async function fileToAsset(file, maxDim = 3000, { thumb = 0 } = {}) {
     return a;
   } finally { URL.revokeObjectURL(url); }
 }
+async function imageEntry(f) {
+  try {
+    const a = await fileToAsset(f), k = 792 / Math.max(a.w, a.h), w = Math.round(a.w * k), h = Math.round(a.h * k);
+    return { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w, h }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [0, 0, w, h], base: true }] };
+  } catch { toast(`“${f.name}” could not be read as an image.`, true); return null; }
+}
 export async function imagesAsPages(files, at, fresh) {
   busy('Adding images…'); const no = docNo;
   try {
     const entries = [];
-    for (const f of files) {
-      try {
-        const a = await fileToAsset(f);
-        const k = 792 / Math.max(a.w, a.h); const w = Math.round(a.w * k), h = Math.round(a.h * k);
-        const e = { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w, h }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [0, 0, w, h], base: true }] };
-        entries.push(e);
-      } catch (e) { toast(`“${f.name}” could not be read as an image.`, true); }
-    }
+    for (const f of files) { const e = await imageEntry(f); if (e) entries.push(e); }
     if (!entries.length || no !== docNo) return; // (closed meanwhile)
     if (!fresh && S.pages.length) checkpoint();
     S.pages.splice(at, 0, ...entries);

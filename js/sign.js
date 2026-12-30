@@ -3,9 +3,9 @@
 // valid; the signature covers the whole file. Checking reads every signature in a PDF: who signed, when, whether
 // the signed bytes are unchanged and the signature is mathematically valid, and whether anything was added after.
 // Trust (is the signer's certificate issued by an authority you trust?) is not checked here – said so plainly.
-import { findBytes, PL, el, pdfjsLib, PDFJS_OPTS } from './lib.js?v=3.12.0';
+import { findBytes, rectFromAnchor, PL, el, pdfjsLib, PDFJS_OPTS } from './lib.js?v=3.12.0';
 import { openSheet, closeSheet, toast, deliverFile, busy, seg, modal } from './ui.js?v=3.12.0';
-import { S } from './state.js?v=3.12.0';
+import { S, Viewport, asOpened } from './state.js?v=3.12.0';
 import { V } from './viewer.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
 
@@ -110,11 +110,11 @@ export async function signPdf(input, cred, { reason = '', location = '', contact
   const wRef = alloc();
   let ap = '';
   if (visible) {
-    const w = Math.abs(rect[2] - rect[0]), h = Math.abs(rect[3] - rect[1]);
+    const rot = visible.rot || 0, dx = Math.abs(rect[2] - rect[0]), dy = Math.abs(rect[3] - rect[1]), [w, h] = rot % 180 ? [dy, dx] : [dx, dy], turn = { 90: `0 1 -1 0 ${h.toFixed(2)} 0`, 180: `-1 0 0 -1 ${w.toFixed(2)} ${h.toFixed(2)}`, 270: `0 -1 1 0 0 ${w.toFixed(2)}` }[rot];
     const lines = [`Digitally signed by ${cred.name}`, `Date: ${now.toLocaleString()}`, ...(reason ? [`Reason: ${reason}`] : []), ...(location ? [`Location: ${location}`] : [])];
     const content = appearance(w, h, lines), apRef = alloc();
-    objs.set(apRef.objectNumber, latin1(`<< /Type /XObject /Subtype /Form /BBox [0 0 ${w.toFixed(2)} ${h.toFixed(2)}] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> >> /Length ${content.length} >>\nstream\n${content}\nendstream`));
-    ap = ` /AP << /N ${apRef.objectNumber} 0 R >>`;
+    objs.set(apRef.objectNumber, latin1(`<< /Type /XObject /Subtype /Form /BBox [0 0 ${w.toFixed(2)} ${h.toFixed(2)}]${turn ? ` /Matrix [${turn}]` : ''} /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> >> /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    ap = ` /AP << /N ${apRef.objectNumber} 0 R >>${rot ? ` /MK << /R ${rot} >>` : ''}`;
   }
   objs.set(wRef.objectNumber, `<< /Type /Annot /Subtype /Widget /FT /Sig /T ${hexText(fname)} /V ${sigRef.objectNumber} 0 R /F 132 /Rect [${rect.map(v => (+v).toFixed(2)).join(' ')}] /P ${page.ref.objectNumber} ${page.ref.generationNumber} R${ap} >>`);
   // the page lists the widget
@@ -325,7 +325,7 @@ export function openCertSign(build) {
     if (cred.expired && !(await modal('Certificate out of date', `This certificate is valid until ${cred.notAfter.toLocaleDateString()} – signatures made with it will show as made with an expired certificate.`, [{ label: 'Cancel', value: false }, { label: 'Sign anyway', value: true }]))) return;
     // unchanged and already signed: add to the file itself (the earlier signatures stay valid); else the saved copy
     const src = S.sources.length === 1 ? S.sources[0] : null;
-    const untouched = src && !S.dirty && S.pages.length === src.count && S.pages.every((p, i) => p.src === src.id && p.idx === i && !p.rot && !p.crop && !p.objs.length);
+    const untouched = src && !S.dirty && asOpened(src);
     let base;
     if (untouched) await src.checked;
     if (untouched && !src.encrypted) base = src.bytes;
@@ -336,8 +336,10 @@ export function openCertSign(build) {
     busy('Signing…');
     try {
       const pages = await PL.PDFDocument.load(base, { updateMetadata: false }).then(d => d.getPages());
-      const pi = Math.min(V.current, pages.length - 1), sz = pages[pi].getSize(), w = 200, h = 56, m = 28;
-      const visible = place === 'none' ? null : { page: pi, rect: place === 'bl' ? [m, m, m + w, m + h] : [sz.width - m - w, m, sz.width - m, m + h] };
+      const pi = Math.min(V.current, pages.length - 1), pg = pages[pi], rot = ((pg.getRotation().angle % 360) + 360) % 360, cb = pg.getCropBox(), mb = pg.getMediaBox();
+      // in the corner of the page as it is shown, upright (3.13.0: turned pages had it in another corner on its side, cropped ones beside the page)
+      const vp = new Viewport({ viewBox: [Math.max(cb.x, mb.x), Math.max(cb.y, mb.y), Math.min(cb.x + cb.width, mb.x + mb.width), Math.min(cb.y + cb.height, mb.y + mb.height)], scale: 1, rotation: rot }), m = Math.min(28, vp.width / 12), w = Math.min(200, vp.width - 2 * m), h = Math.min(56, vp.height / 4);
+      const visible = place === 'none' ? null : { page: pi, rot, rect: rectFromAnchor(...vp.convertToPdfPoint(place === 'bl' ? m : vp.width - m - w, vp.height - m - h), w, h, rot) };
       const out = await signPdf(base, cred, { reason, location, visible });
       const check2 = await checkSignatures(out);
       const mine = check2.at(-1);
