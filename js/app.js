@@ -101,7 +101,7 @@ const IDLE = { hand: 'Drag to scroll · pinch or Ctrl+wheel to zoom · tap a com
 const STROKE = ['#e5383b', '#ff9f1c', '#1a9b5b', '#1f6bff', '#8b5cf6', '#111111'];
 const HILITE = ['#ffd84d', '#7ee081', '#6ec8ff', '#ff8fc8', '#ffa94d'];
 const TEXTC = ['#111111', '#1f3fbf', '#c62828', '#1a7a4a', '#ffffff'];
-export const STAMPS = [['APPROVED', '#1a9b5b'], ['NOT APPROVED', '#c62828'], ['REVIEWED', '#1f6bff'], ['RECEIVED', '#1f6bff'], ['PAID', '#1a9b5b'], ['DRAFT', '#6b5bd6'], ['FINAL', '#1a9b5b'], ['COPY', '#1f6bff'], ['URGENT', '#c62828'], ['CONFIDENTIAL', '#c62828'], ['VOID', '#c62828'], ['FOR COMMENT', '#d97706'], ['ACCEPTED', '#1a9b5b'], ['REJECTED', '#c62828'], ['ON HOLD', '#d97706']];
+export const STAMPS = [['APPROVED', '#1a9b5b'], ['NOT APPROVED', '#c62828'], ['REVIEWED', '#1f6bff'], ['RECEIVED', '#1f6bff'], ['PAID', '#1a9b5b'], ['DRAFT', '#475569'], ['FINAL', '#1a9b5b'], ['COPY', '#1f6bff'], ['URGENT', '#c62828'], ['CONFIDENTIAL', '#c62828'], ['VOID', '#c62828'], ['FOR COMMENT', '#d97706'], ['ACCEPTED', '#1a9b5b'], ['REJECTED', '#c62828'], ['ON HOLD', '#d97706']];
 
 // ---------- startup ----------
 let stripEdges = () => { }, propEdges = () => { }, cmdUI = null;
@@ -896,7 +896,7 @@ function renderPropsInner() {
       if (sel.value === '__custom') { const v = await promptText('Custom stamp', 'Stamp text', ''); if (v && v.trim()) { P.stamp.label = v.trim().toUpperCase().slice(0, 40); saveProps(); } renderProps(); return; }
       const s = STAMPS.find(x => x[0] === sel.value); P.stamp.label = sel.value; if (s) P.stamp.color = s[1]; saveProps(); renderProps();
     };
-    add(sel, colorCtl(['#1a9b5b', '#c62828', '#1f6bff', '#6b5bd6', '#d97706'], P.stamp.color, (c) => setProp('stamp', 'color', c)));
+    add(sel, colorCtl(['#1a9b5b', '#c62828', '#1f6bff', '#475569', '#d97706'], P.stamp.color, (c) => setProp('stamp', 'color', c)));
     const dt = el('button', { type: 'button', class: 'tg', 'aria-pressed': String(!!P.stamp.date), text: 'Date', title: 'Add today’s date under the stamp', onclick: () => { P.stamp.date = !P.stamp.date; saveProps(); renderProps(); } });
     add(dt);
   } else if (t === 'sign' || t === 'initials') add(btn(t === 'sign' ? 'sign' : 'initials', 'Choose / create', () => Panels.openSign(t)), info('Visual signature (image) – not a certificate-based digital signature.'));

@@ -217,6 +217,8 @@ async function getFont(doc, cache, family, idx, text, warn) {
 
 // ---------- annotations ----------
 const STAMP_NAMES = { APPROVED: 'Approved', 'NOT APPROVED': 'NotApproved', DRAFT: 'Draft', FINAL: 'Final', CONFIDENTIAL: 'Confidential', EXPIRED: 'Expired', 'FOR COMMENT': 'ForComment', 'NOT FOR PUBLIC RELEASE': 'NotForPublicRelease' };
+// (a name of its own for every other stamp: REJECTED was saved as “Draft”, the picture right but the name wrong, 3.13.0)
+const stampName = (o) => STAMP_NAMES[o.label] || String(o.label || '').replace(/[^A-Za-z0-9]+/g, ' ').trim().toLowerCase().replace(/(?:^| )([a-z0-9])/g, (m, c) => c.toUpperCase()) || 'Stamp';
 const SUBTYPE = { markup: (o) => ({ highlight: 'Highlight', underline: 'Underline', strike: 'StrikeOut' })[o.sub], ink: () => 'Ink', shape: (o) => o.sub === 'ellipse' ? 'Circle' : 'Square', line: () => 'Line', note: () => 'Text', stamp: () => 'Stamp' };
 
 async function addAnnotation(doc, page, o, fonts, author) {
@@ -237,10 +239,10 @@ async function addAnnotation(doc, page, o, fonts, author) {
   if (o.type === 'shape') { d.BS = { W: o.width, S: 'S' }; if (o.fill) d.IC = hexToRgb(o.fill); d.RD = [0, 0, 0, 0]; }
   if (o.type === 'line') { d.L = o.pts; d.BS = { W: o.width, S: 'S' }; d.LE = [N('None'), N(o.arrow ? 'OpenArrow' : 'None')]; }
   if (o.type === 'note') { d.Name = 'Comment'; d.Open = false; d.Rect = o.rect; d.Contents = PDFHexString.fromText(o.text || ''); }
-  if (o.type === 'stamp') { d.Name = STAMP_NAMES[o.label] || 'Draft'; d.Contents = PDFHexString.fromText(o.label + (o.subtext ? ' ' + o.subtext : '')); }
+  if (o.type === 'stamp') { d.Name = stampName(o); d.Contents = PDFHexString.fromText(o.label + (o.subtext ? ' ' + o.subtext : '')); }
   const dict = ctx.obj(d);
   if (o.type === 'note') { dict.set(N('Name'), N('Comment')); }
-  if (o.type === 'stamp') dict.set(N('Name'), N(STAMP_NAMES[o.label] || 'Draft'));
+  if (o.type === 'stamp') dict.set(N('Name'), N(stampName(o)));
   page.node.addAnnot(ctx.register(dict));
 }
 

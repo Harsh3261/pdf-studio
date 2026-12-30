@@ -16,6 +16,7 @@ export const P = (() => { try { return { ...structuredClone(DEFAULTS), ...JSON.p
 // Shapes are outlines: new circles/rectangles never start filled. A fill picked for the tool lasts this session only and
 // is never saved (an older version saved it, so a stored one is cleared here).
 P.shape = { ...P.shape, fill: null };
+if (P.stamp?.color === '#6b5bd6') P.stamp = { ...P.stamp, color: '#475569' }; // (the violet of DRAFT, kept from before)
 export const saveProps = () => { try { localStorage.setItem('pdfstudio.props', JSON.stringify({ ...P, shape: { ...P.shape, fill: null } })); } catch { } };
 export const propKey = (tool) => ({ rect: 'shape', ellipse: 'shape', arrow: 'line', date: 'text', check: 'mark', cross: 'mark', dot: 'mark' })[tool] || tool;
 
