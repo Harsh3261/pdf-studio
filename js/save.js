@@ -729,7 +729,7 @@ export async function buildPdf(opts = {}) {
   await Calc.settled(); // (a total still being worked out)
   for (const id of usedSrc) {
     const s = srcById(id);
-    if (s.encrypted === true) throw Object.assign(new SaveError(`“${s.name}” is protected. Unlock it first (Export → Unlock), then save — a password can be added again under Password protection.`), { unlock: s.id });
+    if (s.encrypted === true) throw Object.assign(new SaveError(`“${s.name}” is protected. Unlock it first (Export → Unlock), then save – a password can be added again under Password protection.`), { unlock: s.id });
     if (s.encrypted === 'unparsable') throw new SaveError(`"${s.name}" has a structure the PDF writer cannot parse, so it can only be viewed.`);
   }
   progress('Reading files…');
@@ -1247,7 +1247,7 @@ async function recompressImages(doc, presetKey, warn) {
       ctx.assign(ref, PDFRawStream.of(dict, jpg));
     } catch (e) { /* undecodable image: leave unchanged */ }
   }
-  if (!done) warn('No images could be made smaller; the file was only restructured (object streams).');
+  if (!done) warn('No images could be made smaller; the file was only tidied up.');
   return { done, saved };
 }
 

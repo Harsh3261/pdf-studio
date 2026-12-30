@@ -2,9 +2,14 @@
 import { $, el, isIOS, isTouch, canShareFiles, canShareThis, shareFile, shareMany, download, fmtBytes } from './lib.js?v=3.13.1';
 import { icon } from './icons.js?v=3.13.1';
 
-let sheetClose = null, sheetHome = null;
+let sheetClose = null, sheetHome = null, sheetFrom = null;
+// where the keyboard was before a panel or question opened, to put it back there afterwards (3.14.0); a tool's button may have been drawn anew meanwhile
+const typingIn = (n) => !!n && (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName) || n.isContentEditable);
+const whereFrom = () => { const n = document.activeElement; return n && n !== document.body ? { n, t: n.dataset?.t } : null; };
+function backTo(w) { let n = w?.n; if (n && !n.isConnected && w.t) n = document.querySelector(`#toolstrip [data-t="${w.t}"]`); if (n?.isConnected && n.getClientRects().length && !(isTouch && typingIn(n))) n.focus({ preventScroll: true }); }
 export function openSheet(title, build, opts = {}) {
-  closeSheet(true);
+  const from = $('#sheet').hidden || !$('#sheet').contains(document.activeElement) ? whereFrom() : sheetFrom;
+  closeSheet(true); sheetFrom = from;
   const sh = $('#sheet');
   $('#sheetTitle').textContent = title;
   const body = $('#sheetBody'); body.innerHTML = ''; body.scrollTop = 0;
@@ -16,6 +21,7 @@ export function openSheet(title, build, opts = {}) {
   sheetClose = opts.onClose || null;
   build(body);
   body.scrollTop = 0;
+  if (!sh.contains(document.activeElement) && !typingIn(document.activeElement)) { const h = $('#sheetTitle'); h.tabIndex = -1; h.focus({ preventScroll: true }); } // (the keyboard and VoiceOver start in the panel, 3.14.0)
   requestAnimationFrame(() => { if (!body.contains(document.activeElement)) body.scrollTop = 0; });
   return body;
 }
@@ -48,8 +54,8 @@ export function closeSheet(silent) {
   const sh = $('#sheet'); if (sh.hidden) return;
   sh.hidden = true; document.body.classList.remove('sheet-open');
   if (sh.classList.contains('over')) { sh.classList.remove('over'); if (sheetHome) sheetHome[0].insertBefore(sh, sheetHome[1]); }
-  const f = sheetClose; sheetClose = null;
-  if (document.activeElement && sh.contains(document.activeElement)) document.activeElement.blur();
+  const f = sheetClose, from = sheetFrom; sheetClose = null; sheetFrom = null;
+  if (document.activeElement && sh.contains(document.activeElement)) { document.activeElement.blur(); if (!silent) backTo(from); }
   if (f) f(silent);
 }
 export const sheetOpen = (kind) => !$('#sheet').hidden && (!kind || $('#sheet').dataset.kind === kind);
@@ -65,12 +71,21 @@ addEventListener('click', (e) => {
   if (lastOnce && t - lastOnce.t < 500 && Math.hypot(x - lastOnce.x, y - lastOnce.y) < 40) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   lastOnce = { t, x, y };
 }, true);
+let toastSeen = Infinity; const hideToast = () => { const t = $('#toast'); clearTimeout(tt); toastSeen = Infinity; t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); };
+addEventListener('pointerdown', () => { if (performance.now() > toastSeen) hideToast(); }, true); // (a long message stays to be read, but gives way as soon as the work goes on, 3.14.0)
 export function toast(msg, err, small) { // (small, 3.10.0: a word in passing, one line above the bar)
-  const t = $('#toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.toggle('small', !!small && !err); t.classList.add('on');
-  clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); }, err ? 5200 : 2600);
+  const t = $('#toast'); t.setAttribute('aria-live', err ? 'assertive' : 'polite'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.toggle('small', !!small && !err); t.classList.add('on');
+  const least = err ? 5200 : 2600; clearTimeout(tt); tt = setTimeout(hideToast, Math.min(16000, Math.max(least, 1200 + String(msg).length * 60))); toastSeen = performance.now() + least;
 } // (once faded, its text goes too: an old message is not left on the page to be read later)
 // a message about the document just closed does not stay up over the next one
 export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) { t.classList.remove('on'); t.textContent = ''; } }
+// a warning that must not be missed – a broken signature, words left after a redaction – stays until it is closed (3.14.0)
+export function notice(msg) {
+  let box = $('#notices'); if (!box) { box = el('div', { id: 'notices', role: 'alert' }); document.body.append(box); }
+  if ([...box.children].some(n => n.firstChild.textContent === msg)) return;
+  const n = el('div', { class: 'notice' }, el('span', { text: msg }), el('button', { type: 'button', class: 'ib', 'aria-label': 'Close this message', html: icon('close'), onclick: () => { n.remove(); if (!box.children.length) box.remove(); } }));
+  box.append(n);
+}
 // A long job (2.46.9) – a Word or Excel file of a long PDF, saving, pictures of every page – can be stopped: stoppable()
 // shows Stop on the busy card; once tapped, the job's next progress report (busy(…)) throws Stopped, which ends it at
 // its next page. busy(null) ends the job.
@@ -95,16 +110,26 @@ export function busy(msg, part = null) { // (part: how much of a counted job is 
   const bar = $('#busyBar'); if (bar) { bar.hidden = part == null || !msg; bar.firstElementChild.style.transform = `scaleX(${Math.max(0.02, Math.min(1, part || 0))})`; }
   $('#busy').hidden = !msg;
 }
+let modalDone = null;
+export const modalOpen = () => !$('#modal').hidden;
+export const cancelModal = () => modalDone?.(null);
+// Tab goes round inside a question or the search, never to the page behind it
+export function keepTab(e, box) {
+  if (e.key !== 'Tab') return; const f = [...box.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]')].filter(n => !n.disabled && n.tabIndex >= 0 && n.getClientRects().length); if (!f.length) return;
+  const i = f.indexOf(document.activeElement); if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+}
 export function modal(title, body, actions, opts = {}) { // actions: [{label, value, primary, danger}]
   return new Promise((res) => {
+    const from = whereFrom();
     const m = $('#modal'), card = m.querySelector('.modal-card');
     card.setAttribute('role', opts.role || 'alertdialog');
     card.setAttribute('aria-labelledby', 'modalTitle');
     $('#modalTitle').textContent = title;
     const b = $('#modalBody'); b.innerHTML = ''; if (typeof body === 'string') b.textContent = body; else b.append(body);
     const a = $('#modalActions'); a.innerHTML = '';
-    const done = (v) => { m.hidden = true; document.removeEventListener('keydown', esc); m.removeEventListener('click', bg); res(v); };
-    const esc = (e) => { if (e.key === 'Escape') done(null); };
+    const done = (v) => { const own = m.contains(document.activeElement) || document.activeElement === document.body; m.hidden = true; if (modalDone === done) modalDone = null; document.removeEventListener('keydown', esc); m.removeEventListener('click', bg); if (own) backTo(from); res(v); };
+    modalDone = done;
+    const esc = (e) => { if (e.key === 'Escape') done(null); else keepTab(e, card); };
     const bg = (e) => { if (e.target === m && actions.some(x => x.value === null || x.value === false)) done(null); };
     for (const x of actions) a.append(el('button', { type: 'button', class: 'btn' + (x.primary ? ' primary' : '') + (x.danger ? ' danger' : ''), text: x.label, ...(x.act ? { 'data-act': x.act } : {}), onclick: () => done(typeof x.value === 'function' ? x.value() : x.value) }));
     m.hidden = false;
@@ -113,11 +138,11 @@ export function modal(title, body, actions, opts = {}) { // actions: [{label, va
     (a.querySelector('.primary') || a.lastChild)?.focus({ preventScroll: true });
   });
 }
-export async function promptText(title, label, value = '', type = 'text') {
-  const inp = el('input', { class: 'field', type, value });
-  const wrap = el('div', { class: 'col' }, el('label', { text: label }), inp);
+export async function promptText(title, label, value = '', type = 'text', wrong = '') { // (wrong: what was not right with the last answer, under the box)
+  const inp = el('input', { class: 'field', type, value, id: 'askText', ...(wrong ? { 'aria-invalid': 'true', 'aria-describedby': 'askWrong' } : {}) });
+  const wrap = el('div', { class: 'col' }, el('label', { for: 'askText', text: label }), inp, wrong ? el('p', { class: 'ask-wrong', id: 'askWrong', role: 'alert', text: wrong }) : null);
   setTimeout(() => { inp.focus({ preventScroll: true }); if (type !== 'password') inp.select?.(); }, 30);
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#modalActions .primary')?.click(); });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#modalActions .primary')?.click(); } }); // (prevented: the same press went on to the button that gets the keyboard back, and asked again, 3.14.0)
   return modal(title, wrap, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: () => inp.value }], { role: 'dialog' });
 }
 export function ibtn(name, label, onclick, extra = {}) {
@@ -158,13 +183,20 @@ function perFrame(fn) {
   const run = () => { raf = 0; if (!waiting) return; waiting = false; fn(v); };
   return { push(x) { v = x; waiting = true; if (!raf) raf = requestAnimationFrame(run); }, flush() { if (raf) { cancelAnimationFrame(raf); raf = 0; } run(); } };
 }
+// a color said in words, for VoiceOver and the tip (3.14.0; it read out “#e5383b”)
+export function colorName(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2; if (!(d >= 0)) return hex;
+  if (d < 0.14) return l > 0.95 ? 'White' : l < 0.15 ? 'Black' : l > 0.7 ? 'Light gray' : l < 0.35 ? 'Dark gray' : 'Gray';
+  const h = 60 * (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4), n = h < 12 || h >= 345 ? 'red' : h < 42 ? (l < 0.42 ? 'brown' : 'orange') : h < 68 ? (l < 0.3 ? 'brown' : 'yellow') : h < 165 ? 'green' : h < 192 ? 'teal' : h < 255 ? 'blue' : h < 290 ? 'violet' : 'pink', t = l > 0.72 ? 'light ' + n : l < 0.3 && n !== 'brown' ? 'dark ' + n : n;
+  return t[0].toUpperCase() + t.slice(1);
+}
 export function swatches(colors, current, onpick, allowNone, custom = true) {
   const g = el('div', { class: 'grp' });
   const set = (v) => { for (const b of g.querySelectorAll('.sw')) b.setAttribute('aria-pressed', String(b.dataset.c === String(v))); };
   if (allowNone) g.append(el('button', { type: 'button', class: 'sw none', 'data-c': 'null', title: 'None', 'aria-label': 'No fill', onclick: () => { set(null); onpick(null); } }));
-  for (const c of colors) g.append(el('button', { type: 'button', class: 'sw', 'data-c': c, style: `background:${c}`, title: c, 'aria-label': 'Colour ' + c, onclick: () => { set(c); onpick(c); } }));
+  for (const c of colors) g.append(el('button', { type: 'button', class: 'sw', 'data-c': c, style: `background:${c}`, title: colorName(c), 'aria-label': colorName(c), onclick: () => { set(c); onpick(c); } }));
   if (custom) {
-    const ci = el('input', { type: 'color', class: 'sw', value: current && current.startsWith('#') ? current : '#000000', title: 'Custom colour', 'aria-label': 'Custom colour' });
+    const ci = el('input', { type: 'color', class: 'sw', value: current && current.startsWith('#') ? current : '#000000', title: 'Custom color', 'aria-label': 'Custom color' });
     const live = perFrame((v) => onpick(v, true)); // (true: the chooser is still open – a colour on the way)
     const opened = () => { openPicker = ci; };
     ci.addEventListener('click', opened); ci.addEventListener('focus', opened);

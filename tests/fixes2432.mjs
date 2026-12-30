@@ -99,7 +99,7 @@ await p.evaluate(() => document.querySelector('[data-editby="para"]')?.click());
 const p2 = await ctx.newPage(); await p2.goto(BASE); await p2.waitForSelector('.tile');
 await p2.setInputFiles('#fileOpen', `${OUT}/f.pdf`); await p2.waitForFunction(() => window.__pdfstudio.S.pages.length === 2); await p2.waitForTimeout(1500);
 await p2.reload(); await p2.waitForSelector('.tile'); const off = await p2.waitForSelector('[data-act="recent-off"]', { timeout: 8000 }).catch(() => null);
-if (off) { await off.click(); await p2.waitForTimeout(400); }
+if (off) { await off.click(); await p2.click('#modalActions .danger'); await p2.waitForTimeout(400); }
 const rt = await p2.evaluate(() => document.querySelector('#toast')?.textContent || '');
 ok(off && /deleted from this device/.test(rt), `Recent turned off: said ("${rt}")`);
 const on = await p2.$('[data-act="recent-on"]'); if (on) { await on.click(); await p2.waitForTimeout(300); }

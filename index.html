@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PDF Studio">
-<meta name="theme-color" content="#150d10">
+<meta name="theme-color" content="#2f161f">
 <meta name="description" content="PDF Studio – edit, sign, scan, organize and convert PDFs in your browser. Files stay on your device.">
 <title>PDF Studio</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,7 +17,7 @@
 <link rel="preload" href="fonts/bodoni-moda-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>/* theme before the first paint (no flash): dark unless chosen otherwise; Auto follows the device's light/dark setting */
 (function () { try { var p = localStorage.getItem('pdfstudio.theme') || 'dark', l = p === 'light' || (p === 'auto' && matchMedia('(prefers-color-scheme: light)').matches), d = document;
-  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#ffffff' : '#150d10';
+  d.documentElement.dataset.theme = l ? 'light' : 'dark'; d.querySelector('meta[name="theme-color"]').content = l ? '#ffffff' : '#2f161f';
   d.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = l ? 'default' : 'black-translucent'; } catch (e) { } })();
 </script>
 <link rel="stylesheet" href="css/app.css?v=3.13.1">
@@ -34,7 +34,7 @@
     <button type="button" id="docTitle" class="doc-title" title="Rename" aria-label="Rename file" hidden></button>
     <button type="button" id="modePill" class="mode-pill" title="Click or press Esc to exit tool" hidden><span class="mp-dot"></span><span class="mp-txt"></span><span class="mp-x" aria-hidden="true">×</span></button>
     <div class="spacer"></div>
-    <button class="cmd-btn" id="btnCmd" type="button" title="Quick command & tool search (Ctrl+K)" aria-label="Search tools and commands"><span class="cmd-ico"></span><span class="cmd-lbl">Tools…</span><kbd id="cmdHint">Ctrl+K</kbd></button>
+    <button class="cmd-btn" id="btnCmd" type="button" title="Search tools (Ctrl+K)" aria-label="Search tools and commands"><span class="cmd-ico"></span><span class="cmd-lbl">Tools…</span><kbd id="cmdHint">Ctrl+K</kbd></button>
     <button class="ib" id="btnTheme" type="button" title="Switch theme" aria-label="Switch theme"></button>
     <button class="ib" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled hidden></button>
     <button class="ib" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled hidden></button>
@@ -107,9 +107,9 @@
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="busy" hidden><div class="busy-card"><div class="spin"></div><div class="busy-text"><div id="busyMsg">Working…</div><div id="busyBar" hidden><span></span></div></div><button type="button" class="btn small" id="busyStop" data-act="busy-stop" hidden>Stop</button></div></div>
+<div id="busy" hidden><div class="busy-card"><div class="spin"></div><div class="busy-text"><div id="busyMsg" role="status">Working…</div><div id="busyBar" hidden><span></span></div></div><button type="button" class="btn small" id="busyStop" data-act="busy-stop" hidden>Stop</button></div></div>
 <div id="modal" hidden><div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle"><h3 id="modalTitle"></h3><div id="modalBody"></div><div class="modal-actions" id="modalActions"></div></div></div>
-<div id="cmdPal" hidden><div class="cmd-card" role="dialog" aria-modal="true" aria-label="Command palette"><div class="cmd-top"><span id="cmdPalIco"></span><input id="cmdInput" class="cmd-in" type="text" placeholder="Jump to any tool, action, or setting…" autocomplete="off" spellcheck="false"><button type="button" class="ib sm" id="cmdClose" aria-label="Close command palette"></button></div><div class="cmd-list" id="cmdList" role="listbox"></div><div class="cmd-foot"><span>↑ ↓ to move, Enter to run, Esc to close</span><span>Press ? for shortcuts</span></div></div></div>
+<div id="cmdPal" hidden><div class="cmd-card" role="dialog" aria-modal="true" aria-label="Search tools"><div class="cmd-top"><span id="cmdPalIco"></span><input id="cmdInput" class="cmd-in" type="text" role="combobox" aria-label="Search tools, actions and settings" aria-expanded="true" aria-controls="cmdList" aria-autocomplete="list" placeholder="Search tools, actions and settings" autocomplete="off" spellcheck="false"><button type="button" class="ib sm" id="cmdClose" aria-label="Close the search"></button></div><div class="cmd-list" id="cmdList" role="listbox" aria-label="Tools"></div><div class="cmd-foot"><span>↑ ↓ to move, Enter to run, Esc to close</span><span>Press ? for shortcuts</span></div></div></div>
 <input type="file" id="fileOpen" accept="application/pdf,.pdf,.docx,.docm,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.xlsx,.xlsm,.xltx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden>
 <input type="file" id="fileExcel" accept=".xlsx,.xlsm,.xltx,.csv,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
 <input type="file" id="fileWord" accept=".docx,.docm,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc" hidden>

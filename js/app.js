@@ -9,7 +9,7 @@ import * as Marks from './marks.js?v=3.13.1';
 import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, selectAllOnPage, deleteSelected, alignSelected, duplicateSelected, copySelected, pasteSelected, hasClipboard, reorderSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=3.13.1';
 import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=3.13.1';
 import { icon } from './icons.js?v=3.13.1';
-import { toast, clearToast, busy, modal, swipeToClose, openSheet, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker } from './ui.js?v=3.13.1';
+import { toast, clearToast, busy, modal, swipeToClose, openSheet, closeSheet, sheetOpen, swatches, range, promptText, pickerOpen, afterPicker, notice, modalOpen, cancelModal } from './ui.js?v=3.13.1';
 import * as Panels from './panels.js?v=3.13.1';
 import * as Scan from './scan.js?v=3.13.1';
 import * as ViewerMod from './viewer.js?v=3.13.1';
@@ -56,7 +56,7 @@ let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
   ['edit', 'Edit PDF', 'Change existing text, add text and images', 'edit'],
-  ['sign', 'Fill & Sign', 'Fill forms, sign, add dates and ticks', 'sign'],
+  ['sign', 'Fill & Sign', 'Fill forms, sign, add dates and check marks', 'sign'],
   ['scan', 'Scan document', 'Camera finds the page and snaps it for you', 'scan'],
   ['photos', 'Photos to PDF', 'Turn photos or scans into one PDF', 'image'],
   ['merge', 'Merge PDFs', 'Combine several PDFs into one', 'insert'],
@@ -70,7 +70,7 @@ const TILES = [
   ['word', 'Word ↔ PDF', 'Open a Word file as a PDF, or save a PDF as Word', 'word'],
   ['excel', 'Excel ↔ PDF', 'Print a spreadsheet to PDF, or get a PDF’s tables into Excel', 'excel'],
   ['view', 'Open & read', 'View, search and zoom a PDF', 'view'],
-  ['blank', 'Blank PDF', 'Start from an empty page', 'blank'],
+  ['blank', 'Blank page', 'Start from an empty page', 'blank'],
 ];
 let pendingIntent = null;
 async function applyIntent() {
@@ -100,7 +100,7 @@ const HELP = {
   text: 'Tap where the text should start.', note: 'Tap to place a sticky note.', stamp: 'Tap to place the stamp.', date: 'Tap to place today’s date.',
 };
 const IDLE = { hand: 'Drag to scroll · pinch or Ctrl+wheel to zoom · tap a comment to select it.', select: 'Tap an item to select, move or resize it · Shift+click or Multi-select to select & align multiple.', text: 'Tap where the text should start.', note: 'Tap to place a sticky note.', date: 'Tap to place today’s date.' };
-const STROKE = ['#e5383b', '#ff9f1c', '#1a9b5b', '#1f6bff', '#8b5cf6', '#111111'];
+const STROKE = ['#e5383b', '#ff9f1c', '#1a9b5b', '#1f6bff', '#0f766e', '#111111'];
 const HILITE = ['#ffd84d', '#7ee081', '#6ec8ff', '#ff8fc8', '#ffa94d'];
 const TEXTC = ['#111111', '#1f3fbf', '#c62828', '#1a7a4a', '#ffffff'];
 export const STAMPS = [['APPROVED', '#1a9b5b'], ['NOT APPROVED', '#c62828'], ['REVIEWED', '#1f6bff'], ['RECEIVED', '#1f6bff'], ['PAID', '#1a9b5b'], ['DRAFT', '#475569'], ['FINAL', '#1a9b5b'], ['COPY', '#1f6bff'], ['URGENT', '#c62828'], ['CONFIDENTIAL', '#c62828'], ['VOID', '#c62828'], ['FOR COMMENT', '#d97706'], ['ACCEPTED', '#1a9b5b'], ['REJECTED', '#c62828'], ['ON HOLD', '#d97706']];
@@ -114,6 +114,7 @@ function init() {
   initViewer($('#scroller'), $('#pages'));
   const tabs = $('#tabs');
   for (const t of TABS) tabs.append(el('button', { type: 'button', class: 'tab', role: 'tab', 'data-tab': t.id, 'aria-selected': 'false', html: icon(t.icon) + `<span>${t.label}</span>`, onclick: (e) => { e.preventDefault(); setTab(t.id); } }));
+  tabs.addEventListener('keydown', (e) => { const all = [...tabs.children], i = all.indexOf(e.target), k = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key]; if (i < 0 || k === undefined) return; e.preventDefault(); e.stopPropagation(); const b = all[(k + all.length) % all.length]; setTab(b.dataset.tab, true); b.focus(); }); // (one Tab stop, the arrows go between the groups, 3.14.0)
   // a tap on tabs/tools must never move the page: don't let them take focus-scroll
   for (const bar of ['#tabs', '#toolstrip', '#propbar']) $(bar).addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   const TOOL_GROUPS = [ // the start screen's list, by what you came to do
@@ -134,7 +135,7 @@ function init() {
   };
   const hOpen = $('#heroOpen'), hLink = $('#heroLink'), hBlank = $('#heroBlank');
   if (hOpen) { hOpen.innerHTML = icon('open') + '<span>Open a file</span>'; hOpen.onclick = () => { pendingIntent = null; openPicker(); }; }
-  if (hLink) { hLink.innerHTML = icon('link') + '<span>Link or Drive</span>'; hLink.onclick = () => Remote.openRemoteSheet({ title: 'Open from Link or Google Drive', accept: 'all', multiple: true, onFiles: (fs) => openFiles(fs) }); }
+  if (hLink) { hLink.innerHTML = icon('link') + '<span>Link or Drive</span>'; hLink.onclick = () => Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'all', multiple: true, onFiles: (fs) => openFiles(fs) }); }
   if (hBlank) { hBlank.innerHTML = icon('blank') + '<span>Blank page</span>'; hBlank.onclick = () => newBlank(); }
   const tiles = $('#tiles');
   for (const [gid, title, ids] of TOOL_GROUPS) {
@@ -185,7 +186,7 @@ function init() {
   $('#fileImage').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) placeImageFile(f); else setTool('select'); };
   $('#zIn').onclick = () => setZoom(z => z * 1.25); $('#zOut').onclick = () => setZoom(z => z / 1.25);
   $('#zVal').onclick = () => openZoomMenu();
-  $('#pageInd').onclick = async () => { const v = await promptText('Go to page', `Page number (1–${S.pages.length})`, String(V.current + 1), 'number'); const n = parseInt(v, 10); if (n >= 1 && n <= S.pages.length) scrollToPage(n - 1); };
+  $('#pageInd').onclick = async () => { const v = await promptText('Go to page', `Page number (1–${S.pages.length})`, String(V.current + 1), 'number'); const n = parseInt(v, 10); if (n >= 1 && n <= S.pages.length) scrollToPage(n - 1); else if (v != null) toast(`There is no page ${v.trim() || '0'}. This document has ${S.pages.length} page${S.pages.length === 1 ? '' : 's'}.`, true); };
   V.hooks.pageChanged = () => {
     updateIndicator();
   };
@@ -291,7 +292,7 @@ function init() {
     if (urls.length) {
       openFromUrl(urls, mode).catch(e => {
         toast(e.message, true);
-        Remote.openRemoteSheet({ title: 'Open from Link or Google Drive', accept: mode === 'photos' ? 'images' : 'all', multiple: true, onFiles: (fs) => (mode === 'photos' ? (Panels.openPhotos(), Panels.photosAdd(fs)) : openFiles(fs)) });
+        Remote.openRemoteSheet({ title: 'Link or Drive', accept: mode === 'photos' ? 'images' : 'all', multiple: true, onFiles: (fs) => (mode === 'photos' ? (Panels.openPhotos(), Panels.photosAdd(fs)) : openFiles(fs)) });
       });
     }
   })();
@@ -372,7 +373,7 @@ function showUpdateToast(version) {
       el('button', { type: 'button', class: 'ib sm', 'data-act': 'upd-dismiss', 'aria-label': 'Dismiss update notice', html: icon('close'), onclick: () => bar.remove() }));
     document.body.append(bar);
   }
-  bar.querySelector('.upd-msg').textContent = version ? `Update available (v${version})` : 'Update available — reload for latest';
+  bar.querySelector('.upd-msg').textContent = version ? `Update available (v${version})` : 'Update available';
 }
 async function checkUpdate() {
   try {
@@ -474,14 +475,18 @@ function showEmpty(on) {
 // while there is something to go back to; with nothing left, Back leaves the app as before.
 const tabBack = []; let backHeld = false;
 const pagesOver = () => narrow() && !$('#sidebar').hidden; // (the pages panel, dropped over the document on a phone)
-function canStepBack() { return !!document.querySelector('.cam [data-act="cam-close"]') || !$('#sheet').hidden || pagesOver() || !$('#tray').hidden || tabBack.length > 0; }
+const topmost = () => cmdUI?.isOpen() ? () => cmdUI.closePalette() : modalOpen() ? cancelModal : $('#zmenu') ? () => $('#zVal').click() : null; // (what lies over everything else, 3.14.0)
+const cmpOpen = () => document.querySelector('#cmp [aria-label="Close compare"]');
+function canStepBack() { return !!topmost() || !!cmpOpen() || !!document.querySelector('.cam [data-act="cam-close"]') || !$('#sheet').hidden || pagesOver() || !$('#tray').hidden || tabBack.length > 0; }
 function holdBack() { if (!backHeld && canStepBack()) { try { history.pushState({ pdfStudioBack: 1 }, ''); backHeld = true; } catch { } } }
 function initBack() {
   window.addEventListener('popstate', () => {
     if (!backHeld) return; backHeld = false;
-    const cam = document.querySelector('.cam [data-act="cam-close"]');
-    if (cam) cam.click();
+    const cam = document.querySelector('.cam [data-act="cam-close"]'), over = topmost();
+    if (over) over();
+    else if (cam) cam.click();
     else if (!$('#sheet').hidden) closeSheet();
+    else if (cmpOpen()) cmpOpen().click();
     else if (pagesOver()) toggleSidebar(false);
     else if (!$('#tray').hidden) closeTray();
     else if (tabBack.length) setTab(tabBack.pop(), true, true);
@@ -489,7 +494,7 @@ function initBack() {
     setTimeout(holdBack, 0);
   });
   const mo = new MutationObserver(() => holdBack());
-  mo.observe($('#sheet'), { attributes: true, attributeFilter: ['hidden'] }); mo.observe($('#tray'), { attributes: true, attributeFilter: ['hidden'] }); mo.observe($('#sidebar'), { attributes: true, attributeFilter: ['hidden'] });
+  for (const s of ['#modal', '#cmdPal', '#sheet']) mo.observe($(s), { attributes: true, attributeFilter: ['hidden'] }); mo.observe($('#main'), { childList: true }); mo.observe($('#tray'), { attributes: true, attributeFilter: ['hidden'] }); mo.observe($('#sidebar'), { attributes: true, attributeFilter: ['hidden'] });
   // on a phone only one of the two is open: the pages panel from the top, or a tab's tools from below
   new MutationObserver(() => { if (pagesOver()) closeTray(); }).observe($('#sidebar'), { attributes: true, attributeFilter: ['hidden'] });
   new MutationObserver(() => { if (!$('#tray').hidden && pagesOver()) toggleSidebar(false); }).observe($('#tray'), { attributes: true, attributeFilter: ['hidden'] }); mo.observe(document.body, { childList: true });
@@ -516,7 +521,7 @@ export function setTab(id, silent, fromBack) {
   if (!fromBack && curTab && curTab !== id && S.pages.length) { tabBack.push(curTab); if (tabBack.length > 12) tabBack.shift(); } // (the back gesture returns to it)
   const again = curTab === id && !$('#tray').hidden;
   curTab = id;
-  for (const b of $$('.tab')) b.setAttribute('aria-selected', String(b.dataset.tab === id));
+  for (const b of $$('.tab')) { b.setAttribute('aria-selected', String(b.dataset.tab === id)); b.tabIndex = b.dataset.tab === id ? 0 : -1; }
   const tab = TABS.find(t => t.id === id);
   const mk = (cls) => {
     const box = el('div', { class: cls }), tray = cls === 'tray-grid'; let seps = 0;
@@ -545,7 +550,7 @@ export function setTab(id, silent, fromBack) {
 function closeTray() { $('#tray').hidden = true; }
 async function goHome() {
   if (!S.pages.length) return;
-  if (S.dirty) { const ok = await modal('Back to the start screen', 'Close this document? Unsaved changes will be lost.', [{ label: 'Keep editing', value: false }, { label: 'Close it', value: true, danger: true }]); if (!ok) return; }
+  if (!await Panels.mayClose()) return;
   closeDocument();
 }
 async function renameDoc() {
@@ -592,7 +597,7 @@ export async function setTool(t) { if (t !== 'hand') Recover.prime(); // (the fi
   {
     const mp = $('#modePill');
     if (mp) {
-      const MODE_NAMES = { edittext: 'Edit text', highlight: 'Highlight', underline: 'Underline', strike: 'Strikeout', note: 'Note', ink: 'Draw', rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', callout: 'Callout', stamp: 'Stamp', text: 'Add text', whiteout: 'Whiteout', redact: 'Redact', link: 'Add link', crop: 'Crop', marker: 'Number', measure: 'Measure', sign: 'Signature', initials: 'Initials' };
+      const MODE_NAMES = { edittext: 'Edit text', highlight: 'Highlight', underline: 'Underline', strike: 'Strike', note: 'Note', ink: 'Draw', rect: 'Rectangle', ellipse: 'Circle', line: 'Line', arrow: 'Arrow', callout: 'Callout', stamp: 'Stamp', text: 'Add text', whiteout: 'Whiteout', redact: 'Redact', link: 'Add link', crop: 'Crop', marker: 'Number', measure: 'Measure', sign: 'Signature', initials: 'Initials' };
       const lbl = S.pages.length ? MODE_NAMES[t] : null;
       mp.hidden = !lbl;
       if (lbl) mp.querySelector('.mp-txt').textContent = lbl;
@@ -606,7 +611,7 @@ export async function setTool(t) { if (t !== 'hand') Recover.prime(); // (the fi
 }
 const INK = ['#111111', '#1b2a6b', '#1d4ed8', '#0b6b3a', '#b91c1c']; // signature ink: black, blue-black, blue, green, red (2.46.6)
 const STAMPC = ['#c0392b', '#1d4ed8', '#0b6b3a', '#6b4c00', '#111111'];
-const BANNER = { measure: 'Drag, or tap two points, to measure', marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw with your finger', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw an ellipse', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', callout: 'Drag to point an arrow, then type its label', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add ticks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
+const BANNER = { measure: 'Drag, or tap two points, to measure', marker: 'Tap to place numbers 1, 2, 3…', highlight: 'Drag across text to highlight', underline: 'Drag across text to underline', strike: 'Drag across text to strike out', note: 'Tap where the note goes', ink: 'Draw on the page', rect: 'Drag to draw a rectangle', ellipse: 'Drag to draw a circle', line: 'Drag to draw a line', arrow: 'Drag to draw an arrow', callout: 'Drag to point an arrow, then type its label', stamp: 'Tap where the stamp goes', text: 'Tap where the text goes', image: 'Choose an image', whiteout: 'Drag over what to hide', redact: 'Drag over what to remove permanently', crop: 'Drag the area to keep', sign: 'Tap where to sign', initials: 'Tap where your initials go', date: 'Tap where the date goes', check: 'Tap to add check marks', cross: 'Tap to add crosses', dot: 'Tap to add dots', ftext: 'Drag to add a text field', fmulti: 'Drag to add a text box field', fcheck: 'Tap to add a checkbox field', fdrop: 'Drag to add a dropdown field', fsig: 'Drag to add a signature field', edittext: 'Tap a line of text to change it' };
 // the hint shows in full for a few seconds (or until the first stroke), then shrinks to just its Done button
 let bannerT = 0, bannerFor = null;
 function updateBanner() {
@@ -656,16 +661,16 @@ export function parseLinkTarget(v, n) { // → { url } | { page } | { error }
   catch { return { error: `“${v}” is not a web address or a page number.` }; }
 }
 async function askLink(o, fresh) {
-  const cur = o.url || (o.toKey ? String(S.pages.findIndex(p => p.key === o.toKey) + 1 || '') : '');
+  let cur = o.url || (o.toKey ? String(S.pages.findIndex(p => p.key === o.toKey) + 1 || '') : ''), wrong = '';
   for (;;) {
-    const v = await promptText(fresh ? 'New link' : 'Change link', `Web address (e.g. example.com), email, or a page number 1–${S.pages.length}`, cur);
+    const v = await promptText(fresh ? 'New link' : 'Change link', `Web address (e.g. example.com), email, or a page number 1–${S.pages.length}`, cur, 'text', wrong);
     const e = S.pages.find(p => p.objs.includes(o));
     if (v == null) { if (fresh && e && !o.url && !o.toKey) { e.objs = e.objs.filter(x => x !== o); emit('objs', e.key); select(null, null); toast('No link added'); } return; }
     const r = parseLinkTarget(v, S.pages.length);
-    if (r.error) { toast(r.error, 'error'); continue; }
+    if (r.error) { wrong = r.error; cur = v; continue; }
     if (!e) return;
     checkpoint(); if (r.url) { o.url = r.url; delete o.toKey; } else { o.toKey = S.pages[r.page - 1].key; delete o.url; }
-    emit('objs', e.key); if (fresh) setTool('select'); else renderProps(); toast(linkLabel(o) + ' – click it now to follow, or in any PDF reader after you save (the dashed box is not printed)', 'ok'); return;
+    emit('objs', e.key); if (fresh) setTool('select'); else renderProps(); toast(linkLabel(o) + ' – click it now to follow, or in any PDF reader after you save (the dashed box is not printed)'); return;
   }
 }
 function mutateSel(fn, k, quiet = false) {
@@ -724,13 +729,13 @@ function renderPropsInner() {
     const curE = S.pages.find(x => x.key === V.selPage) || S.pages[V.current];
     const selN = curE ? curE.objs.filter(x => !x.base && !x.carried).length : 0;
     const n = V.selIds?.size || 0;
-    add(info(n >= 2 ? `${n} selected` : `Multi-select (${n} selected — tap annotations)`));
+    add(info(n >= 2 ? `${n} selected` : `Multi-select (${n} selected – tap items)`));
     if (curE && selN >= 2 && n < selN) {
-      add(el('button', { type: 'button', class: 'btn small', 'data-act': 'select-all-objs', title: `Select all ${selN} annotations on this page`, text: `Select all (${selN})`, onclick: () => { selectAllOnPage(curE.key); } }));
+      add(el('button', { type: 'button', class: 'btn small', 'data-act': 'select-all-objs', title: `Select all ${selN} items on this page`, text: `Select all (${selN})`, onclick: () => { selectAllOnPage(curE.key); } }));
     }
-    const alignBtn = (mode, label) => el('button', { type: 'button', class: 'btn small', 'data-align': mode, disabled: n < 2, title: n < 2 ? 'Select 2 or more annotations to align' : label, text: label, onclick: () => { if (alignSelected(mode)) toast(`Aligned ${n} items (${label.toLowerCase()}).`); } });
-    add(alignBtn('left', 'Align Left'), alignBtn('center', 'Align Center'), alignBtn('right', 'Align Right'),
-      alignBtn('top', 'Align Top'), alignBtn('middle', 'Align Middle'), alignBtn('bottom', 'Align Bottom'));
+    const alignBtn = (mode, label) => el('button', { type: 'button', class: 'btn small', 'data-align': mode, disabled: n < 2, title: n < 2 ? 'Select 2 or more items to align' : label, text: label, onclick: () => { if (alignSelected(mode)) toast(`Aligned ${n} items (${label.toLowerCase()}).`); } });
+    add(alignBtn('left', 'Align left'), alignBtn('center', 'Align center'), alignBtn('right', 'Align right'),
+      alignBtn('top', 'Align top'), alignBtn('middle', 'Align middle'), alignBtn('bottom', 'Align bottom'));
     if (n >= 1) add(btn('trash', `Delete ${n}`, () => { V.multiSelect = false; deleteSelected(); }, 'danger'));
     add(el('button', { type: 'button', class: 'btn small', 'data-act': 'multi-done', text: 'Done', onclick: () => { V.multiSelect = false; select(null, null); renderProps(); } }));
     pb.hidden = false; propEdges?.();
@@ -752,7 +757,7 @@ function renderPropsInner() {
       if (o.type === 'shape') add(el('label', { text: 'Fill' }), colorCtl(['#ffffff', ...STROKE.slice(0, 5)], o.fill, (c) => mutateSel(x => x.fill = c, 'f', true), true));
       add(range('Opacity', 0.1, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'));
       if (o.type === 'line') add(btn('arrow', o.arrow ? 'Arrow: on' : 'Arrow: off', () => mutateSel(x => x.arrow = !x.arrow, 'a')));
-      if (o.type !== 'ink') { const b = btn('rect', o.edge ? 'Edge: on' : 'Edge: off', () => mutateSel(x => { x.edge = x.edge ? undefined : edgeFor(x.color); }, 'e')); b.setAttribute('aria-pressed', String(!!o.edge)); b.title = 'A thin contrasting edge keeps the colour visible on any photo'; add(b); }
+      if (o.type !== 'ink') { const b = btn('rect', o.edge ? 'Edge: on' : 'Edge: off', () => mutateSel(x => { x.edge = x.edge ? undefined : edgeFor(x.color); }, 'e')); b.setAttribute('aria-pressed', String(!!o.edge)); b.title = 'A thin contrasting edge keeps the color visible on any photo'; add(b); }
       add(btn('comment', 'Comment', () => Panels.openNote(o, viewFor(V.selPage), false, true)));
     }
     if (o.description) descControls(add, o);
@@ -777,8 +782,8 @@ function renderPropsInner() {
       { const si = StateMod.standIn(o); if ((o.type === 'textedit' || o.type === 'text') && si && FAMILIES[o.family]?.doc) add(info(`This PDF's font has no ${o.bold || o.spans?.some(z => z.b) ? 'bold' : 'italic'} – those letters use a matching one instead: ${si} on screen${FAMILIES[FAMILIES[o.family].fallback]?.std ? `, ${(() => { const f = FAMILIES[FAMILIES[o.family].fallback], b = o.bold || o.spans?.some(z => z.b), i = o.italic || o.spans?.some(z => z.i); return f.std[(b ? 1 : 0) + (i ? 2 : 0)].replace(/-/g, ' ').replace('Oblique', 'Italic'); })()} in the saved file (same letter widths)` : ' and in the saved file'}. Bold letters are a little wider, so a paragraph may rewrap.`)); }
       { const pe = S.pages.find(p => p.key === V.selPage); if (o.type === 'textedit' && o.flow !== false && pe?.flowOver) add(info(pe.widenPast ? `The table runs ${pe.widenPast} pt past the page’s edge – ${pe.flowOver} line${pe.flowOver > 1 ? 's' : ''} marked red` : `${pe.flowOver} line${pe.flowOver > 1 ? 's' : ''} below no longer fit${pe.flowOver > 1 ? '' : 's'} (marked red)`, true)); }
       if (o.type === 'textedit' && !(o.rot || 0) && !o.moved && !o.onScan) { const b = btn('down', o.flow === false ? 'Text below: stays' : 'Text below: moves', () => mutateSel(x => { x.flow = x.flow === false ? undefined : false; }, 'flow' + Date.now())); b.setAttribute('data-act', 'flow-toggle'); b.setAttribute('aria-pressed', String(o.flow !== false)); b.title = 'When this text gets more or fewer lines, move the lines below it in the column down or up to match'; add(b); }
-      if (o.type === 'textedit' && o.line && !(o.rot || 0)) add(el('div', { class: 'grp line-up', role: 'group', 'aria-label': 'Line up on the old line' }, ...[['start', 'Start'], ['center', 'Centre'], ['end', 'End']].map(([k, l]) =>
-        el('button', { type: 'button', class: 'tg', style: 'padding:0 10px', 'data-place': k, 'aria-pressed': String(o.place === k), title: `Line the new text up with the ${k === 'center' ? 'centre' : k} of the old line`, text: l, onclick: () => mutateSel(x => { x.place = k; }, 'place' + Date.now()) }))));
+      if (o.type === 'textedit' && o.line && !(o.rot || 0)) add(el('div', { class: 'grp line-up', role: 'group', 'aria-label': 'Line up on the old line' }, ...[['start', 'Start'], ['center', 'Center'], ['end', 'End']].map(([k, l]) =>
+        el('button', { type: 'button', class: 'tg', style: 'padding:0 10px', 'data-place': k, 'aria-pressed': String(o.place === k), title: `Line the new text up with the ${k === 'center' ? 'center' : k} of the old line`, text: l, onclick: () => mutateSel(x => { x.place = k; }, 'place' + Date.now()) }))));
     }
     if (o.type === 'note') { add(colorCtl(HILITE, o.color, (c) => mutateSel(x => x.color = c, 'c', true), false)); add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%')); add(btn('edit', 'Open note', () => Panels.openNote(o, viewFor(V.selPage)))); }
     if (o.type === 'stamp') add(range('Opacity', 0.2, 1, 0.05, o.opacity ?? 1, (v) => mutateSel(x => x.opacity = v, 'op', true), v => Math.round(v * 100) + '%'));
@@ -850,11 +855,11 @@ function renderPropsInner() {
     const selectableN = peNow ? peNow.objs.filter(x => !x.base && !x.carried).length : 0;
     const layerable = !o.base && selectableN > 1;
     if (!o.base) {
-      add(el('button', { type: 'button', class: 'tg', 'data-act': 'multi-toggle', 'aria-pressed': String(!!V.multiSelect), title: 'Open Multi-select & Align bar (or Shift+click)', text: 'Multi-select', onclick: () => { V.multiSelect = true; renderProps(); } }));
+      add(el('button', { type: 'button', class: 'tg', 'data-act': 'multi-toggle', 'aria-pressed': String(!!V.multiSelect), title: 'Select several items to align them (or Shift+click)', text: 'Multi-select', onclick: () => { V.multiSelect = true; renderProps(); } }));
     }
     if (layerable) {
       add(
-        el('button', { type: 'button', class: 'btn small', 'data-act': 'select-all-objs', title: `Select all ${selectableN} annotations on this page to align or move together`, text: `Select all (${selectableN})`, onclick: () => { selectAllOnPage(V.selPage); } }),
+        el('button', { type: 'button', class: 'btn small', 'data-act': 'select-all-objs', title: `Select all ${selectableN} items on this page to align or move together`, text: `Select all (${selectableN})`, onclick: () => { selectAllOnPage(V.selPage); } }),
         btn('export', 'Front', () => { if (reorderSelected('front')) toast('Brought to front.'); }),
         btn('save', 'Back', () => { if (reorderSelected('back')) toast('Sent to back.'); })
       );
@@ -867,8 +872,8 @@ function renderPropsInner() {
     const curE = S.pages[V.current];
     const selN = curE ? curE.objs.filter(x => !x.base && !x.carried).length : 0;
     add(
-      el('button', { type: 'button', class: 'tg', 'data-act': 'multi-toggle', 'aria-pressed': String(!!V.multiSelect), title: 'Tap multiple annotations to select & align them (or Shift+click)', text: 'Multi-select', onclick: () => { V.multiSelect = true; renderProps(); } }),
-      el('button', { type: 'button', class: 'btn small', 'data-act': 'select-all-objs', disabled: selN < 2, title: selN < 2 ? 'Place 2 or more annotations on this page to select all & align' : `Select all ${selN} annotations on this page to align or move together`, text: selN > 0 ? `Select all (${selN})` : 'Select all', onclick: () => { if (curE) selectAllOnPage(curE.key); } }),
+      el('button', { type: 'button', class: 'tg', 'data-act': 'multi-toggle', 'aria-pressed': String(!!V.multiSelect), title: 'Tap several items to select & align them (or Shift+click)', text: 'Multi-select', onclick: () => { V.multiSelect = true; renderProps(); } }),
+      el('button', { type: 'button', class: 'btn small', 'data-act': 'select-all-objs', disabled: selN < 2, title: selN < 2 ? 'Place 2 or more items on this page to select all & align' : `Select all ${selN} items on this page to align or move together`, text: selN > 0 ? `Select all (${selN})` : 'Select all', onclick: () => { if (curE) selectAllOnPage(curE.key); } }),
       el('span', { class: 'info idle-hint', text: IDLE.select })
     );
     pb.hidden = false; propEdges?.(); return;
@@ -974,11 +979,11 @@ function textControls(add, o, set) {
     return b;
   };
   const ch = Panels.typingChoice();
-  const b = hold(el('button', { type: 'button', class: 'tg', text: 'B', 'aria-pressed': String(on('b')), 'aria-label': 'Bold', title: 'Bold — the words chosen, or the whole text', onclick: () => press('b') }));
-  const i = hold(el('button', { type: 'button', class: 'tg', html: '<i>I</i>', 'aria-pressed': String(on('i')), 'aria-label': 'Italic', title: 'Italic — the words chosen, or the whole text', onclick: () => press('i') }));
-  const u = hold(el('button', { type: 'button', class: 'tg', html: '<u>U</u>', 'data-act': 'text-u', 'aria-pressed': String(on('u')), 'aria-label': 'Underline', title: 'Underline — the words chosen, or the whole text (Ctrl+U)', onclick: () => press('u') }));
+  const b = hold(el('button', { type: 'button', class: 'tg', text: 'B', 'aria-pressed': String(on('b')), 'aria-label': 'Bold', title: 'Bold – the words chosen, or the whole text', onclick: () => press('b') }));
+  const i = hold(el('button', { type: 'button', class: 'tg', html: '<i>I</i>', 'aria-pressed': String(on('i')), 'aria-label': 'Italic', title: 'Italic – the words chosen, or the whole text', onclick: () => press('i') }));
+  const u = hold(el('button', { type: 'button', class: 'tg', html: '<u>U</u>', 'data-act': 'text-u', 'aria-pressed': String(on('u')), 'aria-label': 'Underline', title: 'Underline – the words chosen, or the whole text (Ctrl+U)', onclick: () => press('u') }));
   // superscript / subscript (2.46.9): the “th” of 4th, a footnote mark, the 2 of H₂O – on the letters chosen while typing
-  const scr = (k, html, label) => hold(el('button', { type: 'button', class: 'tg', html, 'data-act': 'text-' + k, 'aria-pressed': String(on(k)), 'aria-label': label, title: `${label} — choose the letters while typing (the “th” of 4th), or the whole text`, onclick: () => press(k) }));
+  const scr = (k, html, label) => hold(el('button', { type: 'button', class: 'tg', html, 'data-act': 'text-' + k, 'aria-pressed': String(on(k)), 'aria-label': label, title: `${label} – choose the letters while typing (the “th” of 4th), or the whole text`, onclick: () => press(k) }));
   const sup = scr('sup', '<span>x<sup>2</sup></span>', 'Superscript'), sub = scr('sub', '<span>x<sub>2</sub></span>', 'Subscript');
   const sw = hold(swatches(TEXTC, nearBlack(cc ? cc.v ?? '' : o.color), (c, live) => press('c', c, live)));
   add(fam, size, b, i, u, sup, sub, sw, Symbols.button({ hold: () => Panels.holdTyping(), open: () => { const t = V.selected && findObj(V.selPage, V.selected); if (t && (t.type === 'text' || t.type === 'textedit')) Panels.openText(t, viewFor(V.selPage)); } }));
@@ -1037,7 +1042,7 @@ function watchChoosers() {
   }, true);
 }
 async function askPassword(name, wrong) {
-  return promptText(wrong ? 'Incorrect password' : 'Password required', `“${name}” is protected. Enter its password to open it (it is used only on this device). Without the password the file stays shut — PDF Studio does not crack passwords.`, '', 'password');
+  return promptText(wrong ? 'Incorrect password' : 'Password required', `“${name}” is protected. Enter its password to open it (it is used only on this device). It cannot be opened without the password.`, '', 'password');
 }
 let docNo = 0, opening = 0; // which document is open: one closed (or replaced) while its file was still being read must not come back
 function startDoc(name, keepSheet) { // (Batch opens its files one after another behind its own panel, which stays: 1.7.1 – its progress, Stop and Download had gone)
@@ -1074,7 +1079,7 @@ function openMerge() {
           el('span', { class: 'mn', text: String(i + 1) }),
           el('span', { class: 'mt' }, el('span', { class: 'mname', text: f.name }), el('span', { class: 'msize', text: fmtBytes(f.size) })),
           b(`Move ${f.name} up`, 'up', i === 0, () => mv(-1), 'up'), b(`Move ${f.name} down`, 'down', i === mergeFiles.length - 1, () => mv(1), 'down'), b(`Remove ${f.name}`, 'close', false, () => { mergeFiles.splice(i, 1); draw(); }, 'del'));
-      }) : [el('li', { class: 'hint', text: 'No files yet — tap “Add PDFs” or drop files here.' })]));
+      }) : [el('li', { class: 'hint', text: 'No files yet – tap “Add PDFs” or drop files here.' })]));
       count.textContent = mergeFiles.length ? `${mergeFiles.length} file${mergeFiles.length > 1 ? 's' : ''}` : '';
       clearBtn.hidden = !mergeFiles.length;
       go.disabled = !mergeFiles.length;
@@ -1087,7 +1092,7 @@ function openMerge() {
     b.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); document.body.classList.remove('dragover'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) addFiles(fs); });
     const addBtn = el('button', { type: 'button', class: 'btn', 'data-merge': 'add', html: icon('insert') + '<span>Add PDFs</span>', onclick: () => pick.click() });
-    const linkBtn = el('button', { type: 'button', class: 'btn', 'data-merge': 'link', html: icon('link') + '<span>Link / Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Add to Merge from Link / Drive', accept: 'all', multiple: true, onFiles: (fs) => { addFiles(fs); openMerge(); }, onBack: () => openMerge() }) });
+    const linkBtn = el('button', { type: 'button', class: 'btn', 'data-merge': 'link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'all', multiple: true, onFiles: (fs) => { addFiles(fs); openMerge(); }, onBack: () => openMerge() }) });
     go.onclick = async () => {
       if (!mergeFiles.length) return;
       const chosen = [...mergeFiles];
@@ -1167,7 +1172,7 @@ export async function openFiles(files, handle) {
     const choice = await modal('Open files', `Add ${files.length === 1 ? '“' + files[0].name + '”' : files.length + ' files'} to the current document, or open ${files.length === 1 ? 'it' : 'them'} as a new document?`, [{ label: 'Cancel', value: null }, { label: 'Add to this one', value: 'append' }, { label: 'Open as new', value: 'new', primary: true }]);
     if (!choice) return;
     if (choice === 'append') { S.leftOut = [...(S.leftOut || []), ...files.flatMap(f => f.leftOut || [])]; return insertFiles(files, S.pages.length); }
-    if (S.dirty) { const ok = await modal('Unsaved changes', 'Discard the changes to the current document?', [{ label: 'Keep editing', value: false }, { label: 'Discard', value: true, danger: true }]); if (!ok) return; }
+    if (!await Panels.mayClose()) return;
   }
   startDoc(pdfs[0]?.name || 'Images.pdf');
   S.fileHandle = pdfs.length === 1 && !imgs.length ? handle || null : null;
@@ -1233,9 +1238,9 @@ export async function insertFiles(files, at, fresh) {
         import('./sign.js?v=3.13.1').then(async m => {
           const list = await m.checkSource(src); if (!list?.length) return;
           const bad = list.filter(r => m.standing(r) === 'bad').length, changed = !bad && list.some(r => m.standing(r) === 'changed'), by = list.length === 1 ? 'by ' + (list[0].name || 'someone') : list.length + ' signatures';
-          setTimeout(() => toast(bad ? `“${f.name}”: ${bad} of ${list.length} signature${list.length > 1 ? 's are' : ' is'} BROKEN – the file was changed after signing, or not all of it was signed. Fill & Sign → Check signatures.`
-            : changed ? `“${f.name}” is digitally signed (${by}), but it was CHANGED AFTER SIGNING. Fill & Sign → Check signatures.`
-              : `“${f.name}” is digitally signed (${by}) – unchanged since signing. Fill & Sign → Check signatures for details.`, bad || changed), 900);
+          setTimeout(() => (bad || changed ? notice : toast)(bad ? `“${f.name}”: ${bad} of ${list.length} signature${list.length > 1 ? 's are' : ' is'} not valid. The file was changed after signing, or not all of it was signed. See Fill & Sign → Check signatures.`
+            : changed ? `“${f.name}” is digitally signed (${by}), but it was changed after signing. See Fill & Sign → Check signatures.`
+              : `“${f.name}” is digitally signed (${by}) – unchanged since signing. Fill & Sign → Check signatures for details.`), 900);
         }).catch(() => { });
         src.checked.then(() => { if (src.encrypted === true) setTimeout(() => Panels.offerUnlock(src), 300); }); // after the pages show
       } catch (e) {
@@ -1363,11 +1368,14 @@ function initKeys() {
     // Ctrl+Z, Delete or the arrow keys
     const ae = document.activeElement, typing = (ae?.tagName === 'INPUT' && !/^(color|range|checkbox|radio|button|submit|reset|file|image)$/.test(ae.type)) || /^(TEXTAREA|SELECT)$/.test(ae?.tagName) || ae?.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
+    if (modalOpen() || !$('#busy').hidden) { if (mod && /^[bdfhkops]$/i.test(e.key)) e.preventDefault(); return; } // (a question or a running job: no key reaches the document behind it, 3.14.0)
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdUI?.isOpen() ? cmdUI.closePalette() : cmdUI?.openPalette(); return; }
     if (cmdUI?.isOpen()) return;
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openPicker(); return; }
     if (!typing && e.key === '?' && !mod && !e.altKey) { e.preventDefault(); cmdUI?.openShortcuts(); return; }
+    if (e.key === 'Escape' && !e.defaultPrevented && sheetOpen() && (!S.pages.length || $('#sheet').contains(ae))) { e.preventDefault(); closeSheet(); return; } // (also on the start screen, and while typing in the panel)
     if (!S.pages.length) return;
+    if (mod && e.key.toLowerCase() === 'p' && !e.shiftKey && !e.altKey) { e.preventDefault(); Panels.commitInline?.(); Panels.action('print'); return; }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); Panels.commitInline?.(); Panels.quickSave(); return; }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); Panels.action('search'); return; }
     if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); Panels.action('findreplace'); return; }
@@ -1376,7 +1384,7 @@ function initKeys() {
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
     if (mod && e.key.toLowerCase() === 'c' && V.selected && !window.getSelection?.()?.toString()) {
-      if (copySelected()) { e.preventDefault(); toast('Copied — press Ctrl+V on any page to paste.'); }
+      if (copySelected()) { e.preventDefault(); toast(`Copied. Press ${/Mac|iPhone|iPad/i.test(navigator.platform || '') ? '⌘V' : 'Ctrl+V'} on any page to paste.`); }
       return;
     }
     if (mod && e.key.toLowerCase() === 'v' && hasClipboard()) {
@@ -1403,7 +1411,7 @@ function initKeys() {
   {
     let dropDepth = 0;
     const ov = el('div', { id: 'dropOverlay', class: 'drop-overlay', hidden: '' },
-      el('div', { class: 'drop-card' }, el('strong', { text: 'Drop PDF or image to open' }), el('span', { text: 'Stays 100% on your device' })));
+      el('div', { class: 'drop-card' }, el('strong', { text: 'Drop files to open them' }), el('span', { text: 'It stays on this device' })));
     document.body.append(ov);
     window.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types?.includes('Files')) { dropDepth++; ov.hidden = false; } });
     window.addEventListener('dragleave', () => { dropDepth = Math.max(0, dropDepth - 1); if (!dropDepth) ov.hidden = true; });

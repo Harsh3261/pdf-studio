@@ -9,13 +9,13 @@ function syncHeaderBtn() {
   const b = $('#btnTheme'); if (!b) return;
   const light = current() === 'light';
   b.innerHTML = icon(light ? 'moon' : 'sun');
-  const next = light ? 'Switch to Dark mode' : 'Switch to Light mode';
+  const next = light ? 'Switch to dark' : 'Switch to light';
   b.title = next; b.setAttribute('aria-label', next);
 }
 export function apply() {
   const p = pref(), light = p === 'light' || (p === 'auto' && mq.matches);
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = light ? '#ffffff' : '#150d10';
+  const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = light ? '#ffffff' : '#2f161f';
   const sb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]'); if (sb) sb.content = light ? 'default' : 'black-translucent';
   syncHeaderBtn();
 }

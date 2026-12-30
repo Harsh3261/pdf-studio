@@ -1,7 +1,7 @@
 // Quick Command Palette (Ctrl/⌘+K) and Keyboard Shortcuts modal (?) for PDF Studio.
 import { $, el } from './lib.js?v=3.13.1';
 import { icon } from './icons.js?v=3.13.1';
-import { modal } from './ui.js?v=3.13.1';
+import { modal, keepTab } from './ui.js?v=3.13.1';
 
 const SYNONYMS = {
   '@ocr': 'searchable scan text reader tesseract recognise recognize read words',
@@ -23,7 +23,7 @@ const SYNONYMS = {
 
 export function initCommandUI(ctx) {
   const pal = $('#cmdPal'), inp = $('#cmdInput'), list = $('#cmdList');
-  let items = [], idx = 0;
+  let items = [], idx = 0, from = null;
 
   if ($('#btnCmd .cmd-ico')) $('#btnCmd .cmd-ico').innerHTML = icon('search');
   if ($('#cmdPalIco')) $('#cmdPalIco').innerHTML = icon('search');
@@ -79,7 +79,7 @@ export function initCommandUI(ctx) {
     const isLight = ctx.currentTheme() === 'light';
     out.push(
       { id: 'act:open', label: 'Open file…', sub: 'PDF, Word (.docx), Excel (.xlsx), CSV or images', tag: 'Ctrl+O', ic: 'open', kw: 'open file load pdf word excel image', run: ctx.open },
-      { id: 'act:theme', label: isLight ? 'Switch to Dark mode' : 'Switch to Light mode', sub: 'Change app appearance immediately', tag: 'Theme', ic: isLight ? 'moon' : 'sun', kw: 'theme dark light mode appearance color', run: ctx.toggleTheme },
+      { id: 'act:theme', label: isLight ? 'Switch to dark' : 'Switch to light', sub: 'Change how the app looks', tag: 'Theme', ic: isLight ? 'moon' : 'sun', kw: 'theme dark light mode appearance color', run: ctx.toggleTheme },
       { id: 'act:shortcuts', label: 'Keyboard shortcuts', sub: 'View all keyboard shortcuts', tag: '?', ic: 'kbd', kw: 'keyboard shortcuts help keys hotkeys', run: openShortcuts },
     );
     return out;
@@ -87,6 +87,7 @@ export function initCommandUI(ctx) {
 
   function markActive() {
     if (!list) return;
+    if (items[idx]) inp.setAttribute('aria-activedescendant', 'cmd-' + idx); else inp.removeAttribute('aria-activedescendant');
     [...list.children].forEach((node, i) => {
       const on = i === idx;
       node.classList.toggle('on', on);
@@ -103,26 +104,27 @@ export function initCommandUI(ctx) {
     items = terms.length ? all.filter(it => terms.every(t => it.kw.includes(t))) : all.filter(it => !it.typed);
     if (idx >= items.length) idx = 0;
     if (!items.length) {
-      list.replaceChildren(el('div', { class: 'cmd-empty', text: `No tools matching “${q}”.` }));
+      inp.removeAttribute('aria-activedescendant'); list.replaceChildren(el('div', { class: 'cmd-empty', role: 'status', text: `No tools matching “${q}”.` }));
       return;
     }
     list.replaceChildren(...items.map((it, i) => {
       const b = el('button', {
-        type: 'button',
+        type: 'button', id: 'cmd-' + i, tabindex: '-1',
         class: 'cmd-item' + (i === idx ? ' on' : ''),
         role: 'option',
         'aria-selected': String(i === idx),
         html: `${icon(it.ic)}<span class="cmd-t">${it.label}<span class="cmd-sub">${it.sub}</span></span><span class="cmd-tag">${it.tag}</span>`,
-        onclick: () => { closePalette(); it.run(); },
+        onclick: () => { closePalette(true); it.run(); },
       });
       b.addEventListener('pointerenter', () => { idx = i; markActive(); });
       return b;
     }));
+    markActive();
   }
 
   function openPalette() {
     if (!pal || !inp) return;
-    ctx.beforeOpen?.();
+    from = document.activeElement; ctx.beforeOpen?.();
     pal.hidden = false;
     inp.value = '';
     idx = 0;
@@ -130,29 +132,32 @@ export function initCommandUI(ctx) {
     requestAnimationFrame(() => inp.focus({ preventScroll: true }));
   }
 
-  function closePalette() {
+  function closePalette(ran) { // (ran: a tool was picked – it takes the keyboard itself)
     if (!pal || pal.hidden) return;
     pal.hidden = true;
+    if (ran !== true && from?.isConnected && from !== document.body && from.getClientRects().length && from.tagName === 'BUTTON') from.focus({ preventScroll: true });
   }
 
   function openShortcuts() {
     const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
     const m = isMac ? '⌘' : 'Ctrl';
     const rows = [
-      ['Quick command & tool search', `${m} + K`],
-      ['Open PDF / Word / Excel / image', `${m} + O`],
+      ['Search tools', `${m} + K`],
+      ['Open a file', `${m} + O`],
       ['Save PDF', `${m} + S`],
-      ['Search text in PDF', `${m} + F`],
-      ['Find & replace across PDF', `${m} + H`],
+      ['Print', `${m} + P`],
+      ['Search the text', `${m} + F`],
+      ['Find & replace', `${m} + H`],
       ['Undo / Redo', `${m} + Z / ${m} + Shift + Z`],
-      ['Copy / Paste item across pages', `${m} + C / ${m} + V`],
-      ['Paste screenshot / image from clipboard', `${m} + V`],
-      ['Multi-select annotations to align / move', 'Shift + Click'],
+      ['Copy / paste an item', `${m} + C / ${m} + V`],
+      ['Paste a picture', `${m} + V`],
+      ['Select several items to align or move', 'Shift + Click'],
       ['Duplicate selected item', `${m} + D`],
       ['Delete selected item', 'Delete / Backspace'],
       ['Nudge selected item (1 pt / 10 pt)', 'Arrows / Shift + Arrows'],
       ['Zoom in / out / Fit width', `${m} + + / - / 0`],
       ['Previous / Next page', 'PageUp / PageDown'],
+      ['Edit text: next line / open it', 'Down / Enter'],
       ['Close panel or cancel tool', 'Esc'],
       ['Show keyboard shortcuts', '?'],
     ];
@@ -163,14 +168,13 @@ export function initCommandUI(ctx) {
 
   if ($('#btnCmd')) $('#btnCmd').onclick = openPalette;
   if ($('#cmdClose')) $('#cmdClose').onclick = closePalette;
-  if (pal) pal.addEventListener('click', (e) => { if (e.target === pal) closePalette(); });
+  if (pal) { pal.addEventListener('click', (e) => { if (e.target === pal) closePalette(); }); pal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePalette(); } else keepTab(e, pal); }); }
   if (inp) {
     inp.addEventListener('input', () => { idx = 0; render(); });
     inp.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); closePalette(); return; }
       if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) { idx = (idx + 1) % items.length; markActive(); } return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { idx = (idx - 1 + items.length) % items.length; markActive(); } return; }
-      if (e.key === 'Enter') { e.preventDefault(); const pick = items[idx]; if (pick) { closePalette(); pick.run(); } }
+      if (e.key === 'Enter') { e.preventDefault(); const pick = items[idx]; if (pick) { closePalette(true); pick.run(); } }
     });
   }
 

@@ -97,7 +97,7 @@ async function run(mobile) {
   await p.waitForFunction(() => /Added/.test(document.querySelector('.uf-status')?.textContent || ''), null, { timeout: 20000 });
   const st = await p.textContent('.uf-status');
   ok(/Added DejaVu Serif Regular, DejaVu Serif Bold, DejaVu Serif Italic, TeX Gyre Heros Regular/.test(st), `${tag} 4 good files added: “${st.slice(0, 120)}…”`);
-  ok(/WOFF2/.test(st) && /\.ttc/.test(st) && /licence doesn’t allow embedding/.test(st) && /notes\.txt isn’t a font file/.test(st), `${tag} refused with a reason each: woff2, ttc, no-embedding licence, not a font`);
+  ok(/WOFF2/.test(st) && /\.ttc/.test(st) && /license doesn’t allow embedding/.test(st) && /notes\.txt isn’t a font file/.test(st), `${tag} refused with a reason each: woff2, ttc, no-embedding licence, not a font`);
   const rows = await p.$$eval('.uf-fam', rs => rs.map(r => r.querySelector('.uf-name').textContent + ': ' + [...r.querySelectorAll('.uf-face > span:first-child')].map(s => s.textContent).join(', ')));
   ok(rows.length === 2 && rows.includes('DejaVu Serif: Regular, Bold, Italic') && rows.includes('TeX Gyre Heros: Regular'), `${tag} list: ${rows.join(' | ')}`);
   await tap('#modalActions .primary'); await p.waitForTimeout(200);

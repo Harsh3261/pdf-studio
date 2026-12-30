@@ -31,7 +31,7 @@ async function run(mobile) {
   const tap = async (sel) => { const e = await p.waitForSelector(sel, { state: 'visible', timeout: 10000 }); await e.scrollIntoViewIfNeeded(); if (mobile) await e.tap(); else await e.click(); await p.waitForTimeout(150); };
   const tool = async (tab, t) => { await p.click(`.tab[data-tab="${tab}"]`); if (mobile) { if (await p.isHidden('#tray')) await p.click(`.tab[data-tab="${tab}"]`); await tap(`#tray .tool[data-t="${t}"]`); } else await tap(`#toolstrip .tool[data-t="${t}"]`); };
   const open = async (f) => { const nm = f.split('/').pop(); await p.setInputFiles('#fileOpen', f);
-    for (const lab of ['Open as new', 'Discard']) { const bt = await p.waitForSelector(`#modal:not([hidden]) #modalActions button:has-text("${lab}")`, { timeout: 2500 }).catch(() => null); if (bt) await bt.click(); }
+    for (const lab of ['Open as new', 'Close']) { const bt = await p.waitForSelector(`#modal:not([hidden]) #modalActions button:has-text("${lab}")`, { timeout: 2500 }).catch(() => null); if (bt) await bt.click(); }
     await p.waitForFunction((nm) => window.__pdfstudio.S.pages.length === 3 && window.__pdfstudio.S.fileName === nm, nm, { timeout: 20000 }); await p.waitForTimeout(500); };
   await p.goto(BASE); await p.waitForSelector('.tile');
   await open(`${OUT}/a.pdf`);

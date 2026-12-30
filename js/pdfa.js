@@ -116,12 +116,12 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   // ZapfDingbats nobody uses – are not in any page, and PDF/A asked for them to be embedded
   { const af = dictOf(look(cat.get(N('AcroForm')))); const fl = af ? look(af.get(N('Fields'))) : null; if (af && (!(fl instanceof PDFArray) || !fl.size())) cat.delete(N('AcroForm')); }
   // print (CMYK) colours turned into screen colours (sRGB) – as the viewer shows them – so no press colour profile is needed
-  onProgress?.('Turning print colours into screen colours…');
+  onProgress?.('Turning print colors into screen colors…');
   const { convertCmyk } = await import('./cmyk.js?v=3.13.1');
   const conv = await convertCmyk(doc);
   pruneUnreached(doc);
-  if (conv.converted) notes.push('Print (CMYK) colours were turned into screen colours (sRGB), as they look on screen – printed on a press, colours may differ slightly.');
-  onProgress?.('Checking colours, fonts and actions…');
+  if (conv.converted) notes.push('Print (CMYK) colors were turned into screen colors (sRGB), as they look on screen – printed on a press, colors may differ slightly.');
+  onProgress?.('Checking colors, fonts and actions…');
 
   // ---- every object: colours, images, graphics states ----
   const FORBID_S = new Set(['Launch', 'Sound', 'Movie', 'ResetForm', 'ImportData', 'JavaScript', 'Hide', 'Rendition', 'Trans', 'GoTo3DView', 'SetOCGState', 'SetState', 'NOP']), PAGE_GO = new Set(['NextPage', 'PrevPage', 'FirstPage', 'LastPage']);
@@ -181,7 +181,7 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
     cleanGS(dictOf(look(p.node.get(N('Resources')))));
   }
   for (const f of forms) { if (contentCMYK(f)) cmykAt.add(f); cleanGS(dictOf(look(f.dict.get(N('Resources'))))); }
-  if (cmykAt.size) refuse.push(`It uses CMYK (print) colours that could not be turned into screen colours here${onPages(cmykAt)}${conv.left.length ? `: ${conv.left.join('; ')}` : ''}. A PDF/A file with CMYK needs a printing-press colour profile, which this app does not have – export it from the program that made it, as PDF/A with sRGB.`);
+  if (cmykAt.size) refuse.push(`It uses CMYK (print) colors that could not be turned into screen colors here${onPages(cmykAt)}${conv.left.length ? `: ${conv.left.join('; ')}` : ''}. A PDF/A file with CMYK needs a printing-press color profile, which this app does not have – export it from the program that made it, as PDF/A with sRGB.`);
   // inline pictures inside the page text: "/I true" (interpolate) is not allowed either
   const contentRefs = new Set();
   for (const p of pages) { const c = p.node.get(N('Contents')); for (const r of c instanceof PDFArray ? c.asArray() : c ? [c] : []) if (r instanceof PDFRef) contentRefs.add(r); }
@@ -478,7 +478,7 @@ export async function selfCheck(bytes) {
     lexContent(t, { inline: (h0, h1) => { if (/\/(I|Interpolate)\s+true\b/.test(t.slice(h0, h1))) interp++; } });
   }
   chk(!interp, 'no picture set to be smoothed (Interpolate)');
-  chk(!cmyk, 'no CMYK colour without a CMYK output intent');
+  chk(!cmyk, 'no CMYK color without a CMYK output intent');
   chk(!js && !dictOf(look(cat.get(N('Names'))))?.has(N('JavaScript')), 'no JavaScript');
   chk(!dictOf(look(cat.get(N('Names'))))?.has(N('EmbeddedFiles')) && !cat.has(N('AF')), 'no attached files');
   chk(annOk, 'comments and links: printable, visible, with their own look');
@@ -492,7 +492,7 @@ export async function selfCheck(bytes) {
 export function openPdfA(onMake) {
   if (!S.pages.length) { toast('Open a PDF first.', true); return; }
   openSheet('Save as PDF/A (archive)', (b) => {
-    b.append(el('p', { class: 'hint', text: 'An archive copy (PDF/A-2b) that opens the same way for decades: every font embedded, an sRGB colour profile, archive metadata.' }));
+    b.append(el('p', { class: 'hint', text: 'An archive copy (PDF/A-2b) that opens the same way for decades: every font embedded, an sRGB color profile, archive metadata.' }));
     b.append(el('ul', { class: 'hint pdfa-list' }, ...['Comments and form fields are flattened into the page (they can no longer be edited).', 'Scripts, attached files and comments with no look of their own are taken out.', 'Fonts that were not embedded get their free twins (same widths).', 'Your open document is not changed.'].map(t => el('li', { text: t }))));
     const go = el('button', { type: 'button', class: 'btn primary', 'data-act': 'pdfa-make', text: 'Make PDF/A' });
     go.onclick = () => { closeSheet(true); onMake(); };

@@ -114,7 +114,7 @@ export async function convertCmyk(doc) {
     if (fam === 'ICCBased') { const s = look(a[1]); const n = s instanceof PDFStream ? look(s.dict.get(N('N')))?.asNumber?.() : null; return n === 4 ? { kind: 'cmyk', n: 4 } : { kind: 'other' }; }
     if ((fam === 'Separation' || fam === 'DeviceN') && spaceOf(a[2]).kind === 'cmyk') {
       const fn = pdfFunction(doc, a[3]); const n = fam === 'Separation' ? 1 : (look(a[1])?.asArray?.().length || 1);
-      return fn ? { kind: 'sep', n, fn } : { kind: 'other', why: 'a spot colour whose colour formula cannot be worked out here' };
+      return fn ? { kind: 'sep', n, fn } : { kind: 'other', why: 'a spot color whose color formula cannot be worked out here' };
     }
     if (fam === 'Indexed') { const base = spaceOf(a[1]); if (base.kind === 'cmyk' || base.kind === 'sep') return { kind: 'idx', arr: c, base }; }
     return { kind: 'other' };
@@ -187,7 +187,7 @@ export async function convertCmyk(doc) {
         const sp = op === 'sc' || op === 'scn' ? fill : stroke;
         if (sp.kind !== 'cmyk' && sp.kind !== 'sep') continue;
         const v = a.filter(x => typeof x === 'number' || (typeof x === 'string' && x !== '' && !isNaN(+x))).map(Number);
-        if (v.length !== sp.n) { left.add('a colour set in a way this conversion does not know'); continue; }
+        if (v.length !== sp.n) { left.add('a color set in a way this conversion does not know'); continue; }
         const rgb = toRgbOf(sp, v); edits.push({ start: o.start, end: o.end, text: `${rgb.map(fmt).join(' ')} ${op === 'sc' || op === 'scn' ? 'sc' : 'SC'}` }); converted++;
         continue;
       }
@@ -209,16 +209,16 @@ export async function convertCmyk(doc) {
     for (const [k, v] of csd.entries()) {
       const sp = spaceOf(v);
       if (sp.kind === 'cmyk' || sp.kind === 'sep') { csd.set(k, N('DeviceRGB')); converted++; }
-      else if (sp.kind === 'idx') { if (fixIndexed(look(v))) converted++; else left.add('an indexed CMYK colour table'); }
+      else if (sp.kind === 'idx') { if (fixIndexed(look(v))) converted++; else left.add('an indexed CMYK color table'); }
       else if (sp.why) left.add(sp.why);
     }
   }
   // ---- colour gradients, soft masks and transparency groups (3.13.0) ----
   const hex = (u) => { let t = ''; for (const v of u) t += v.toString(16).padStart(2, '0'); return PDFHexString.of(t); };
   const gradient = (sh) => {
-    const sp = spaceOf(sh.get(N('ColorSpace'))); if (sp.kind !== 'cmyk' && sp.kind !== 'sep') { if (sp.kind === 'idx') left.add('a colour gradient over a colour table'); return; }
+    const sp = spaceOf(sh.get(N('ColorSpace'))); if (sp.kind !== 'cmyk' && sp.kind !== 'sep') { if (sp.kind === 'idx') left.add('a color gradient over a color table'); return; }
     const f = look(sh.get(N('Function'))), fns = f ? (f instanceof PDFArray ? f.asArray() : [f]).map(x => pdfFunction(doc, x)) : [];
-    if (!fns.length || fns.some(x => !x) || look(sh.get(N('ShadingType')))?.asNumber?.() === 1) { left.add('a colour gradient in a form this conversion does not read'); return; }
+    if (!fns.length || fns.some(x => !x) || look(sh.get(N('ShadingType')))?.asNumber?.() === 1) { left.add('a color gradient in a form this conversion does not read'); return; }
     // the gradient's own colours, at 1024 steps: between two steps the print colours are mixed, not their screen colours
     const f0 = f instanceof PDFArray ? look(f.asArray()[0]) : f, dom = look(sh.get(N('Domain'))) || look((f0 instanceof PDFStream ? f0.dict : f0).get(N('Domain')));
     const [d0, d1] = dom instanceof PDFArray ? dom.asArray().map(v => look(v).asNumber()) : [0, 1], n = 1024, out = new Uint8Array(n * 3);
