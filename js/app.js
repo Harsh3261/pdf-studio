@@ -1273,7 +1273,7 @@ const realKind = async (f) => { const u = new Uint8Array(await f.slice(0, 12).ar
 // null: it says it is to be turned (it is drawn again, upright), or it is not whole
 function plainPng(u) {
   const v = new DataView(u.buffer, u.byteOffset, u.byteLength), keep = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT']), parts = [u.subarray(0, 8)];
-  for (let i = 8; i + 12 <= u.length;) { const n = v.getUint32(i), t = String.fromCharCode(...u.subarray(i + 4, i + 8)); if (i + 12 + n > u.length) return null; if (t === 'eXIf') { const e = new DataView(u.buffer, u.byteOffset + i + 8, n), le = e.getUint16(0) === 0x4949; try { const at = e.getUint32(4, le), c = e.getUint16(at, le); for (let k = 0; k < c; k++) if (e.getUint16(at + 2 + k * 12, le) === 0x112 && e.getUint16(at + 10 + k * 12, le) !== 1) return null; } catch { return null; } } if (keep.has(t)) parts.push(u.subarray(i, i + 12 + n)); i += 12 + n; if (t === 'IEND') return new Blob(parts, { type: 'image/png' }); }
+  for (let i = 8; i + 12 <= u.length;) { const n = v.getUint32(i), t = String.fromCharCode(...u.subarray(i + 4, i + 8)); if (i + 12 + n > u.length) return null; if (t === 'eXIf') { try { const e = new DataView(u.buffer, u.byteOffset + i + 8, n), le = e.getUint16(0) === 0x4949, at = e.getUint32(4, le), c = e.getUint16(at, le); for (let k = 0; k < c; k++) if (e.getUint16(at + 2 + k * 12, le) === 0x112 && e.getUint16(at + 10 + k * 12, le) !== 1) return null; } catch { return null; } } if (keep.has(t)) parts.push(u.subarray(i, i + 12 + n)); i += 12 + n; if (t === 'IEND') return new Blob(parts, { type: 'image/png' }); }
   return null;
 }
 export async function fileToAsset(file, maxDim = 3000, { thumb = 0 } = {}) {
