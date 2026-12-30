@@ -107,3 +107,7 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
   (pages cut out, straight, white), one step to undo, the work back after a reload.
 - `filters.mjs` – the clean-up filters measured on made-up pages: shadows, marker, stamp, pencil, shaded boxes, a picture on the page, lined paper (Notes), a blueprint, and a photo that is
   not a page. Release 3.11.0 fails half of it.
+- `audit-save.mjs` (3.13.0) – saving, redaction, protection, Compress and PDF/A: one check or more for every fault of the save audit
+  (inherited page entries, link addresses with a bracket, lines cut at a mark's edge, soft edges and rotation marks in Compress,
+  form letters, bookmarks, merged files, Sanitize, passwords, print colours …). It makes its own files; needs qpdf, poppler and
+  python3 with Pillow + pikepdf. Against 3.12.0 nearly every line fails. `node tests/audit-save.mjs http://localhost:8080/`.

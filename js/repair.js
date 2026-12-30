@@ -53,10 +53,19 @@ async function reconstruct(b) {
   if (!all.size) return null;
   let max = Math.max(...all.keys());
   const refOk = (v, key) => { const r = new RegExp('\\/' + key + '\\s+(\\d+)\\s+\\d+\\s+R').exec(v); return r && all.has(+r[1]) ? +r[1] : null; };
-  const cat = [...all].find(([, v]) => /\/Type\s*\/Catalog\b/.test(v) && refOk(v, 'Pages') != null && /\/Kids/.test(all.get(refOk(v, 'Pages'))));
-  let root, note = '';
   const patched = new Map(); // num → new body (written after the original bytes; the table points at the new copy)
   const dictOf = (body) => { const i = body.search(/\bstream\b/); return i < 0 ? [body, ''] : [body.slice(0, i), body.slice(i)]; };
+  { // /Type entries some writers leave out: put back, from the root down (3.13.0)
+    const roots = [...s.matchAll(/\/Root\s+(\d+)\s+\d+\s+R/g)], seen = new Set();
+    const name = (n, what) => {
+      let v = all.get(n); if (v == null || seen.has(n)) return; seen.add(n);
+      if (!/\/Type\s*\/(Catalog|Pages?)(?![a-zA-Z])/.test(v)) { v = v.replace('<<', `<< /Type /${what || (/\/Kids\s*\[/.test(v) ? 'Pages' : 'Page')}`); all.set(n, v); patched.set(n, v); }
+      for (const k of what ? [/\/Pages\s+(\d+)\s+\d+\s+R/.exec(v)?.[1]] : [...(/\/Kids\s*\[([^\]]*)\]/.exec(v)?.[1] || '').matchAll(/(\d+)\s+\d+\s+R/g)].map(m => m[1])) if (k) name(+k);
+    };
+    if (roots.length) name(+roots.at(-1)[1], 'Catalog');
+  }
+  const cat = [...all].find(([, v]) => /\/Type\s*\/Catalog\b/.test(v) && refOk(v, 'Pages') != null && /\/Kids/.test(all.get(refOk(v, 'Pages'))));
+  let root, note = '';
   let pagesNum = null;
   if (cat) root = cat[0];
   else {
