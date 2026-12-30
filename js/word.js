@@ -2,9 +2,9 @@
 // footers) and laid out into real PDF pages with real, searchable text in the bundled fonts that match Word's
 // (Calibri → Carlito, Cambria → Caladea, Arial → Arimo …). The other way, a PDF's lines are gathered into paragraphs
 // (size, bold / italic, alignment, the font's name) and written as a .docx; pages that are pictures go in as pictures.
-import { PL, fontkit, makeZip, pdfjsLib } from './lib.js?v=3.13.0';
-import { identifyFont } from './fontid.js?v=3.13.0';
-import { textRunsFor } from './save.js?v=3.13.0';
+import { PL, fontkit, makeZip, pdfjsLib } from './lib.js?v=3.13.1';
+import { identifyFont } from './fontid.js?v=3.13.1';
+import { textRunsFor } from './save.js?v=3.13.1';
 
 // ---------- zip ----------
 export async function readZip(bytes) {
@@ -569,7 +569,7 @@ async function imageOf(page, id) {
 // text comments written on the page (FreeText, made in other programs) as words of the page
 export async function withComments(tc, page) {
   const items = []; for (const a of await page.getAnnotations().catch(() => [])) {
-    const t = a.subtype === 'FreeText' && !a.hidden && a.contentsObj?.str; if (!t?.trim() || !a.rect) continue; const s = Math.min(24, Math.max(6, a.defaultAppearanceData?.fontSize || 10));
+    const t = a.subtype === 'FreeText' && !a.hidden ? a.contentsObj?.str : ''; if (!t?.trim() || !a.rect) continue; const s = Math.min(24, Math.max(6, a.defaultAppearanceData?.fontSize || 10));
     t.split(/\r\n?|\n/).forEach((str, k) => { if (str.trim()) items.push({ str, dir: 'ltr', width: Math.min(a.rect[2] - a.rect[0], str.length * s * 0.5), height: s, transform: [s, 0, 0, s, a.rect[0] + 2, a.rect[3] - s * (1 + 1.2 * k)], fontName: '', hasEOL: true }); });
   }
   return items.length ? { ...tc, items: [...tc.items, { str: '', dir: 'ltr', width: 0, height: 0, transform: [1, 0, 0, 1, 0, 0], fontName: '', hasEOL: true }, ...items] } : tc;
@@ -581,7 +581,7 @@ export const upright = (tc, page) => { if (!turned(page)) return tc; const u = u
 const toVp = (page, vp, b) => turned(page) ? [b[0] * vp.scale, vp.height - b[1] * vp.scale, b[2] * vp.scale, vp.height - b[3] * vp.scale] : vp.convertToViewportRectangle(b);
 // the pictures a page paints, with where they land (page space, y up); and the boxes of its lines / rules
 async function pageGraphics(page, m0 = [1, 0, 0, 1, 0, 0]) {
-  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.13.0');
+  const { OPS } = await import('../vendor/pdf.min.mjs?v=3.13.1');
   const ol = await page.getOperatorList(), out = [], paths = [];
   let m = m0; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
@@ -853,8 +853,8 @@ export function zonesOf(items, rules, PW) {
   const z = cut(items); void PW; return z.some(q => q.x.length > 1) ? z : null;
 }
 export async function pdfToDocx(pdfBytes, { onProgress, plain = false } = {}) { // plain: words, lists and tables only, in one plain font
-  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.13.0');
-  const { linesFromContent, readOrder } = await import('./state.js?v=3.13.0');
+  const { pdfjsLib, PDFJS_OPTS } = await import('./lib.js?v=3.13.1');
+  const { linesFromContent, readOrder } = await import('./state.js?v=3.13.1');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: pdfBytes.slice() }).promise;
   const media = [], warnings = [], body = [], extLinks = new Map();
   const linkRelId = (url) => { if (!extLinks.has(url)) extLinks.set(url, `rIdLink${extLinks.size + 1}`); return extLinks.get(url); };
