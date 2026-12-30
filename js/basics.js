@@ -102,12 +102,25 @@ export async function openPageSize() {
 
 // ---------------- copy text / save as .txt ----------------
 // Text of the document as it will be saved (your added text, edits and filled forms included), read back by pdf.js.
+// a line changed in the editor is written at the end of its page: read back, it goes where it stands – into its row, or under the line above it (3.13.0)
+function putBack(rows, mine) {
+  rows = rows.filter(r => r.some(i => i.str.trim())); const base = (r) => r.find(i => i.str.trim()), from = (r) => Math.min(...r.map(i => i.x)), to = (r) => Math.max(...r.map(i => i.x + i.w));
+  const own = rows.filter((r, k) => { const b = base(r); return k && mine.some(o => b.y > o.rect[1] - 1 && b.y < o.rect[3] + 1 && b.x > o.rect[0] - 3 && b.x < o.rect[2] + 3); }), rest = rows.filter(r => !own.includes(r)); if (!rest.length) return rows;
+  for (const r of own) {
+    const b = base(r), same = rest.find(q => Math.abs(base(q).y - b.y) < b.s * 0.3 && (from(q) > to(r) - 1 || to(q) < from(r) + 1 || q.length > 2));
+    if (same) { let k = same.findIndex(i => i.x > b.x); if (k < 0) k = same.length; const gap = (i) => i && !/^\s*$/.test(i.str) ? [{ ...b, str: ' ', w: 0 }] : []; same.splice(k, 0, ...gap(same[k - 1]), ...r, ...gap(same[k])); continue; }
+    let at = -1, best = Infinity; rest.forEach((q, k) => { const c = base(q), d = c.y - b.y; if (d > 0 && d <= best && from(q) < to(r) && to(q) > from(r)) { best = d; at = k; } }); rest.splice(at + 1, 0, r);
+  }
+  return rest;
+}
 export async function documentText(bytes, pages) {
+  const { withComments } = await import('./word.js?v=3.12.0');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes }).promise, out = [];
   try {
     for (const i of pages) {
-      const tc = await (await pdf.getPage(i + 1)).getTextContent();
-      const rows = [[]]; for (const it of tc.items) { if (it.str) rows.at(-1).push({ str: it.str, x: it.transform[4], w: it.width }); if (it.hasEOL) rows.push([]); }
+      const pg = await pdf.getPage(i + 1), tc = await withComments(await pg.getTextContent(), pg);
+      let rows = [[]]; for (const it of tc.items) { if (it.str) rows.at(-1).push({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, s: Math.hypot(it.transform[2], it.transform[3]) || 10 }); if (it.hasEOL) rows.push([]); }
+      const mine = (S.pages[i]?.objs || []).filter(o => o.type === 'textedit' && o.rect); if (mine.length) rows = putBack(rows, mine);
       out.push(rows.map(r => (isRTL(r.map(i => i.str).join('')) ? readOrder(r) : r).map(i => i.str).join('')).join('\n').replace(/[ \t]+\n/g, '\n').trim());
     }
   } finally { pdf.destroy(); }
@@ -119,7 +132,7 @@ export async function openCopyText(build) {
   const st = { scope: S.pages.length > 1 ? 'all' : 'this', pages: [] };
   busy('Reading the text…');
   let bytes = null;
-  try { const r = await build({ skipRedactConfirm: false, compress: null }); if (!r) return; bytes = r.bytes; }
+  try { const r = await build({ skipRedactConfirm: false, compress: null, flattenForms: true }); if (!r) return; bytes = r.bytes; }
   finally { busy(null); }
   const all = await documentText(bytes, S.pages.map((_, i) => i));
   openSheet('Copy text', (b) => {

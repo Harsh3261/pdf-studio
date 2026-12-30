@@ -34,6 +34,11 @@ async function docLines(pdf, onPage) {
   for (let i = 0; i < pdf.numPages; i++) {
     const page = await pdf.getPage(i + 1);
     const lines = linesFromContent(await page.getTextContent());
+    // (what is typed into form fields and text comments is not in the page's own text: a value changed there went unseen, 3.13.0)
+    for (const a of await page.getAnnotations().catch(() => [])) {
+      const t = a.hidden || a.password ? '' : a.subtype === 'Widget' ? (/^(Tx|Ch)$/.test(a.fieldType) ? [].concat(a.fieldValue ?? '').join(' ') : '') : a.subtype === 'FreeText' ? a.contentsObj?.str || '' : '';
+      const r = a.rect; if (t.trim() && r) t.split(/\r\n?|\n/).forEach((str, k) => { if (str.trim()) lines.push({ str, x: r[0], y: r[3] - 12 * (k + 1), w: r[2] - r[0], size: 10, angle: 1, rect: r.slice(), items: [] }); });
+    }
     const vp = page.getViewport({ scale: 1 });
     pages.push({ w: vp.width, h: vp.height, lines, view: page.view.slice(), rotate: page.rotate || 0 });
     page.cleanup();
@@ -65,7 +70,14 @@ function orderLike(a, b) {
   a.forEach((L, i) => { const k = key(L); by.has(k) ? by.get(k).push(i) : by.set(k, [i]); }); for (const L of b) nb.set(key(L), (nb.get(key(L)) || 0) + 1);
   const take = (j, i) => { rank[j] = i; taken.add(i); };
   b.forEach((L, j) => { const i = (by.get(key(L)) || []).find(x => !taken.has(x) && at(a[x], L)); if (i !== undefined) take(j, i); });
-  b.forEach((L, j) => { if (rank[j] >= 0) return; const k = key(L), c = by.get(k); if (c?.length === 1 && nb.get(k) === 1 && !taken.has(c[0])) take(j, c[0]); });
+  // (a line found elsewhere on the page: only when it kept its place among the others – two values that changed places in a table are a change, not another reading order, 3.13.0)
+  const cand = []; b.forEach((L, j) => { if (rank[j] >= 0) return; const k = key(L), c = by.get(k); if (c?.length === 1 && nb.get(k) === 1 && !taken.has(c[0])) cand.push([j, c[0]]); });
+  if (cand.length) {
+    const kept = []; rank.forEach((i, j) => { if (i >= 0) kept.push([j, i]); });
+    const turned = ([j, i], [m, n]) => { const L = b[j], M = b[m], P = a[i], Q = a[n], dy = L.y - M.y, ey = P.y - Q.y, dx = L.rect[0] - M.rect[0], ex = P.rect[0] - Q.rect[0]; return Math.abs(dy) > 2.5 && Math.abs(ey) > 2.5 && dy * ey < 0 || Math.abs(dy) <= 2.5 && Math.abs(ey) <= 2.5 && dx * ex < 0; };
+    const out = new Set(); cand.forEach((c, x) => { if (kept.some(q => turned(c, q)) || cand.some((q, y) => y !== x && turned(c, q))) out.add(x); });
+    cand.forEach((c, x) => { if (!out.has(x)) take(c[0], c[1]); });
+  }
   b.forEach((L, j) => { if (rank[j] >= 0) return; const i = a.findIndex((M, x) => !taken.has(x) && at(M, L)); if (i >= 0) take(j, i); });
   let last = -1, right = true; for (const r of rank) if (r >= 0) { if (r < last) { right = false; break; } last = r; } if (right) return null; // (already the same order)
   const runs = []; b.forEach((L, j) => { if (rank[j] >= 0 || !runs.length) runs.push({ r: rank[j], ls: [L] }); else runs.at(-1).ls.push(L); });
@@ -200,8 +212,8 @@ export function pairPages(A, B, nA, nB, regions, pagesA, pagesB) {
 }
 
 // ---------- pictures: render, overlay, visual differences ----------
-async function renderTo(pdf, i, scale, W, H) {
-  const page = await pdf.getPage(i + 1), vp = page.getViewport({ scale });
+async function renderTo(pdf, i, scale, W, H, x = 0, y = 0) { // (x, y: where the part begins, in points from the page's top left)
+  const page = await pdf.getPage(i + 1), vp = page.getViewport({ scale, offsetX: -x * scale, offsetY: -y * scale });
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   await page.render({ canvasContext: g, viewport: vp, intent: 'print', annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
@@ -217,9 +229,28 @@ export async function overlayPair(pa, pb, ia, ib, targetW) {
   const ra = pa ? await renderTo(pa, ia, scale, W, H) : null, rb = pb ? await renderTo(pb, ib, scale, W, H) : null;
   return { W, H, scale, ra, rb };
 }
+// a page that holds more than words and rules (drawn letters, a drawing, a scan) looked at closely, 3.2 px to a point: at the coarse look's 1 px a 5 made an 8 is
+// two pixels or none. A large sheet goes in parts, each no larger than a phone can hold (3.13.0).
+async function closeLook(pa, pb, ia, ib, boxes, tick) {
+  const da = (await pa.getPage(ia + 1)).getViewport({ scale: 1 }), db = (await pb.getPage(ib + 1)).getViewport({ scale: 1 }), wPt = Math.max(da.width, db.width), hPt = Math.max(da.height, db.height), s = 3.2, cap = isIOS ? 5e6 : 1.1e7, out = [];
+  let nx = 1, ny = 1; while ((wPt / nx + 8) * (hPt / ny + 8) * s * s > cap) wPt / nx > hPt / ny ? nx++ : ny++;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (!await tick(j * nx + i + 1, nx * ny)) return null;
+    const x = Math.max(0, i * wPt / nx - 4), y = Math.max(0, j * hPt / ny - 4), w = Math.min(wPt, (i + 1) * wPt / nx + 4) - x, h = Math.min(hPt, (j + 1) * hPt / ny + 4) - y, W = Math.round(w * s), H = Math.round(h * s);
+    const ra = await renderTo(pa, ia, s, W, H, x, y), rb = await renderTo(pb, ib, s, W, H, x, y), vd = visualDiff(ra, rb, W, H, boxes(ra.vp, rb.vp), 'close'); freeCanvas(ra.c); freeCanvas(rb.c);
+    for (const r of vd.regions) out.push([(x + r[0] * w) / wPt, (y + r[1] * h) / hPt, (x + r[2] * w) / wPt, (y + r[3] * h) / hPt]);
+  }
+  return out;
+}
+// areas that touch are one
+function joined(list) {
+  const out = []; for (let r of list) { for (let k = out.length - 1; k >= 0; k--) { const q = out[k]; if (r[0] <= q[2] && r[2] >= q[0] && r[1] <= q[3] && r[3] >= q[1]) { r = [Math.min(r[0], q[0]), Math.min(r[1], q[1]), Math.max(r[2], q[2]), Math.max(r[3], q[3])]; out.splice(k, 1); k = out.length; } } out.push(r); }
+  return out;
+}
 const lum = (d, k) => 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
 // masks of ink (darker than paper), a 1-pixel tolerance so anti-aliasing is not a "change", and changed regions
-export function visualDiff(ra, rb, W, H, ignore = []) {
+export function visualDiff(ra, rb, W, H, ignore = [], look = '') { // look: 'whole' – colours too, and is there more than words and rules; 'close' – small print
+  const colour = look === 'whole', least = look === 'close' ? 3 : 4, few = look === 'close' ? 5 : 12;
   const da = ra ? ra.c.getContext('2d').getImageData(0, 0, W, H).data : null, db = rb ? rb.c.getContext('2d').getImageData(0, 0, W, H).data : null;
   const N = W * H, ia = new Uint8Array(N), ib = new Uint8Array(N);
   for (let p = 0, k = 0; p < N; p++, k += 4) { if (da && lum(da, k) < 200) ia[p] = 1; if (db && lum(db, k) < 200) ib[p] = 1; }
@@ -230,13 +261,27 @@ export function visualDiff(ra, rb, W, H, ignore = []) {
   for (let p = 0; p < N; p++) {
     if (ia[p] && !xb[p]) { kind[p] = 2; onlyA++; } else if (ib[p] && !xa[p]) { kind[p] = 3; onlyB++; } else if (ia[p] || ib[p]) kind[p] = 1;
   }
+  // a colour alone: a highlight or a shaded box (paler than ink, so not seen above) away from any ink; words in another colour (red, green, blue ink that has none of its kind near it in the other version)
+  const tinted = new Uint8Array(N);
+  if (colour && da && db) {
+    for (let p = 0, k = 0; p < N; p++, k += 4) if (!xa[p] && !xb[p] && Math.max(Math.abs(da[k] - db[k]), Math.abs(da[k + 1] - db[k + 1]), Math.abs(da[k + 2] - db[k + 2])) > 60) tinted[p] = 1;
+    const kindOf = (d, m) => { const o = new Uint8Array(N); let n = 0; for (let p = 0, k = 0; p < N; p++, k += 4) if (m[p]) { const r = d[k], g = d[k + 1], b = d[k + 2], mx = Math.max(r, g, b); if (mx - Math.min(r, g, b) > 90) { o[p] = mx === r ? 1 : mx === g ? 2 : 3; n++; } } o.n = n; return o; };
+    const ca = kindOf(da, ia), cb = kindOf(db, ib), near = (o, p, c) => { const x = p % W; for (let dy = -W; dy <= W; dy += W) for (let dx = -1; dx <= 1; dx++) if (x + dx >= 0 && x + dx < W && o[p + dy + dx] === c) return true; return false; };
+    if (ca.n || cb.n) for (let p = 0; p < N; p++) if (ca[p] && xb[p] && !near(cb, p, ca[p]) || cb[p] && xa[p] && !near(ca, p, cb[p])) tinted[p] = 1;
+  }
   // changed regions: 12-px cells with enough changed pixels, joined with their neighbours
   // (text is compared word by word, so pixels inside words – changed, moved or not – don't make a "changed area")
   const skip = new Uint8Array(N);
   for (const [x0, y0, x1, y1] of ignore) for (let y = Math.max(0, Math.floor(y0)); y < Math.min(H, Math.ceil(y1)); y++) skip.fill(1, y * W + Math.max(0, Math.floor(x0)), y * W + Math.min(W, Math.ceil(x1)));
+  // is there anything besides the words and straight rules? (ink outside the words' boxes that is no part of a long level or upright line)
+  let loose = 0; if (colour) {
+    const ink = new Uint8Array(N); for (let p = 0; p < N; p++) if ((ia[p] || ib[p]) && !skip[p]) ink[p] = 1;
+    const strike = (n, m, at) => { for (let a = 0; a < n; a++) for (let b = 0, from = -1; b <= m; b++) { const on = b < m && ink[at(a, b)]; if (on && from < 0) from = b; else if (!on && from >= 0) { if (b - from >= 24) for (let c = from; c < b; c++) ink[at(a, c)] |= 2; from = -1; } } };
+    strike(H, W, (y, x) => y * W + x); strike(W, H, (x, y) => y * W + x); for (let p = 0; p < N; p++) if (ink[p] === 1) loose++;
+  }
   const C = 12, cw = Math.ceil(W / C), ch = Math.ceil(H / C), cell = new Uint16Array(cw * ch);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (kind[y * W + x] >= 2 && !skip[y * W + x]) cell[((y / C) | 0) * cw + ((x / C) | 0)]++;
-  const on = new Uint8Array(cw * ch); for (let k = 0; k < on.length; k++) on[k] = cell[k] >= 4 ? 1 : 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (kind[y * W + x] >= 2 && !skip[y * W + x] || tinted[y * W + x]) cell[((y / C) | 0) * cw + ((x / C) | 0)]++;
+  const on = new Uint8Array(cw * ch); for (let k = 0; k < on.length; k++) on[k] = cell[k] >= least ? 1 : 0;
   const seen = new Uint8Array(cw * ch), regions = [];
   for (let k = 0; k < on.length; k++) {
     if (!on[k] || seen[k]) continue;
@@ -246,9 +291,9 @@ export function visualDiff(ra, rb, W, H, ignore = []) {
       x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue; const nk = ny * cw + nx; if (on[nk] && !seen[nk]) { seen[nk] = 1; st.push(nk); } }
     }
-    if (px >= 12) regions.push([x0 * C / W, y0 * C / H, Math.min(W, (x1 + 1) * C) / W, Math.min(H, (y1 + 1) * C) / H]);
+    if (px >= few) regions.push([x0 * C / W, y0 * C / H, Math.min(W, (x1 + 1) * C) / W, Math.min(H, (y1 + 1) * C) / H]);
   }
-  return { kind, onlyA, onlyB, regions, da, db };
+  return { kind, onlyA, onlyB, regions, da, db, loose };
 }
 // paint the overlay: grey where both have ink, red only-old, blue only-new (darkness kept, so text stays readable)
 export function paintOverlay(ctx, ra, rb, W, H, vd) {
@@ -296,12 +341,15 @@ export async function compareDocs(oldBytes, newBytes, { progress = () => { }, st
     progress(`Comparing the pictures… page ${k + 1} of ${pairs.length}`);
     if (pr.a === null || pr.b === null) { pr.visual = []; continue; }
     const r = await overlayPair(pa, pb, pr.a, pr.b, analysisW);
-    const ign = [];
-    const boxesOf = (words, pg, vp) => { for (const w of words) w.boxes.forEach((bx, bi) => { if ((w.pages ? w.pages[bi > 0 ? 1 : 0] : w.p) !== pg) return; const q = vp.convertToViewportRectangle(bx); ign.push([Math.min(q[0], q[2]) - 3, Math.min(q[1], q[3]) - 3, Math.max(q[0], q[2]) + 3, Math.max(q[1], q[3]) + 3]); }); };
-    boxesOf(A.byPage[pr.a] || [], pr.a, r.ra.vp); boxesOf(B.byPage[pr.b] || [], pr.b, r.rb.vp);
-    const vd = visualDiff(r.ra, r.rb, r.W, r.H, ign);
-    pr.visual = vd.regions; pr.ink = [vd.onlyA, vd.onlyB];
+    const boxesOf = (ign, words, pg, vp) => { for (const w of words) w.boxes.forEach((bx, bi) => { if ((w.pages ? w.pages[bi > 0 ? 1 : 0] : w.p) !== pg) return; const q = vp.convertToViewportRectangle(bx); ign.push([Math.min(q[0], q[2]) - 3, Math.min(q[1], q[3]) - 3, Math.max(q[0], q[2]) + 3, Math.max(q[1], q[3]) + 3]); }); };
+    const boxes = (va, vb) => { const ign = []; boxesOf(ign, A.byPage[pr.a] || [], pr.a, va); boxesOf(ign, B.byPage[pr.b] || [], pr.b, vb); return ign; };
+    const vd = visualDiff(r.ra, r.rb, r.W, r.H, boxes(r.ra.vp, r.rb.vp), 'whole');
+    pr.visual = vd.regions; pr.ink = [vd.onlyA, vd.onlyB]; pr.shift = vd.onlyA + vd.onlyB > 40;
     freeCanvas(r.ra.c); freeCanvas(r.rb.c);
+    if (vd.loose > 12) {
+      const more = await closeLook(pa, pb, pr.a, pr.b, boxes, async (n, of) => { progress(`Comparing the pictures closely… page ${k + 1} of ${pairs.length}${of > 1 ? `, part ${n} of ${of}` : ''}`); await new Promise(f => setTimeout(f, 0)); return !stop(); });
+      if (!more) return null; pr.visual = joined([...vd.regions, ...more]);
+    }
   }
   // each change is shown with its page pair: a deletion with the older page it came from, others with the newer page
   for (const c of changes) {
@@ -321,7 +369,15 @@ export function summaryText(R) {
   if (n.pagesAdded) parts.push(`${n.pagesAdded} page${n.pagesAdded > 1 ? 's' : ''} added`);
   if (n.pagesRemoved) parts.push(`${n.pagesRemoved} page${n.pagesRemoved > 1 ? 's' : ''} removed`);
   if (n.visual) parts.push(`${n.visual} page${n.visual > 1 ? 's' : ''} with drawing or picture changes only`);
-  return parts.length ? parts.join(' · ') : 'No differences found – the text and the pages look the same.';
+  if (parts.length) return parts.join(' · ');
+  const shifted = R.pairs.filter(p => p.shift).length;
+  return shifted ? `No changed words or drawings. On ${shifted} page${shifted > 1 ? 's' : ''} the same text stands in another place.` : 'No differences found.';
+}
+// what the result stands on – a clean one is relied upon
+export function comparedText(R) {
+  const both = R.pairs.filter(p => p.a !== null && p.b !== null), bare = both.filter(p => !R.A.pages[p.a].words || !R.B.pages[p.b].words).map(p => p.b + 1), n = R.B.words.length;
+  const list = (l) => l.length > 8 ? `${l.length} pages have` : l.length > 1 ? `Pages ${l.slice(0, -1).join(', ')} and ${l.at(-1)} have` : `Page ${l[0]} has`;
+  return `Compared: ${both.length} page${both.length === 1 ? '' : 's'}, ${n ? `every word (${n.toLocaleString()}, with form fields and text comments) and ` : ''}the picture of each page.${bare.length ? ` ${list(bare)} no text (a scan, a picture or drawn letters): only the picture was compared there.` : ''} Notes, attachments and hidden layers are not compared.`;
 }
 
 // "Compare" (View tab): pick the other version, then the results screen
@@ -399,7 +455,7 @@ function showResults(ui) {
   const markBtn = el('button', { type: 'button', class: 'btn', 'data-act': 'cmp-mark', 'aria-label': `Add the changes to this (${R.mineIs === 'new' ? 'newer' : 'older'}) PDF as comments`, title: `Add the changes to this (${R.mineIs === 'new' ? 'newer' : 'older'}) PDF as comments`, html: icon('comment') + '<span>Add as comments</span>', onclick: () => addComments() });
   const work = ui.root.querySelector('.cmp-work');
   work.replaceWith(el('div', { class: 'cmp-body' },
-    el('div', { class: 'cmp-sum' }, el('div', { class: 'cmp-files', text: `Older: ${R.names[0]} (${R.pa.numPages} p) → Newer: ${R.names[1]} (${R.pb.numPages} p)` }), el('div', { class: 'cmp-count', 'data-cmp': 'summary', text: summaryText(R) })),
+    el('div', { class: 'cmp-sum' }, el('div', { class: 'cmp-files', text: `Older: ${R.names[0]} (${R.pa.numPages} p) → Newer: ${R.names[1]} (${R.pb.numPages} p)` }), el('div', { class: 'cmp-count', 'data-cmp': 'summary', text: summaryText(R) }), el('div', { class: 'cmp-files', 'data-cmp': 'what', text: comparedText(R) })),
     el('div', { class: 'cmp-bar' }, prev, label, next, modes, zoomBtn, el('label', { class: 'chk' }, onlyBox, el('span', { text: 'Changed only' }))),
     legend, view,
     el('div', { class: 'cmp-side' }, el('div', { class: 'lbl', text: n.text ? `Text changes (${n.text})` : 'Text changes' }), list),
@@ -533,7 +589,7 @@ export async function reportBytes(R = st, onPage = () => { }) {
   text(`Older version: ${R.names[0]} (${R.pa.numPages} page${R.pa.numPages > 1 ? 's' : ''})`, { size: 11 });
   text(`Newer version: ${R.names[1]} (${R.pb.numPages} page${R.pb.numPages > 1 ? 's' : ''})`, { size: 11 });
   text(`Compared ${R.at.toLocaleString()} with PDF Studio, on the device.`, { size: 9, color: dim, gap: 10 });
-  text(summaryText(R), { f: FB, size: 12, gap: 8 });
+  text(summaryText(R), { f: FB, size: 12, gap: 6 }); text(comparedText(R), { size: 9, color: dim, gap: 4 });
   // legend
   y -= 4; for (const [c, l] of [[red, 'only in the older version'], [blue, 'only in the newer version'], [PL.rgb(0.55, 0.55, 0.55), 'in both']]) { page.drawRectangle({ x: M, y: y - 10, width: 14, height: 10, color: c }); page.drawText(l, { x: M + 20, y: y - 9.5, size: 10, font: F, color: ink }); y -= 16; }
   y -= 8;

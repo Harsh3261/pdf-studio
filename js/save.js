@@ -1279,7 +1279,7 @@ export async function renderImages(bytes, indices, dpi, type, onPage) {
       const v1 = page.getViewport({ scale: 1 });
       scale = capScale(v1.width, v1.height, scale);
       const vp = page.getViewport({ scale });
-      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width - 0.01); c.height = Math.ceil(vp.height - 0.01); if (scale < dpi / 72 * 0.99) (out.less ??= []).push([i, Math.round(scale * 72)]); // (792 × 150 / 72 is a hair over 1650: one white row too many)
       const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
       out.push(await canvasToBytes(c, type, 0.9));
