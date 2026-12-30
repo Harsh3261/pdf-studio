@@ -990,7 +990,7 @@ function textControls(add, o, set) {
 // page kept the focus) → the same offer, closed again if the window does come.
 const PLAIN_KEY = 'pdfstudio.plainOpen';
 let fsPickerOff = (() => { try { return localStorage.getItem(PLAIN_KEY) === '1'; } catch { return false; } })();
-const OPEN_TYPES = [{ description: 'PDF, Word, Excel or CSV', accept: { 'application/pdf': ['.pdf'], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx', '.xlsm'], 'text/csv': ['.csv'] } }];
+const OPEN_TYPES = [{ description: 'PDF, Word, Excel or CSV', accept: { 'application/pdf': ['.pdf'], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx', '.docm', '.dotx'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx', '.xlsm', '.xltx'], 'text/csv': ['.csv'] } }];
 function offerPlainOpen(why) {
   return modal('Choose a file', `${why} Use the browser's own file chooser instead – from now on Open goes to it straight away.`, [
     { label: 'Cancel', value: null, act: 'open-plain-cancel' },
@@ -1047,7 +1047,7 @@ function startDoc(name, keepSheet) { // (Batch opens its files one after another
   for (const e of S.pages) { if (e.look?.src) oldAssets.add(e.look.src); if (e.look?.frame) oldAssets.add(e.look.frame.id); }
   for (const id of oldAssets) { const a = S.assets.get(id); if (a?.url?.startsWith('blob:')) URL.revokeObjectURL(a.url); S.assets.delete(id); }
   docNo++; Flow.forget(); Recover.begin();
-  S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.marks = {}; S.bookmarks = undefined; S.bmEdited = false; S.docInfo = null; S.fileName = name; S.fileHandle = null; S.dirty = false;
+  S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.marks = {}; S.bookmarks = undefined; S.bmEdited = false; S.docInfo = null; S.leftOut = null; S.fileName = name; S.fileHandle = null; S.dirty = false;
   resetCaches(); clearHistory(); select(null, null);
   V.hits = []; V.fit = 'width'; V.current = 0; V.lastW = V.scroller.clientWidth;
 }
@@ -1056,7 +1056,7 @@ let mergeFiles = [];
 function openMerge() {
   openSheet('Merge PDFs', (b) => {
     b.append(el('p', { class: 'hint', text: 'Add two or more PDFs (or images, Word, Excel), put them in order, then merge them into one PDF.' }));
-    const pick = el('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,.pdf,image/*,.docx,.xlsx,.csv', 'data-merge': 'input' });
+    const pick = el('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,.pdf,image/*,.docx,.docm,.dotx,.xlsx,.xlsm,.xltx,.csv', 'data-merge': 'input' });
     const count = el('span', { class: 'merge-count' });
     const list = el('ul', { class: 'batch-files', 'data-merge': 'files' });
     const clearBtn = el('button', { type: 'button', class: 'btn', text: 'Clear', hidden: true, onclick: () => { mergeFiles = []; draw(); } });
@@ -1109,7 +1109,7 @@ async function excelStart() {
   else if (w === 'toexcel') { if (S.pages.length) Panels.exportExcel(); else { pendingIntent = 'excel'; openPicker(); } }
 }
 // a spreadsheet (.xlsx / .csv) → its PDF, laid out here (then opened like any PDF)
-const isSheetFile = (f) => /\.(xlsx|xlsm|csv|xls)$/i.test(f.name) || /spreadsheetml|text\/csv/.test(f.type);
+const isSheetFile = (f) => /\.(xlsx|xlsm|xltx|xltm|csv|xls)$/i.test(f.name) || /spreadsheetml|text\/csv/.test(f.type);
 async function excelToPdfFiles(files) {
   const out = [];
   for (const f of files) {
@@ -1118,11 +1118,11 @@ async function excelToPdfFiles(files) {
     busy(`Making a PDF from “${f.name}”…`);
     try {
       const X = await import('./xlpdf.js?v=3.12.0');
-      const base = f.name.replace(/\.(xlsx|xlsm|csv)$/i, '');
+      const base = f.name.replace(/\.(xlsx|xlsm|xltx|xltm|csv)$/i, '');
       let r;
-      if (/\.csv$/i.test(f.name) || /text\/csv/.test(f.type)) { const { readCsv } = await import('./xlsx.js?v=3.12.0'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(await readFile(f)), { raw: true }), onProgress: (m) => busy(m) }); }
+      if (/\.csv$/i.test(f.name) || /text\/csv/.test(f.type)) { const { readCsv, csvText } = await import('./xlsx.js?v=3.12.0'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(csvText(await readFile(f)), { raw: true }), onProgress: (m) => busy(m) }); }
       else r = await X.xlsxToPdf(await readFile(f), { name: base, onProgress: (m) => busy(m) });
-      out.push(new File([r.bytes], base + '.pdf', { type: 'application/pdf' }));
+      out.push(Object.assign(new File([r.bytes], base + '.pdf', { type: 'application/pdf' }), { leftOut: r.warnings }));
       const sh = r.sheets.filter(x => x.pages);
       const how = sh.map(x => `“${x.name}” ${x.pages} page${x.pages > 1 ? 's' : ''}${x.landscape ? ', landscape' : ''}${x.scale < 100 ? `, fitted at ${x.scale}%` : ''}${x.bands > 1 ? `, ${x.bands} pages wide` : ''}${x.widened ? `, ${x.widened} column${x.widened > 1 ? 's' : ''} widened to fit` : ''}${x.grid ? ', gridlines added (the sheet has no borders)' : ''}`).join('; ');
       const empty = r.sheets.filter(x => x.empty).map(x => `“${x.name}”`);
@@ -1133,16 +1133,17 @@ async function excelToPdfFiles(files) {
   return out;
 }
 // a Word file → its PDF, laid out here (then opened like any PDF)
+const isWordFile = (f) => /\.do[ct][xm]$/i.test(f.name);
 async function wordToPdfFiles(files) {
   const out = [];
   for (const f of files) {
     if (/\.doc$/i.test(f.name)) { toast(`“${f.name}” is an old Word file (.doc). Save it as .docx in Word first.`, true); continue; }
-    if (!/\.docx$/i.test(f.name) && f.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { out.push(f); continue; }
+    if (!isWordFile(f) && f.type !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { out.push(f); continue; }
     busy(`Making a PDF from “${f.name}”…`);
     try {
       const W = await import('./word.js?v=3.12.0');
       const r = await W.docxToPdf(await readFile(f), { onProgress: (m) => busy(m) });
-      out.push(new File([r.bytes], f.name.replace(/\.docx$/i, '') + '.pdf', { type: 'application/pdf' }));
+      out.push(Object.assign(new File([r.bytes], f.name.replace(/\.do[ct][xm]$/i, '') + '.pdf', { type: 'application/pdf' }), { leftOut: r.warnings }));
       setTimeout(() => toast(`“${f.name}” → ${r.pages} page${r.pages > 1 ? 's' : ''} of PDF.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''} Check it, then Save.`, !!r.warnings.length), 400);
     } catch (e) { console.error(e); toast(`“${f.name}” could not be read: ${e.message || e}`, true); }
     finally { busy(null); }
@@ -1152,21 +1153,21 @@ async function wordToPdfFiles(files) {
 let restoring = null; // the work of a reloaded page still coming back: a file opened meanwhile waits for it (they ran into each other: one document made of both)
 export async function openFiles(files, handle) {
   if (restoring) await restoring;
-  if (files.some(f => /\.docx?$/i.test(f.name))) { files = await wordToPdfFiles(files); handle = null; if (!files.length) return; }
+  if (files.some(f => isWordFile(f) || /\.doc$/i.test(f.name))) { files = await wordToPdfFiles(files); handle = null; if (!files.length) return; }
   if (files.some(isSheetFile)) { files = await excelToPdfFiles(files); handle = null; if (!files.length) return; }
   const pdfs = files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
   const imgs = files.filter(f => f.type.startsWith('image/'));
-  if (!pdfs.length && !imgs.length) { toast('Those files are not PDFs or images.', true); return; }
+  if (!pdfs.length && !imgs.length) { toast(files.some(f => /\.(rtf|odt|ods|pptx?|odp|pages|numbers)$/i.test(f.name)) ? 'This kind of file cannot be opened here. Save it as PDF, .docx or .xlsx first.' : 'Only PDF, Word (.docx), Excel (.xlsx, .csv) and picture files can be opened here.', true); return; }
   if (S.pages.length) {
     const choice = await modal('Open files', `Add ${files.length === 1 ? '“' + files[0].name + '”' : files.length + ' files'} to the current document, or open ${files.length === 1 ? 'it' : 'them'} as a new document?`, [{ label: 'Cancel', value: null }, { label: 'Add to this one', value: 'append' }, { label: 'Open as new', value: 'new', primary: true }]);
     if (!choice) return;
-    if (choice === 'append') return insertFiles(files, S.pages.length);
+    if (choice === 'append') { S.leftOut = [...(S.leftOut || []), ...files.flatMap(f => f.leftOut || [])]; return insertFiles(files, S.pages.length); }
     if (S.dirty) { const ok = await modal('Unsaved changes', 'Discard the changes to the current document?', [{ label: 'Keep editing', value: false }, { label: 'Discard', value: true, danger: true }]); if (!ok) return; }
   }
   startDoc(pdfs[0]?.name || 'Images.pdf');
   S.fileHandle = pdfs.length === 1 && !imgs.length ? handle || null : null;
   const chosen = !!pendingIntent; // (a tile's job – Edit, Fill & Sign, Comment, Redact, Balloon – starts on the opened file, 1.7.1: it was put back to View)
-  const tab0 = curTab, tool0 = V.tool, no = docNo; await insertFiles(files, 0, true); if (no !== docNo) return;
+  const tab0 = curTab, tool0 = V.tool, no = docNo; await insertFiles(files, 0, true); if (no !== docNo) return; S.leftOut = files.flatMap(f => f.leftOut || []);
   // (Edit picked in the moment the pages appeared, 3.7.1: kept – it was put back to View, and taps on the page did nothing)
   const picked = curTab !== tab0 || V.tool !== tool0;
   if (!chosen && !picked && curTab !== 'view') setTab('view', true);

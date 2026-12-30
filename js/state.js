@@ -263,6 +263,7 @@ export const S = {
   reading: 0,        // pages of a scan still being read (ocr.js)
   marks: {},         // header & footer, watermark (marks.js)
   bookmarks: undefined, bmEdited: false, docInfo: null, // docinfo.js
+  leftOut: null,     // what a Word or Excel file had that its PDF has not (said in Save)
 };
 
 // ---------- history ----------

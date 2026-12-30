@@ -27,8 +27,8 @@ export const JOBS = [
   ['xltopdf', 'Excel → PDF', 'Each spreadsheet (.xlsx, .csv) as a PDF.'],
 ];
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-const isDocx = (f) => /\.docx$/i.test(f.name);
-const isSheet = (f) => /\.(xlsx|xlsm|csv)$/i.test(f.name);
+const isDocx = (f) => /\.do[ct][xm]$/i.test(f.name);
+const isSheet = (f) => /\.(xlsx|xlsm|xltx|xltm|csv)$/i.test(f.name);
 let files = [], job = 'compress', running = false, stopAsked = false;
 // the choices, kept while the app is open (like the single-file tools' last settings)
 const opts = { preset: 'medium', fitMb: 0, password: '', prot: { open: '', owner: '', noPrint: false, noCopy: false, noEdit: false },
@@ -44,7 +44,7 @@ export function openBatch(preset) {
         el('button', { type: 'button', class: 'linkbtn', 'aria-label': `Remove ${f.name}`, html: icon('close'), onclick: () => { files.splice(i, 1); listFiles(); } }))) : [el('li', { class: 'hint', text: 'No files yet.' })]));
       run.disabled = false; count.textContent = files.length ? `${files.length} file${files.length > 1 ? 's' : ''}` : '';
     };
-    const pick = el('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.xlsx,.xlsm,.csv,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv', 'data-batch': 'input' });
+    const pick = el('input', { type: 'file', multiple: true, hidden: true, accept: 'application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docm,.dotx,.xlsx,.xlsm,.xltx,.csv,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv', 'data-batch': 'input' });
     pick.addEventListener('change', () => { files.push(...pick.files); pick.value = ''; listFiles(); });
     const count = el('span', { class: 'hint' });
     const jobs = el('div', { class: 'batch-jobs', role: 'radiogroup', 'aria-label': 'What to do' }, ...JOBS.map(([id, label, sub]) => el('label', { class: 'batch-job' },
@@ -108,20 +108,20 @@ export function openBatch(preset) {
 
 // one file → [{ name, bytes, mime }] (throws with a reason)
 async function doOne(f, step) {
-  const bytes = await readFile(f), base = f.name.replace(/\.(pdf|docx|xlsx|xlsm|csv)$/i, '') || baseName(f.name);
+  const bytes = await readFile(f), base = f.name.replace(/\.(pdf|do[ct][xm]|xlsx|xlsm|xltx|xltm|csv)$/i, '') || baseName(f.name);
   if (job === 'xltopdf') {
     if (/\.xls$/i.test(f.name)) throw new Error('an old Excel file (.xls) – save it as .xlsx first');
     if (!isSheet(f)) throw new Error('not a spreadsheet (.xlsx or .csv)');
     const X = await import('./xlpdf.js?v=3.12.0');
     let r;
-    if (/\.csv$/i.test(f.name)) { const { readCsv } = await import('./xlsx.js?v=3.12.0'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(new TextDecoder().decode(bytes), { raw: true }), onProgress: step }); }
+    if (/\.csv$/i.test(f.name)) { const { readCsv, csvText } = await import('./xlsx.js?v=3.12.0'); r = await X.xlsxToPdf(null, { name: base, csv: readCsv(csvText(bytes), { raw: true }), onProgress: step }); }
     else r = await X.xlsxToPdf(bytes, { name: base, onProgress: step });
     return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}${r.warnings.length ? ' – ' + r.warnings.join(' ') : ''}` };
   }
   if (job === 'topdf') {
     if (!isDocx(f)) throw new Error('not a Word file (.docx)');
     const W = await import('./word.js?v=3.12.0'); const r = await W.docxToPdf(bytes, { onProgress: step });
-    return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}` };
+    return { name: base + '.pdf', bytes: r.bytes, mime: 'application/pdf', note: `${r.pages} page${r.pages > 1 ? 's' : ''}${r.warnings.length ? ' – ' + r.warnings.join(' ') : ''}` };
   }
   if (!isPdf(f)) throw new Error('not a PDF');
   // the file, as a document of its own (the open document is closed for the batch)
@@ -185,13 +185,13 @@ async function doOne(f, step) {
     if (best.length > lim) throw new Error(`could only get it to ${fmtBytes(best.length)}, not under ${opts.fitMb} MB (it is mostly text or drawings, not pictures)`);
     return pdf(best, `${fmtBytes(bytes.length)} → ${fmtBytes(best.length)}`);
   }
-  const built = await buildPdf({ compress: job === 'compress' ? opts.preset : null, progress: step });
+  const built = await buildPdf({ compress: job === 'compress' ? opts.preset : null, flattenForms: job === 'word' || job === 'excel', progress: step });
   const out = built.bytes;
   if (job === 'compress') return out.length < bytes.length || repaired ? pdf(out, `${fmtBytes(bytes.length)} → ${fmtBytes(out.length)}`) : pdf(bytes, `no reduction – kept as it was (${fmtBytes(bytes.length)})`);
   if (mk) return pdf(out, pages);
   if (job === 'protect') { const Q = await import('./qpdf.js?v=3.12.0'); const r = await Q.protectPdf(out, opts.prot); return pdf(r.bytes, [opts.prot.open && 'password to open', opts.prot.noPrint && 'no printing', opts.prot.noCopy && 'no copying', opts.prot.noEdit && 'no editing'].filter(Boolean).join(', ')); }
-  if (job === 'word') { const W = await import('./word.js?v=3.12.0'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: repaired.trim() }; }
-  if (job === 'excel') { const X = await import('./toexcel.js?v=3.12.0'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${repaired}` }; }
+  if (job === 'word') { const W = await import('./word.js?v=3.12.0'); const d = await W.pdfToDocx(out, { onProgress: step }); return { name: base + '.docx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note: [d.warnings.join(' '), repaired.trim()].filter(Boolean).join(' ') }; }
+  if (job === 'excel') { const X = await import('./toexcel.js?v=3.12.0'); const d = await X.pdfToXlsx(out, { onProgress: step }); return { name: base + '.xlsx', bytes: new Uint8Array(await d.blob.arrayBuffer()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note: `${d.sheets} sheet${d.sheets > 1 ? 's' : ''}${d.left.length > 1 ? ' – ' + d.left.slice(1).join(' ') : ''}${repaired}` }; }
   throw new Error('unknown job');
 }
 async function runBatch(prog) {

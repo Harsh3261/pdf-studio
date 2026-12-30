@@ -1896,29 +1896,29 @@ const somePages = (r, idx) => idx.length === S.pages.length ? r.bytes : subsetPd
 export async function exportWord() {
   if (!S.pages.length) { toast('Open a PDF first.', true); return; }
   const ask = await askExport('word'); if (!ask) return;
-  const r = await build({}); if (!r) return;
+  const r = await build({ flattenForms: true }); if (!r) return; // (flattened: what is filled into fields is no text of the page, and was left out, 3.13.0)
   stoppable('Making the Word file…');
   try {
     const W = await import('./word.js?v=3.12.0');
     const d = await W.pdfToDocx(await somePages(r, ask.idx), { plain: !ask.keep, onProgress: (m) => busy('Making the Word file – ' + m) });
     busy(null);
     const meta = d.pages ? `${d.pages} page${d.pages === 1 ? '' : 's'}${d.pageSize ? ' · ' + d.pageSize : ''}.` : '';
-    const note = [meta, !ask.keep ? 'Words, lists and tables only, in one plain font.' : 'Headings, bullet & numbered lists, bold / italic / underline, hyperlinks, tables and pictures carried over; exact page breaks may differ.', ...d.warnings].filter(Boolean).join(' ');
-    offerFile(new Uint8Array(await d.blob.arrayBuffer()), baseName(S.fileName || 'document') + '.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note, 'Save the Word file');
+    const note = [meta, !ask.keep ? 'Words, lists and tables only, in one plain font.' : 'Headings, bullet & numbered lists, bold / italic / underline, hyperlinks, tables and pictures carried over; exact page breaks may differ.'].filter(Boolean).join(' ');
+    offerFile(new Uint8Array(await d.blob.arrayBuffer()), baseName(S.fileName || 'document') + '.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', note, 'Save the Word file', d.warnings);
   } catch (e) { busy(null); if (isStopped(e)) { toast('Stopped – no Word file was made.'); return; } console.error(e); toast('The Word file could not be made: ' + (e.message || e), true); }
 }
 // PDF → Excel: each page a worksheet, its tables cell for cell, numbers as numbers
 export async function exportExcel() {
   if (!S.pages.length) { toast('Open a PDF first.', true); return; }
   const ask = await askExport('excel'); if (!ask) return;
-  const r = await build({}); if (!r) return;
+  const r = await build({ flattenForms: true }); if (!r) return;
   stoppable('Making the Excel file…');
   try {
     const X = await import('./toexcel.js?v=3.12.0');
     const d = await X.pdfToXlsx(await somePages(r, ask.idx), { numbers: ask.idx.map(i => i + 1), onProgress: (m) => busy('Making the Excel file – ' + m) });
     busy(null);
-    const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.${d.empty ? ` ${d.empty} page${d.empty > 1 ? 's have' : ' has'} no text (pictures or scans – run Searchable (OCR) first).` : ''} Pictures, drawings and colours are not carried over.`;
-    offerFile(new Uint8Array(await d.blob.arrayBuffer()), baseName(S.fileName || 'document') + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note, 'Save the Excel file');
+    const note = `${d.sheets} sheet${d.sheets > 1 ? 's' : ''} (one per page), ${d.numbers} numbers kept as numbers.`;
+    offerFile(new Uint8Array(await d.blob.arrayBuffer()), baseName(S.fileName || 'document') + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', note, 'Save the Excel file', d.left);
   } catch (e) { busy(null); if (isStopped(e)) { toast('Stopped – no Excel file was made.'); return; } console.error(e); toast('The Excel file could not be made: ' + (e.message || e), true); }
 }
 async function build(opts) {
@@ -1988,7 +1988,7 @@ const pdfaFont = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url
 // path that reached the disk in every browser tested (a download started from a later box was dropped in one)
 // opts.file = { bytes, name, mime, note, title } (2.39.8): a finished export (comparison report, Word, Excel)
 // offered in this same sheet, with the same buttons
-export const offerFile = (bytes, name, mime, note, title) => openSave({ file: { bytes, name, mime, note, title }, over: !!document.querySelector('.cmp:not([hidden])') });
+export const offerFile = (bytes, name, mime, note, title, left) => openSave({ file: { bytes, name, mime, note, title, left }, over: !!document.querySelector('.cmp:not([hidden])') });
 export function openSave(opts = {}) {
   const A = !!opts.pdfa, F = opts.file || null, copy = A || !!F; // a copy: the document keeps its name and unsaved state
   const ext = F ? (/\.[a-z0-9]+$/i.exec(F.name)?.[0] || '') : '.pdf', mime = F?.mime || 'application/pdf';
@@ -2090,6 +2090,7 @@ export function openSave(opts = {}) {
   openSheet(F ? (F.title || 'Save file') : A ? 'Save as PDF/A (archive)' : 'Save PDF', (b) => {
     b.append(el('div', { class: 'col' }, el('label', { text: 'File name' }), el('div', { class: 'name-row' }, nameIn, el('span', { class: 'ext', text: ext })), nameNote)); tellName();
     b.append(status);
+    { const left = F ? F.left : S.leftOut; if (left?.length) b.append(el('div', { class: 'note', 'data-left': '' }, el('b', { text: F ? 'Not in this file:' : 'Not carried over from the original file:' }), el('ul', {}, ...left.map(t => el('li', { text: t }))))); } // (it was a message of five seconds, 3.13.0)
     if (copy) { b.append(el('div', { class: 'save-actions' }, canShareFiles() ? shareBtn : null, dlBtn)); return; }
     { const cl = S.pages.reduce((n, p) => n + (p.clashes || 0), 0); if (cl) b.append(el('div', { class: 'note warn', 'data-flow': 'clash', text: `${cl} ${cl > 1 ? 'texts run' : 'text runs'} over other text, a drawing, an item or off the side of the page (marked red and labelled). Shorten or move ${cl > 1 ? 'them' : 'it'} before saving, or save as it is.` })); }
     { const over = S.pages.reduce((n, p) => n + (p.flowOver || 0), 0); if (over) b.append(el('div', { class: 'note warn', 'data-flow': 'over', text: S.pages.some(p => p.widenPast && p.widen?.length) ? `A table you widened runs past the page’s edge – ${over} line${over > 1 ? 's' : ''} marked red on the page. Make a column narrower before saving.` : `${over} line${over > 1 ? 's' : ''} pushed down by your edits ${over > 1 ? 'overlap' : 'overlaps'} a table, a drawing, other text or the footer (marked red on the page). Shorten the text, or choose “Text below: stays” on the edit, before saving.` })); }
@@ -2143,8 +2144,8 @@ async function share(bytes, name) {
 }
 export function parseRange(txt, n) {
   const out = [];
-  for (const part of String(txt || '').split(/[,;\s]+/).filter(Boolean)) {
-    const m = /^(\d+)?\s*-\s*(\d+)?$/.exec(part);
+  for (const part of String(txt || '').replace(/(\d)\s*[-–—]\s*(?=\d)/g, '$1-').replace(/[–—]/g, '-').split(/[,;\s]+/).filter(Boolean)) { // (“2 - 4” is 2 to 4: taken apart at its spaces, the “-” by itself meant every page, 3.13.0)
+    const m = part !== '-' && /^(\d+)?-(\d+)?$/.exec(part);
     if (m) { const a = m[1] ? +m[1] : 1, b = m[2] ? +m[2] : n; if (a < 1 || b > n || a > b) return null; for (let i = a; i <= b; i++) out.push(i - 1); }
     else if (/^\d+$/.test(part)) { const v = +part; if (v < 1 || v > n) return null; out.push(v - 1); }
     else return null;
@@ -2206,7 +2207,7 @@ function openExport(focus = 'save') {
     im.append(el('div', { class: 'col' }, el('label', { text: 'Pages (e.g. 1-3, 5)' }), rng));
     im.append(el('div', { class: 'row' }, el('button', {
       type: 'button', class: 'btn primary', html: icon('pngs') + '<span>Export images</span>', onclick: async () => {
-        const idx = parseRange(rng.value, n); if (!idx) { toast(`Enter pages between 1 and ${n}.`, true); return; }
+        const idx = [...new Set(parseRange(rng.value, n) || [])]; if (!idx.length) { toast(`Enter pages between 1 and ${n}.`, true); return; }
         const r = await build({ ...saveOpts, compress: null }); if (!r) return;
         stoppable('Rendering…');
         try {
@@ -2217,6 +2218,7 @@ function openExport(focus = 'save') {
 const one = imgs.length === 1, parts = imgs.map((bytes, k) => ({ name: nm(idx[k]), bytes, mime: fmt })), file = one ? imgs[0] : makeZip(parts), size = fmtBytes(file.size ?? file.length); // (the size of what is saved, 1.7.0)
           const went = await deliverFile(file, one ? nm(idx[0]) : baseName(S.fileName) + '-images.zip', one ? fmt : 'application/zip', one ? '' : imgs.length + ' images', one ? {} : { files: parts, what: 'images' });
           if (went && went !== 'share') toast(one ? `1 image exported (${size}).` : `${imgs.length} images exported in one ZIP (${size}).`);
+          if (imgs.less) toast(`${imgs.less.length > 1 ? 'Pages' : 'Page'} ${imgs.less.map(([p]) => p + 1).join(', ')}: too large for ${dpi} dpi here, made at ${imgs.less[0][1]} dpi.`, true);
         } catch (e) { if (!isStopped(e)) throw e; toast('Stopped.'); } finally { busy(null); }
       },
     })));
