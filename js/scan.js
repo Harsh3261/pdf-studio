@@ -207,6 +207,8 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
     let ex = 0, en = 0; const past = []; for (const [p, q] of [[a, b], [b, a]]) { let n = 0, on = 0, m4 = 0, on4 = 0; for (let i = 2; i <= 9; i++) { const f = -i * 0.02 * 1.2, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) continue; const hit = hitAt(l, x, y); n++; on += hit; if (i < 6) { m4++; on4 += hit; } } en += n; ex += on; past.push(m4 > 2 ? on4 / m4 : 0); }
     return memo[key] = { s: there, low, ex: en ? ex / en : 0, past }; };
   const par = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { let dk = Math.abs(L[i].k - L[j].k), r2 = L[j].r; if (dk > NT / 2) { dk = NT - dk; r2 = -r2; } if (dk <= 16 && Math.abs(L[i].r - r2) > Math.min(w, h) * 0.22) par.push([i, j]); }
+  // (the paper darkens towards this side: a notebook's spine, where the facing page's sides run on in the page's own – that is the page's end)
+  const valley = (P, i) => { const o = orderQuad(P), j = o.findIndex((p, k) => [p, o[(k + 1) % 4]].every(z => z === P[i] || z === P[(i + 1) % 4])), a = j < 0 ? null : besideOf(img, o, j, -5), b = a && besideOf(img, o, j, -22); return !!b && a[2] < b[2] * 0.9; };
   let best = null;
   for (let p = 0; p < par.length; p++) for (let q = p + 1; q < par.length; q++) {
     const [a, b] = par[p], [c, d] = par[q]; if (a === c || a === d || b === c || b === d) continue;
@@ -215,7 +217,7 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
     const ar = area(P) / (w * h); if (ar < 0.14 || ar > 0.97) continue; if (best && ar * 1.0 <= best.score) continue;
     const no = (x) => x.s < 0.5 || x.low < 0.25, s0 = side(a, c, d); if (no(s0)) continue; const s1 = side(d, a, b); if (no(s1)) continue; const s2 = side(b, d, c); if (no(s2)) continue; const s3 = side(c, b, a); if (no(s3)) continue;
     const S = [s0, s1, s2, s3], mean = (s0.s + s1.s + s2.s + s3.s) / 4, ex = (s0.ex + s1.ex + s2.ex + s3.ex) / 4; if (mean < 0.66 || ex > 0.45) continue;
-    const thro = S.filter((x, i) => S[(i + 3) % 4].past[1] > 0.6 && S[(i + 1) % 4].past[0] > 0.6).length; // (both sides beside it run on past it: a line of print or the edge of a marker across the page, not its end, 3.14.0)
+    const thro = any ? 0 : S.filter((x, i) => S[(i + 3) % 4].past[1] > 0.6 && S[(i + 1) % 4].past[0] > 0.6 && !valley(P, i)).length; // (both sides beside it run on past it: a line of print or the edge of a marker across the page, not its end, 3.14.0)
     const score = ar * mean * (1 - 0.6 * ex) * 0.6 ** thro; if (best && score <= best.score) continue; const o = orderQuad(P), sc = any ? score : score * 0.92 ** paperRound(img, o); // (a side with more of the same paper right outside it is a line printed on the page)
     if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex, thro };
   }
@@ -742,12 +744,14 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   let out; const P = opts.paper || (mode === 'original' || mode === 'blueprint' ? null : paperOf(img)); if (P) opts = { ...opts, paper: P }; // (the paper is found once, whatever the preset does with it)
   // Notes: ruled lines and the other side's print go with the paper. Colour pop, Whiteboard: the page cleaned, its marks stronger (3.12.0)
   if (mode === 'notes' && P.dark) mode = 'blueprint'; // (light writing on a dark board)
-  if (mode === 'notes') out = cleanPage(img, P, { contrast: Math.min(1, contrast + 0.25), sharpen, white: 1, vivid: 1.25, notes: true });
+  // (a dark cover, a board, a blueprint in greys: its dark ground is the paper – cleaned turned round, and turned back. Block by block it came out in black and white blotches, 3.14.0)
+  if (P?.dark && (mode === 'gray' || mode === 'bw' || mode === 'lighttext')) { const t = turnRound(img), Pt = paperOf(t); if (Pt.page) { out = enhance(t, mode, contrast, sharpen, { ...opts, paper: Pt, adj: ADJ0 }); const d = out.data; for (let i = 0; i < d.length; i += 4) { d[i] = 255 - d[i]; d[i + 1] = 255 - d[i + 1]; d[i + 2] = 255 - d[i + 2]; } } }
+  if (!out) { if (mode === 'notes') out = cleanPage(img, P, { contrast: Math.min(1, contrast + 0.25), sharpen, white: 1, vivid: 1.25, notes: true });
   else if (mode === 'blueprint') { const t = turnRound(img); out = finish(cleanPage(t, paperOf(t), { contrast: Math.min(1, contrast + 0.3), sharpen, white: 1 }), { saturation: -1 }); }
   else if (mode === 'color') out = P.page ? cleanPage(img, P, { contrast: Math.min(1, contrast + 0.15), sharpen, white: 0.9, vivid: 1.45 }) : finish(enhance0(img, 'auto', contrast, sharpen, opts), { saturation: 0.45, contrast: 0.1 });
   else if (mode === 'whiteboard') out = P.page ? cleanPage(img, P, { contrast: Math.max(contrast, 0.9), sharpen, white: 1, vivid: 1.8 }) : finish(enhance0(img, 'auto', Math.max(contrast, 0.85), sharpen, opts), { saturation: 0.7, highlights: 0.4, shadows: -0.2 });
   else if (mode === 'lighttext') { out = enhance0(img, 'gray', contrast, Math.max(sharpen, 0.6), opts); const d = out.data; for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 * Math.pow(d[i] / 255, 2.4); } // (faint grey made darker, white paper left white: more contrast alone sent faint pencil up to white, 3.14.0)
-  else out = enhance0(img, mode, contrast, sharpen, opts);
+  else out = enhance0(img, mode, contrast, sharpen, opts); }
   if (out && mode !== 'bw' && !neutralAdj(adj)) out = finish(out, adj);
   return out;
 }
