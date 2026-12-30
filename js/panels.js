@@ -1989,7 +1989,7 @@ export async function unlockSource(src) {
     const bytes = await decryptPdf(src.bytes, src.pw);
     await replaceSourceBytes(src, bytes); src.had = had; // (kept in memory only: Save offers to protect it again as it was)
     emit('all');
-    toast('Unlocked – this copy can be edited and saved. It saves without protection; add a password under Save → Password protection if needed.');
+    toast('Unlocked – this copy can be edited and saved. It saves without protection unless you tick “Protect it again” in the Save panel.');
     return true;
   } catch (e) {
     console.warn(e);
