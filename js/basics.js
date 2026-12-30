@@ -105,7 +105,7 @@ export async function openPageSize() {
 // a line changed in the editor is written at the end of its page: read back, it goes where it stands – into its row, or under the line above it (3.13.0)
 function putBack(rows, mine) {
   // (written straight after the last line, without a line end between: cut off from it first)
-  const inn = (i) => i.str.trim() && mine.some(o => i.y > o.rect[1] - 1 && i.y < o.rect[3] + 1 && i.x > o.rect[0] - 3 && i.x < o.rect[2] + 3); rows = rows.flatMap(r => { const out = [[]]; for (const i of r) { const b = out.at(-1).find(q => q.str.trim()); if (b && i.str.trim() && Math.abs(i.y - b.y) > b.s * 0.3 && (inn(i) || inn(b))) out.push([]); out.at(-1).push(i); } return out; });
+  const inn = (i) => i.str.trim() && mine.some(o => i.y > o.rect[1] - 1 && i.y < o.rect[3] + 1 && i.x > o.rect[0] - 3 && i.x < o.rect[2] + 3); rows = rows.flatMap(r => { const out = [[]]; for (const i of r) { const b = out.at(-1).find(q => q.str.trim()); if (b && i.str.trim() && Math.abs(i.y - b.y) > b.s * 0.3 && (inn(i) || inn(b))) out.push([]); const c = out.at(-1).at(-1); if (c && inn(c) !== inn(i) && c.str.trim() && !/\s$/.test(c.str) && i.str.trim() && !/^\s/.test(i.str)) out.at(-1).push({ ...i, str: ' ', w: 0 }); out.at(-1).push(i); } return out; });
   rows = rows.filter(r => r.some(i => i.str.trim())); const base = (r) => r.find(i => i.str.trim()), from = (r) => Math.min(...r.map(i => i.x)), to = (r) => Math.max(...r.map(i => i.x + i.w));
   const own = rows.filter((r, k) => { const b = base(r); return k && mine.some(o => b.y > o.rect[1] - 1 && b.y < o.rect[3] + 1 && b.x > o.rect[0] - 3 && b.x < o.rect[2] + 3); }), rest = rows.filter(r => !own.includes(r)); if (!rest.length) return rows;
   for (const r of own) {
