@@ -1,14 +1,14 @@
 // Scan mode (Adobe Scan-style), all on the device: find the page's edges, straighten it (perspective), clean it up
 // (white page / grayscale / black & white / original) with contrast and sharpen, add it as a PDF page.
-import { paperOf, cleanPage, rowsOf, turnRound } from './paper.js?v=3.13.0';
-import { edgesOf, bentAt, flattenPage, hideFingers, crispness } from './curves.js?v=3.13.0';
-import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.13.0';
-import { S, resetCaches, emit, checkpoint } from './state.js?v=3.13.0';
-import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.13.0';
-import { icon } from './icons.js?v=3.13.0';
-import { startDoc, showEmpty, updateChrome, fileToAsset } from './app.js?v=3.13.0';
-import { scrollToPage } from './viewer.js?v=3.13.0';
-import * as Live from './livescan.js?v=3.13.0';
+import { paperOf, cleanPage, rowsOf, turnRound } from './paper.js?v=3.13.1';
+import { edgesOf, bentAt, flattenPage, hideFingers, crispness } from './curves.js?v=3.13.1';
+import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, findBytes } from './lib.js?v=3.13.1';
+import { S, resetCaches, emit, checkpoint } from './state.js?v=3.13.1';
+import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.13.1';
+import { icon } from './icons.js?v=3.13.1';
+import { startDoc, showEmpty, updateChrome, fileToAsset } from './app.js?v=3.13.1';
+import { scrollToPage } from './viewer.js?v=3.13.1';
+import * as Live from './livescan.js?v=3.13.1';
 export { Live };
 
 // ---------------- image maths (pure; also used by the tests) ----------------
@@ -873,7 +873,7 @@ function autoQuad() {
   return m.map(([x, y]) => [x / st.km, y / st.km]);
 }
 export async function scanFiles(files) {
-  if (files.length > 1 && scanKind.k === 'doc' && !scanKind.front) { const { photosAdd } = await import('./photos.js?v=3.13.0'); return photosAdd(files, { look: 'scan' }); } // (several: all cleaned at once, 3.12.0)
+  if (files.length > 1 && scanKind.k === 'doc' && !scanKind.front) { const { photosAdd } = await import('./photos.js?v=3.13.1'); return photosAdd(files, { look: 'scan' }); } // (several: all cleaned at once, 3.12.0)
   const f = [...files].find(x => x.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(x.name)); if (!f) return;
   busy('Finding the page…');
   try { releaseScan(); const p = await loadPhoto(f); if (!scanKind.front) cleanAdj(); st = { ...p, ...prefs }; setAuto(); }
@@ -986,7 +986,7 @@ async function imageOf(asset) {
 // – evening out its shadows like a page scanned here (2.46.6). Its own image, at up to 3000 px; what was put on it
 // stays; Undo puts the PDF page back.
 async function pictureFromPdfPage(e) {
-  const Ocr = await import('./ocr.js?v=3.13.0'), St = await import('./state.js?v=3.13.0');
+  const Ocr = await import('./ocr.js?v=3.13.1'), St = await import('./state.js?v=3.13.1');
   if (await Ocr.pageHasText(e)) return null; // (text on it: a real PDF page – or a searchable scan, whose text would be lost)
   const m = await St.pageMeta(e), page = m.page; if (!page) return null;
   const ol = await page.getOperatorList(), O = pdfjsLib.OPS;
@@ -1101,7 +1101,7 @@ export async function editEdges(e, host) {
   busy('Opening the picture…'); try { img = await imageOf(f ? f.id : e.look?.src || base.asset); } finally { busy(null); }
   if (!img) { toast('The page’s picture could not be read on this device.', true); return null; }
   const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(img, 0, 0);
-  const { cornerEditor } = await import('./corners.js?v=3.13.0');
+  const { cornerEditor } = await import('./corners.js?v=3.13.1');
   const own = host ? null : el('div', { class: 'corner-screen' }); if (own) document.body.append(own);
   return new Promise((res, rej) => {
     let set = false; const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ed.close(); } }; window.addEventListener('keydown', esc, true);
@@ -1322,7 +1322,7 @@ export function spreadQuad(img, q0) {
 // open nothing is read (it would slow the camera down).
 export function readScans() {
   if (Live.liveState()?.running) return;
-  import('./ocr.js?v=3.13.0').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
+  import('./ocr.js?v=3.13.1').then(O => O.autoRead(() => !Live.liveState()?.running, (e) => nameFromScan(e))).catch(() => { });
 }
 // A new scan is named from its first page: the date and the page's heading (the biggest words near its top), e.g.
 // "2026-12-10 Laboratory Requisition.pdf" – only while it still has the name it was given ("Scan.pdf"); the name can
