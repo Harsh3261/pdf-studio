@@ -1,6 +1,6 @@
 // Excel → PDF (2.36). node tests/xlpdf.mjs [base]
 // Home → Excel ↔ PDF → Excel → PDF with a QA workbook: merged + filled title, borders, wrapped text, number / date /
-// percent / currency formats, a red result, a header and footer with page numbers, a picture (said, not drawn), a
+// percent / currency formats, a red result, a header and footer with page numbers, a picture (drawn since 3.13.0; it was only named before), a
 // 180-row sheet with title rows repeated on every page, a hidden column and a hidden sheet (left out), an empty sheet
 // (said), a 20-column sheet (turned to landscape and fitted). Checked in the saved PDF: page sizes, text as Excel
 // shows it (no raw date serials), fonts embedded, colours. Also: a CSV (text kept as typed, gridlines), formulas
@@ -96,13 +96,14 @@ async function run(mobile) {
   const ms = Date.now() - t0; await p.waitForTimeout(600);
   const tt = await toastText();
   ok(await p.evaluate(() => window.__pdfstudio.S.pages.length) === 7, `${tag} qa.xlsx → qa.pdf, 7 pages, in ${(ms / 1000).toFixed(1)} s`);
-  ok(/“Inspection” 1 page/.test(tt) && /“Data” 5 pages/.test(tt) && /“Wide” 1 page, landscape, fitted at \d+%, gridlines added/.test(tt) && /Empty, left out: “Blank”/.test(tt) && /Pictures and charts on “Inspection” are not drawn/.test(tt), `${tag} it says what it did and what it left out: “${tt.slice(0, 220)}…”`);
+  ok(/“Inspection” 1 page/.test(tt) && /“Data” 5 pages/.test(tt) && /“Wide” 1 page, landscape, fitted at \d+%, gridlines added/.test(tt) && /Empty, left out: “Blank”/.test(tt) && !/not drawn/.test(tt), `${tag} it says what it did and what it left out: “${tt.slice(0, 220)}…”`);
   const f = await save(`qa-${mobile ? 't' : 'd'}.pdf`);
   const P = pages(f);
+  ok(sh('pdfimages', ['-list', '-f', '1', '-l', '1', f]).stdout.trim().split('\n').length > 2, `${tag} the picture on sheet 1 is drawn`);
   const sizes = sh('pdfinfo', ['-f', '1', '-l', '7', f]).stdout.match(/Page\s+\d+ size:\s+([\d.]+) x ([\d.]+)/g).map(s => s.replace(/.*size:\s+/, ''));
   ok(sizes.slice(0, 6).every(s => s === '612 x 792') && sizes[6] === '792 x 612', `${tag} Letter portrait, the wide sheet landscape (${[...new Set(sizes)].join(', ')})`);
   const p1 = P[0].replace(/[ \t]+/g, ' ');
-  const want1 = ['Receiving Inspection – Lot 4471', '2026-12-03', '96.3%', '25.013', '120.150', '$1,234.50', 'NG', 'Doc DOC-012 Rev C', 'Page 1 of 1', 'without wrapping.'];
+  const want1 = ['Receiving Inspection – Lot 4471', '2026-12-03', '96.3%', '25.013', '120.150', '$1,234.50', 'NG', 'Doc DOC-012 Rev C', 'Page 1 of 7', 'without wrapping.']; // (&N counts the pages of all sheets that are printed, as Excel does for a whole workbook)
   ok(want1.every(w => p1.includes(w)), `${tag} sheet 1 reads as Excel shows it: ${want1.filter(w => p1.includes(w)).length}/${want1.length} (${want1.filter(w => !p1.includes(w)).join(', ') || 'merged title, ISO date, %, 3 decimals rounded half up, $, header, footer, long note'})`);
   ok(/Thread pitch diameter \(6g\)\s*\n[\s3]*measured with thread wires/.test(P[0]), `${tag} wrapped text wraps inside its cell`);
   const dataP = P.slice(1, 6);
