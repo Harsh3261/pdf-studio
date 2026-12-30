@@ -158,7 +158,7 @@ class PageView {
       const sameW = !b.to || Math.abs((now[2] - now[0]) - (old[2] - old[0])) < 0.01, sameH = !b.to || Math.abs((now[3] - now[1]) - (old[3] - old[1])) < 0.01, key = b.box.join(',') + sameW + sameH;
       let url = this._snaps.get(key);
       if (!url) {
-        // (the thin band drawn longer: one row of dots of it, the one furthest from the line it lies beside – with the line's own edge in it the whole grown row turned grey, 3.13.0)
+        // (the thin band drawn longer: one row of dots of it, the one furthest from the line it lies beside – with the line's own edge in it the whole grown row turned grey, 3.14.0)
         const far = this.vp.convertToViewportPoint(b.box[0], b.box[3]), at = (i) => Math.abs(far[i] - old[i]) < 0.01 ? Math.floor(old[i] * k) : Math.ceil(old[i + 2] * k) - 1;
         const w = sameW ? Math.max(1, Math.round((old[2] - old[0] + 1) * k)) : 1, h = sameH ? Math.max(1, Math.round((old[3] - old[1] + 1) * k)) : 1, c = document.createElement('canvas'); c.width = w; c.height = h;
         c.getContext('2d').drawImage(cv, sameW ? Math.round((old[0] - 0.5) * k) : at(0), sameH ? Math.round((old[1] - 0.5) * k) : at(1), w, h, 0, 0, w, h);

@@ -64,7 +64,7 @@ export function pageCtx(entry) {
     const rules = []; for (const r of items) { const w = r[2] - r[0], hh = r[3] - r[1]; if (w < 3) continue; if (hh <= 2.6) rules.push(r); else rules.push([r[0], r[1] - 0.5, r[2], r[1] + 0.5], [r[0], r[3] - 0.5, r[2], r[3] + 0.5]); }
     const vrules = items.filter(r => r[2] - r[0] <= 2.6 && r[3] - r[1] > 5); // (column lines of a table)
     const blocks = blocksOf(items);
-    // a line with a marker or a box behind some of its words is one thing with it (3.13.0): moved, only the marked words were shown, the rest of the line was gone from the screen
+    // a line with a marker or a box behind some of its words is one thing with it (3.14.0): moved, only the marked words were shown, the rest of the line was gone from the screen
     for (const L of lines) {
       const mine = blocks.filter(b => b[3] - b[1] > 2.6 && b[3] - b[1] < L.size * 2.2 && Math.min(b[2], L.rect[2]) - Math.max(b[0], L.rect[0]) > 2 && Math.min(b[3], L.rect[3]) - Math.max(b[1], L.rect[1]) > L.size * 0.5 && !(b[0] < L.rect[0] + 1.5 && b[2] > L.rect[2] - 1.5)); if (!mine.length) continue;
       const u = [L.rect, ...mine].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]); for (const b of mine) blocks.splice(blocks.indexOf(b), 1); blocks.push(u);
@@ -138,7 +138,7 @@ export async function graphics(page) {
   const box = (x0, y0, x1, y1) => { const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]); const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const IMG = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].filter(x => x != null));
   const PAINT = new Set([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
-  let inAnnot = 0, form = 0; const v = page.view || [0, 0, 612, 792], whole = (v[2] - v[0]) * (v[3] - v[1]) * 0.6, open = []; // (a drawing as large as the page is the page: what is in it counts, 3.13.0)
+  let inAnnot = 0, form = 0; const v = page.view || [0, 0, 612, 792], whole = (v[2] - v[0]) * (v[3] - v[1]) * 0.6, open = []; // (a drawing as large as the page is the page: what is in it counts, 3.14.0)
   for (let i = 0; i < ol.fnArray.length; i++) {
     const fn = ol.fnArray[i], a = ol.argsArray[i];
     if (fn === OPS.beginAnnotation) { inAnnot++; continue; } if (fn === OPS.endAnnotation) { inAnnot--; continue; }
@@ -354,7 +354,7 @@ export function tableAt(ctx, r) {
           const x0 = Math.min(...all0.map(L => L.rect[0])) - 6, x1 = Math.max(...all0.map(L => L.rect[2])) + 6;
           const cand = ctx.lines.filter(L => !seen.has(L.id) && L.y > top + 0.5 && L.y < top + sz * 3);
           if (cand.length) { const hr = rowAt(Math.min(...cand.map(L => L.y))).filter(L => !seen.has(L.id)); if (hr.length >= 3 && hr.every(L => L.rect[0] >= x0 && L.rect[2] <= x1)) { rows.push(hr); head = new Set(hr.map(L => L.id)); } } }
-        // columns of running text whose lines stand level are no table (3.13.0): one paragraph shortened pulled the columns beside it over their own text
+        // columns of running text whose lines stand level are no table (3.14.0): one paragraph shortened pulled the columns beside it over their own text
         const words = (L) => L.w > L.size * 9 && L.str.trim().split(/\s+/).length > 3, long = rows.map(r => r.filter(words)).filter(r => r.length > 1), prose = long.length > rows.length / 2 && long.flat().filter(L => /^\p{Ll}/u.test(L.str.trim())).length > long.flat().length / 3;
         if (rows.length >= 2 && !prose) { const all = rows.flat(); out = { box: padRect([Math.min(...all.map(L => L.rect[0])), Math.min(...all.map(L => L.rect[1])), Math.max(...all.map(L => L.rect[2])), Math.max(...all.map(L => L.rect[3]))], 1), kind: 'free', cells: all, head }; }
       }
@@ -500,7 +500,7 @@ export function layout(ctx, objs, opts = {}) {
       }
     }
   }
-  // the rest of a paragraph goes with its moved line, and so does what a line pushed down would run into (3.13.0): beyond the edge of what pushed it, it stayed and was printed over
+  // the rest of a paragraph goes with its moved line, and so does what a line pushed down would run into (3.14.0): beyond the edge of what pushed it, it stayed and was printed over
   const run = (d, a, b) => d < 0 && a[1] + d < b[3] - 0.5 && a[1] > b[1] && a[0] < b[2] && a[2] > b[0], next = (M, L) => M.y > L.y + L.size * 0.3 && M.y - L.y < L.size * 1.7 && Math.abs(M.size - L.size) < L.size * 0.06 && xover(M.rect, L.rect) && !ctx.rules.some(r => r[1] > L.y && r[3] < M.y && r[0] < L.rect[2] && r[2] > L.rect[0]);
   for (let n = 0, more = lineDy.size > 0 && [...lineDy.values()].some(Boolean); more && n < 60; n++) {
     more = false; const free = ctx.lines.filter(L => !ctx.inBlock.has(L.id)), went = free.filter(L => lineDy.get(L.id)), blk = ctx.blocks.map((b, k) => [b, blockDy[k]]).filter(q => q[1] < 0);
@@ -622,7 +622,7 @@ export async function reconcile(pv) {
       }
     }
     // moved blocks (tables, pictures, rules): the page view shows them moved
-    // (with their drawn lines' own width, but without the tops of the words just under them, 3.13.0)
+    // (with their drawn lines' own width, but without the tops of the words just under them, 3.14.0)
     const around = (box, k) => { const r = padRect(box, 1.2); for (const L of ctx.lines) { if (ctx.inBlock.get(L.id) === k || L.rect[0] > r[2] || L.rect[2] < r[0]) continue; const m = (L.rect[1] + L.rect[3]) / 2; if (m < box[1] && L.rect[3] > r[1]) r[1] = Math.max(r[1], Math.min(box[1] - 0.4, L.rect[3])); else if (m > box[3] && L.rect[1] < r[3]) r[3] = Math.min(r[3], Math.max(box[3] + 0.4, L.rect[1])); } return r; };
     const blocks = ctx.blocks.map((box, k) => P.offBlocks.has(k) ? { box: padRect(box, 1.2), paper: 1, off: 1 } : ({ box: around(box, k), dy: P.blockDy[k], over: P.overBlocks.has(k) })).filter((b, k) => (b.dy || b.off) && !(P.stretch || []).some(w => w.block === k)); // (gone on to the next page: only its place papered over)
     // a ruled table that stretches (a row grown, a column widened): redrawn in pieces around each row's and column's

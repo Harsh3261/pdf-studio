@@ -670,7 +670,7 @@ export function lineObject(pv, L) {
   if (rot === 0) { // remember the old line's ends: the new text lines up on it (a centred title stays centred as it grows)
     o.line = [L.x, L.x + L.w];
     let mid = null; try { const v = effView(e, pv.meta); mid = (v[0] + v[2]) / 2; if (Math.abs((L.x + L.x + L.w) / 2 - mid) > (v[2] - v[0]) * 0.02 || L.x - v[0] < (v[2] - v[0]) * 0.12) mid = null; } catch { }
-    // (a full line of a paragraph with wide margins stands in the middle too: a line beside it that starts at the same place and ends elsewhere, or a third such line, says it is not centred, 3.13.0)
+    // (a full line of a paragraph with wide margins stands in the middle too: a line beside it that starts at the same place and ends elsewhere, or a third such line, says it is not centred, 3.14.0)
     if (mid != null) { const z = L.size, by = (pv.lines || []).filter(q => q !== L && !(q.angle || 0) && Math.abs(q.size - z) < z * 0.1 && Math.abs(q.y - L.y) > z * 0.7 && Math.abs(q.y - L.y) < z * 4.5 && Math.abs(q.x - L.x) < z * 0.35); if (by.length > 1 || by.some(q => Math.abs(q.x + q.w - L.x - L.w) > z * 0.35)) mid = null; }
     o.place = mid != null ? 'center' : 'start';
     // lines above or below that end where this one ends and begin somewhere else: set to the right – it grows to the left (3.4.0)
@@ -762,7 +762,7 @@ function roomRight(pv, t) {
   let colEdge = Infinity;
   for (const l of rightSide) {
     const sameRow = l.rect[1] < t.rect[3] + s * 0.5 && l.rect[3] > t.rect[1] - s * 0.5;
-    const stacked = l.w > l.size * 12 && rightSide.filter(m => m.w > m.size * 12 && Math.abs(m.x - l.x) < Math.max(8, l.size * 0.8)).length >= 2; // (lines of text: the cells of a table further down are no edge for a title over it, 3.13.0)
+    const stacked = l.w > l.size * 12 && rightSide.filter(m => m.w > m.size * 12 && Math.abs(m.x - l.x) < Math.max(8, l.size * 0.8)).length >= 2; // (lines of text: the cells of a table further down are no edge for a title over it, 3.14.0)
     if (sameRow || stacked) colEdge = Math.min(colEdge, l.x - Math.max(8, s * 0.7));
   }
   const marginR = vb[2] - Math.max(24, Math.min(x - vb[0], pw * 0.12));
@@ -1590,7 +1590,7 @@ function openFindReplace() {
     const csChk = check('Match case', REP.cs, (v) => { REP.cs = v; });
     const status = el('div', { class: 'result', 'data-rep': 'status' }), list = el('div', { class: 'list', 'data-rep': 'list' });
     const go = el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'rep-apply', disabled: '', html: icon('edit') + '<span>Replace</span>' });
-    // (a space also finds the end of a line: a paragraph is looked through, and set, as one text, 3.13.0)
+    // (a space also finds the end of a line: a paragraph is looked through, and set, as one text, 3.14.0)
     const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ \\n]'), said = (l) => (l.some(h => h.P || h.id) ? 'place' : 'line') + (l.length > 1 ? 's' : '');
     REP.hits = REP.hits.filter(h => entryByKey(h.key)); // (of this document, not of one closed since)
     const count = () => {

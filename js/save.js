@@ -807,7 +807,7 @@ export async function buildPdf(opts = {}) {
     let flowPlan = null; try { flowPlan = e.src && !e.hiddenText ? await Flow.planFor(e) : null; } catch (err) { console.warn('flow plan', err); } // (a searchable scan: its seen words are in the picture – moved lines retyped over covers, 2.46.4)
     const needCover = new Set(te); let flowMoved = false;
     if (te.length || flowPlan) {
-      const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => { const r = Flow.home(o).slice(); if (o.line && !o.para && !(o.rot || 0) && o.line[0] > r[0] - 1 && o.line[1] < r[2] + 1) { r[0] = Math.max(r[0], o.line[0] - 0.5); r[2] = Math.min(r[2], o.line[1] + 0.5); } return r; }), rows = drop.length ? await textLines(e).catch(() => []) : []; // (the words' own ends, not the cover's: a letter of the next words close by went too, 3.13.0)
+      const fixed = te.filter(o => !(o.moved && flowPlan)), drop = fixed.map(o => { const r = Flow.home(o).slice(); if (o.line && !o.para && !(o.rot || 0) && o.line[0] > r[0] - 1 && o.line[1] < r[2] + 1) { r[0] = Math.max(r[0], o.line[0] - 0.5); r[2] = Math.min(r[2], o.line[1] + 0.5); } return r; }), rows = drop.length ? await textLines(e).catch(() => []) : []; // (the words' own ends, not the cover's: a letter of the next words close by went too, 3.14.0)
       fixed.forEach((o, k) => { const r = drop[k], own = new Set(o.lineIds || [o.lineId]); if (rows.some(L => !L.angle && !own.has(L.id) && L.x > r[2] - 1 && L.y > r[1] && L.y < r[3])) r.shared = true; });
       // lines carried on to the next page (2.43.0): taken out of this one (they are written there)
       if (flowPlan?.offLines?.size) for (const L of flowPlan.ctx.lines) if (flowPlan.offLines.has(L.id)) drop.push(L.rect);
@@ -830,7 +830,7 @@ export async function buildPdf(opts = {}) {
           fixed.forEach((o, k) => { if (r.removedIn.has(k) && !r.keptIn.has(k) && !r.invisIn?.has(k)) needCover.delete(o); const fl = r.fillIn?.get(k); if (fl && !e.hiddenText) srcFill.set(o, fl); }); // (a searchable scan's own words are invisible, and black: saved before its look was matched, white words on a black band came out black on black, 3.6.0)
           if (flowMoved) for (const o of te) if (o.moved) needCover.delete(o);
         }
-        if (!e.hiddenText) for (const o of fixed) if (needCover.has(o) && o.text !== o.orig && (o.orig || '').trim()) stayed.push([i + 1, o.orig.trim()]); // (never without a word: the cover hides them only from the eye, 3.13.0)
+        if (!e.hiddenText) for (const o of fixed) if (needCover.has(o) && o.text !== o.orig && (o.orig || '').trim()) stayed.push([i + 1, o.orig.trim()]); // (never without a word: the cover hides them only from the eye, 3.14.0)
       } catch (err) { console.warn('The page could not be rewritten (old text stays covered, moved lines retyped):', err); flowMoved = false; if (!e.hiddenText) for (const o of fixed) if (o.text !== o.orig && (o.orig || '').trim()) stayed.push([i + 1, o.orig.trim()]); }
     }
     // header & footer and watermark (document settings, numbered by the page's place in the saved file)

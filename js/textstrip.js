@@ -5,7 +5,7 @@
 // else on the page changes (drawings, pictures, other text, the text state). A removed operator's own advance does not
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
-// Text inside embedded drawings (form XObjects) is taken out of a copy of them made for this page (3.13.0). Any surprise: the page is left exactly as it was.
+// Text inside embedded drawings (form XObjects) is taken out of a copy of them made for this page (3.14.0). Any surprise: the page is left exactly as it was.
 import { PL } from './lib.js?v=3.13.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
@@ -45,7 +45,7 @@ export function ops(s) {
 const mul = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 const SHOW = new Set(['Tj', 'TJ', "'", '"']), PLACE = new Set(['Td', 'TD', 'T*', 'Tm', "'", '"']);
 // which show operators to drop: those starting inside one of the rects (page user space)
-export function plan(list, rects, ctm = [1, 0, 0, 1, 0, 0]) { // (a rect with .shared: something else stands further on in its row, 3.13.0 – a show whose reach is not known is kept there, and covered)
+export function plan(list, rects, ctm = [1, 0, 0, 1, 0, 0]) { // (a rect with .shared: something else stands further on in its row, 3.14.0 – a show whose reach is not known is kept there, and covered)
   const st = [];
   let tm = null, tlm = null, TL = 0, rise = 0, bt = -1, known = true;
   const drop = new Set(), shows = [];
@@ -180,7 +180,7 @@ function rewrite(doc, src, res, ctm0, moves, said, fill0, depth) {
   let tm = null, tlm = null, TL = 0, rise = 0, moved = 0, removed = 0;
   let font = null, fs = 0, Tc = 0, Tw = 0, Th = 1, Tr = 0, lost = false, fill = fill0, fcs = '';
   const fontW = fontWidths(doc, res);
-  // a clip around what is moved reaches as far as it goes (3.13.0): each line of a report set in a box of its own was moved out of that box – gone from the saved page
+  // a clip around what is moved reaches as far as it goes (3.14.0): each line of a report set in a box of its own was moved out of that box – gone from the saved page
   let clips = [], clipW = false; const grown = new Map(), grow = (d) => { if (d && Math.abs(d) < 5e4) for (const c of clips) { const g = grown.get(c) || [0, 0]; grown.set(c, [Math.min(g[0], d), Math.max(g[1], d)]); } };
   let path = []; // indexes of the current path's construction operators
   const inside = (x, y, r) => x >= r[0] - 0.5 && x <= r[2] + 0.5 && y >= r[1] - 0.5 && y <= r[3] + 0.5;
@@ -211,7 +211,7 @@ function rewrite(doc, src, res, ctm0, moves, said, fill0, depth) {
     if (SHOW.has(op) && tm) {
       const M = mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), x = M[4], y = M[5];
       const hidden = Tr === 3 || Tr === 7;
-      // letter by letter where the widths are known (3.13.0): only those whose middle lies in an edited place go. A row is often written as one string, or runs on from the
+      // letter by letter where the widths are known (3.14.0): only those whose middle lies in an edited place go. A row is often written as one string, or runs on from the
       // edited words: taken out whole, the rest of the row was gone from the file; left whole, the old words stayed in it
       const F = fontW(font), all = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : null) : [op === '"' ? a[2] : a[0]], hit = new Set();
       const by = F && fs && !lost && all ? withoutLetters(all, F, fs, Tc, Tw, Th, (at, w) => { const px = at + w / 2, py = fs * 0.2, X = M[0] * px + M[2] * py + M[4], Y = M[1] * px + M[3] * py + M[5]; let is = false; drop.forEach((r, i) => { if (X >= r[0] && X <= r[2] && Y >= r[1] && Y <= r[3]) { hit.add(i); is = true; } }); return is; }) : null;
