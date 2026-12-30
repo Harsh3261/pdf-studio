@@ -255,10 +255,10 @@ function init() {
       });
       reg.addEventListener('updatefound', () => watch(reg.installing));
       watch(reg.installing); tell(reg.waiting, 'take-over');
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tell(reg.waiting, 'take-over'); reg.update().catch(() => { }); checkUpdate(); } });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tell(reg.waiting, 'take-over'); reg.update().catch(() => { }); } });
     }).catch(() => { });
   }
-  checkUpdate();
+  checkUpdate(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); }); // (also where no worker is allowed, 3.14.0)
   $('#appVer').textContent = 'Version ' + APP_VERSION;
   // text boxes are measured with the web fonts; re-measure when a font finishes loading
   document.fonts?.addEventListener('loadingdone', () => {
