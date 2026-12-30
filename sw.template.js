@@ -15,7 +15,8 @@ const SCOPE = new URL(self.registration.scope).pathname;
 const rel = (u) => decodeURIComponent(new URL(u, self.registration.scope).pathname.slice(SCOPE.length));
 const keyOf = (p) => new URL('__file__/' + HASH[p] + '/' + p, self.registration.scope).href;
 async function fingerprint(r) { const d = await crypto.subtle.digest('SHA-256', await r.clone().arrayBuffer()); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20); }
-async function keep(p, r) { if (r.ok && HASH[p] && await fingerprint(r) === HASH[p]) await (await caches.open(ASSETS)).put(keyOf(p), r.clone()); }
+// (both copies are taken before anything is awaited: the page has read r by then, and a file it had asked for was never kept, 3.14.0)
+async function keep(p, r) { if (!r.ok || !HASH[p]) return; const mine = r.clone(); if (await fingerprint(r) === HASH[p]) await (await caches.open(ASSETS)).put(keyOf(p), mine); }
 // Install only the small app shell so a new release takes over within a moment of opening;
 // the rest (PDF engine, fonts, icons) is cached right after, in the background ("warm").
 const SHELL = PRECACHE.filter(u => u === './' || u.startsWith('css/') || u.startsWith('js/'));
@@ -117,7 +118,7 @@ self.addEventListener('fetch', (e) => {
     // a file stamped for ANOTHER release (a newer page loading while this worker is still in charge) is never answered
     // from this release's files: straight from the network
     if (v && 'pdfstudio-' + v !== VERSION) return fetch(req);
-    if (HASH[p]) { const a = await (await caches.open(ASSETS)).match(keyOf(p)); if (a) return a; const r = await fetch(req); keep(p, r).catch(() => { }); return r; }
+    if (HASH[p]) { const a = await (await caches.open(ASSETS)).match(keyOf(p)); if (a) return a; const r = await fetch(req); e.waitUntil(keep(p, r).catch(() => { })); return r; }
     const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r;
   })());
 });

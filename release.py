@@ -36,7 +36,7 @@ sub("index.html", r'(src="js/app\.js)(?:\?v=[^"]*)?"', lambda m: f'{m.group(1)}{
 sub("css/app.css", r"(@import url\('fonts\.css)(?:\?v=[^']*)?'", lambda m: f"{m.group(1)}{STAMP}'")
 
 # 3) service worker precache list (stamped URLs exactly as the page requests them)
-files, late = [], [] # (late: the fonts written into saved files and drawn for PDFs without their own – 11 MB, fetched last, 3.14.0)
+files, late, asked = [], [], [] # (late: the fonts written into saved files and drawn for PDFs without their own – 11 MB, fetched last, 3.14.0)
 for root, dirs, fs in os.walk("."):
     if root.startswith(("./.git", "./vendor/cmaps", "./tests")):
         continue
@@ -45,7 +45,7 @@ for root, dirs, fs in os.walk("."):
         if p == ".git": continue  # (a work copy made with git worktree has a file of that name)
         if p.startswith("vendor/reader/") and not p.endswith(".mjs"): continue  # (13 MB, fetched only when asked for)
         if p.endswith((".woff", ".ttf")):
-            if not p.startswith("fonts/script/"): late.append(p) # (fonts/script: 10 MB of other scripts, kept when they are used)
+            (asked if p.startswith("fonts/script/") else late).append(p) # (fonts/script: 10 MB of other scripts, kept once they are used – with a fingerprint, so an update does not lose them, 3.14.0)
             continue
         if p.endswith((".md", ".py", ".zip")) or p in ("phone-test.html", "sw.js", "version.json", "sw.template.js", "release.py"):
             continue
@@ -59,7 +59,7 @@ files = ["./"] + sorted(files) + late
 # content fingerprints: the service worker keeps files by fingerprint across releases, so an update downloads only
 # the files that really changed (and can never serve a file whose content differs from this release's)
 hashes = {}
-for f in files[1:]:
+for f in files[1:] + sorted(asked):
     p = f.split("?")[0]
     if os.path.exists(p): hashes[p] = hashlib.sha256(open(p, "rb").read()).hexdigest()[:20]
 sw = open("sw.template.js", encoding="utf-8").read()
