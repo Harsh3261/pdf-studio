@@ -90,7 +90,7 @@ export function action(a) {
 export function insertIndex() {
   const on = new Set(ticked()); return Math.max(...S.pages.map((p, i) => on.has(p.key) ? i : -1)) + 1 || V.current + 1;
 }
-// one question wherever a changed document is about to go (3.13.0)
+// one question wherever a changed document is about to go (3.14.0)
 export const mayClose = async () => !S.dirty || !!(await modal('Close without saving?', `Your changes to “${S.fileName || 'this document'}” will be lost.`, [{ label: 'Keep editing', value: false }, { label: 'Close', value: true, danger: true }]));
 async function confirmClose() {
   if (!await mayClose()) return;

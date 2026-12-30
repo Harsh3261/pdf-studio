@@ -27,7 +27,7 @@ let io;
 memory.ease = () => { for (const v of V.views.values()) if (!v.visible) { if (v.renderedScale) v.release(); } else if (v._fine) { freeCanvas(v._fine.c); v._fine = null; } };
 const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent);
 
-// Edit text with the keys only (3.13.0): Tab goes to the page's lines, up and down move between them (on to the next page too), Enter opens one, and Escape in it comes back to the line after
+// Edit text with the keys only (3.14.0): Tab goes to the page's lines, up and down move between them (on to the next page too), Enter opens one, and Escape in it comes back to the line after
 let lineFrom = null;
 const toLine = (b) => { for (const x of b.parentNode.children) if (x.tabIndex === 0) x.tabIndex = -1; b.tabIndex = 0; b.focus(); };
 function lineKeys(e) {
