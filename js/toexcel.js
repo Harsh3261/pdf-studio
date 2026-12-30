@@ -222,6 +222,6 @@ export async function pdfToXlsx(pdfBytes, { onProgress, numbers: pageNo = null }
       page.cleanup();
     }
   } finally { await pdf.destroy(); }
-  const left = ['Pictures, drawings and colours.']; if (empty) left.push(`${empty} page${empty > 1 ? 's have' : ' has'} no text (pictures or scans): make the PDF searchable first.`); if (side) left.push(`${side} line${side > 1 ? 's' : ''} of sideways text.`);
+  const left = ['Pictures, drawings and colors.']; if (empty) left.push(`${empty} page${empty > 1 ? 's have' : ' has'} no text (pictures or scans): make the PDF searchable first.`); if (side) left.push(`${side} line${side > 1 ? 's' : ''} of sideways text.`);
   return { blob: makeXlsx(sheets), sheets: sheets.length, cells, numbers, empty, left };
 }

@@ -388,12 +388,12 @@ export async function openCompare(build) {
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'The file you choose is' }, ...[['old', 'The older version'], ['new', 'The newer version']].map(([v, l]) =>
     el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(v === role), text: l, onclick: (e) => { role = v; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === role))); } })));
   const body = el('div', { class: 'cmp-pick' },
-    el('p', { class: 'hint', text: 'Compare this PDF with another version of it: every added, deleted and changed word is listed, and the pages are laid over each other – only in the older version in red, only in the newer one in blue, unchanged in grey. It all happens on this device.' }),
+    el('p', { class: 'hint', text: 'Compare this PDF with another version of it: every added, deleted and changed word is listed, and the pages are laid over each other – only in the older version in red, only in the newer one in blue, unchanged in gray. It all happens on this device.' }),
     el('div', { class: 'lbl', text: 'The file you choose is' }), seg,
     el('button', { type: 'button', class: 'btn primary wide', 'data-act': 'cmp-choose', html: icon('compare') + '<span>Choose the other PDF</span>', onclick: () => input.click() }),
-    el('button', { type: 'button', class: 'btn wide', 'data-act': 'cmp-link', html: icon('link') + '<span>Or open from Link / Drive</span>', onclick: () => {
-      $('#modalActions button')?.click(); // (this window away first: the Link / Drive sheet opened behind it, out of reach)
-      Remote.openRemoteSheet({ title: 'Compare PDF from Link / Drive', accept: 'pdf', multiple: false, onFiles: (fs) => { if (fs[0]) compareWith(fs[0], role, build); }, onBack: () => openCompare(build) });
+    el('button', { type: 'button', class: 'btn wide', 'data-act': 'cmp-link', html: icon('link') + '<span>Or open from a link or Drive</span>', onclick: () => {
+      $('#modalActions button')?.click(); // (this window away first: the Link or Drive sheet opened behind it, out of reach)
+      Remote.openRemoteSheet({ title: 'Compare with a PDF from a link or Google Drive', accept: 'pdf', multiple: false, onFiles: (fs) => { if (fs[0]) compareWith(fs[0], role, build); }, onBack: () => openCompare(build) });
     } }), input);
   input.addEventListener('change', () => { file = input.files[0] || null; input.value = ''; if (file) $('#modalActions .primary')?.click(); });
   const r = await modal('Compare versions', body, [{ label: 'Cancel', value: null }, { label: 'Compare', primary: true, value: 'go' }]);

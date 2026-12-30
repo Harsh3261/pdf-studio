@@ -13,7 +13,7 @@ import * as Remote from './remote.js?v=3.12.0';
 
 export const JOBS = [
   ['compress', 'Compress', 'Make each PDF smaller, or fit each under a size for email.'],
-  ['watermark', 'Watermark', 'The same text across the pages – size, angle, colour, position as you choose.'],
+  ['watermark', 'Watermark', 'The same text across the pages – size, angle, color, position as you choose.'],
   ['pagenum', 'Header & footer', 'Page numbers, Bates numbers, date or your own text.'],
   ['control', 'Document control', 'A status stamp with document no., revision and approver.'],
   ['protect', 'Password', 'A password to open, and/or no printing, copying or editing.'],
@@ -84,7 +84,7 @@ export function openBatch(preset) {
       if (job === 'pagesize') {
         import('./basics.js?v=3.12.0').then(Bm => { if (job !== 'pagesize') return;
           ob.append(lbl('New size'), seg('size', Bm.SIZES.map(([k, l]) => [k, l])), lbl('Content'), seg('sizeMode', [['fit', 'Scale to fit'], ['keep', 'Keep its size']]),
-            hint('Content is centred and keeps its proportions; landscape pages stay landscape. “Keep its size” can cut off content on a smaller page.')); });
+            hint('Content is centered and keeps its proportions; landscape pages stay landscape. “Keep its size” can cut off content on a smaller page.')); });
       }
       if (job === 'rotate') ob.append(lbl('Turn'), seg('turn', [[90, 'Right ↻'], [-90, 'Left ↺'], [180, 'Upside down']]), lbl('Pages'), seg('rotWhich', [['all', 'All pages'], ['odd', 'Odd pages'], ['even', 'Even pages'], ['land', 'Landscape pages']]));
       if (job === 'ocr') ob.append(hint('Pages that already have text are left as they are; only pictures and scans are read. On a phone this takes a while per page – keep the app open.'));
@@ -97,7 +97,7 @@ export function openBatch(preset) {
     b.append(
       el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
         el('button', { type: 'button', class: 'btn', 'data-act': 'batch-add', html: icon('insert') + '<span>Add files</span>', onclick: () => pick.click() }),
-        el('button', { type: 'button', class: 'btn', 'data-act': 'batch-link', html: icon('link') + '<span>Link / Drive</span>', onclick: () => { const had = [...files], back = (fs) => { files = [...had, ...fs]; openBatch(); }; Remote.openRemoteSheet({ title: 'Add to Batch from Link / Drive', accept: 'all', multiple: true, onFiles: back, onBack: () => back([]) }); } }),
+        el('button', { type: 'button', class: 'btn', 'data-act': 'batch-link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => { const had = [...files], back = (fs) => { files = [...had, ...fs]; openBatch(); }; Remote.openRemoteSheet({ title: 'Add to Batch from a link or Google Drive', accept: 'all', multiple: true, onFiles: back, onBack: () => back([]) }); } }),
         count, pick), list,
       el('div', { class: 'lbl', text: 'What to do with them' }), jobs, ob,
       el('div', { class: 'save-actions' }, run, stop), prog,

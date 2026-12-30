@@ -300,13 +300,13 @@ export function drawObj(o, g, entry, covered, blend) {
       break;
     case 'field': {
       const r = o.rect;
-      svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: 'rgba(80,120,255,.12)', stroke: '#4d6bff', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'hit' }, root);
+      svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], fill: 'rgba(31,95,214,.12)', stroke: '#1f5fd6', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', class: 'hit' }, root);
       const lbl = { text: 'Text', multiline: 'Text (multi-line)', check: '☐', dropdown: 'Dropdown ▾', sig: 'Signature field' }[o.sub];
       const f = frame(r, o.rot || 0), fs = Math.min(10, f.H * 0.6);
       const tg = svgEl('g', { transform: `matrix(${f.m.join(' ')}) translate(2 2)` }, root);
       const t = svgEl('text', { x: 0, y: fs, 'font-size': fs, fill: '#2f4de0', 'font-family': '"Arimo"' }, tg);
       t.textContent = o.sub === 'check' ? '' : `${lbl} · ${o.name}`;
-      if (o.sub === 'check') svgEl('path', { d: SH.toSvgD(SH.markPath({ sub: 'check', rot: o.rot, rect: padRect(r, -(r[2] - r[0]) * 0.15) })), stroke: '#4d6bff', fill: 'none', 'stroke-width': 1, opacity: 0.6 }, root);
+      if (o.sub === 'check') svgEl('path', { d: SH.toSvgD(SH.markPath({ sub: 'check', rot: o.rot, rect: padRect(r, -(r[2] - r[0]) * 0.15) })), stroke: '#1f5fd6', fill: 'none', 'stroke-width': 1, opacity: 0.6 }, root);
       break;
     }
   }

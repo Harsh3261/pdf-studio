@@ -109,9 +109,9 @@ export async function openLive(opts = {}) {
   c.status = (t) => { if (performance.now() < (c.hintHold || 0)) return; if (c.hintEl.textContent !== t) c.hintEl.textContent = t; };
   shot.onclick = () => capture('hand');
   flashB.onclick = () => { const order = ['auto', 'on', 'off'], m = order[(order.indexOf(flashPref()) + 1) % 3]; try { localStorage.setItem(FLASH_KEY, m); } catch { } showFlash(); setTorch(m === 'on', m === 'on' ? 'Light on' : m === 'off' ? 'Light off' : 'Light: turns on by itself when the page is too dark'); };
-  autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.querySelector('span:last-child').textContent = c.auto ? 'Auto' : 'Manual'; c.hist = []; c.hintHold = 0; c.hint(c.auto ? 'Auto capture on — hold over a page' : 'Manual capture — tap the shutter', 1600); };
+  autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.querySelector('span:last-child').textContent = c.auto ? 'Auto' : 'Manual'; c.hist = []; c.hintHold = 0; c.hint(c.auto ? 'Auto capture on – hold over a page' : 'Manual capture – tap the shutter', 1600); };
   retake.onclick = () => retakeLast();
-  reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = c.review ? 'Review' : 'Quick'; c.hint(c.review ? 'Review on — check each page after capture' : 'Quick scan — pages added automatically', 1600); };
+  reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = c.review ? 'Review' : 'Quick'; c.hint(c.review ? 'Review on – check each page after capture' : 'Quick scan – pages added automatically', 1600); };
   doneB.onclick = () => closeLive(); thumb.onclick = () => { if (c.pages.length) openView(c.pages.length - 1); };
   c.zoom = 1;
   { const pts = new Map(); let pin = null, tapStart = null;
@@ -508,7 +508,7 @@ function showReview() {
   if (modes) modes.paint(p.flat);
   const turnB = p.photo ? null : el('button', { type: 'button', class: 'cam-chip big', 'data-act': 'cam-review-rotate', html: icon('rotr') + '<span>Rotate</span>', onclick: () => { p.flat = turnImage(p.flat, 1); p.turn = ((p.turn || 0) + 1) % 4; render(); modes?.paint(p.flat); } });
   const box = el('div', { class: 'cam-review', role: 'group', 'aria-label': `Check ${what}` },
-    el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}${!p.photo && p.angle ? ` – text levelled ${Math.abs(p.angle).toFixed(1)}°` : ''}` }),
+    el('div', { class: 'cam-review-top', text: `${what}${!p.photo && !p.found ? ' – no page edge found, the whole picture was used' : ''}${!p.photo && p.angle ? ` – text leveled ${Math.abs(p.angle).toFixed(1)}°` : ''}` }),
     p.warn ? el('div', { class: 'cam-review-warn', 'data-cam': 'warn', text: `${p.warn.split(' – ')[0]}: check it can be read, or Retake.` }) : null,
     el('div', { class: 'cam-review-zoomhint', 'data-cam': 'zoom-hint', text: 'Pinch or double-tap to zoom in and check the words can be read' }), pic, modes,
     el('div', { class: 'cam-row cam-review-acts' },
@@ -563,7 +563,7 @@ export function openAdjust(box, rerender) {
     const [ow, oh] = outSize(qq, OUT_SIDE, W / S0.k, H / S0.k), { flat, angle } = straighten(img, qq, ow, oh, true);
     let ft = flat; for (let k = 0; k < (p.turn || 0); k++) ft = turnImage(ft, 1); // (a quarter turn chosen before stays)
     p.flat = ft; p.angle = angle; p.found = true; S0.quad = qq; c.lastQuad = qq.map(([x, y]) => [x / S0.k, y / S0.k]);
-    rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text levelled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
+    rerender(); box.querySelector('.cam-review-top').textContent = `Page ${c.pages.length + 1} – straightened from your corners${angle ? ` (text leveled ${Math.abs(angle).toFixed(1)}°)` : ''}`;
     box.querySelector('[data-act="cam-review-keep"]').focus({ preventScroll: true });
   } });
 }

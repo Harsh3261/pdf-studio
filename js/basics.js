@@ -88,7 +88,7 @@ export async function openPageSize() {
       el('label', { class: 'lbl', text: 'New size' }), chips('size', SIZES.map(([k, l]) => [k, l])),
       ...(S.pages.length > 1 ? [el('label', { class: 'lbl', text: 'Pages' }), chips('scope', [['this', `This page (${S.pages.indexOf(cur) + 1})`], ['all', `All ${S.pages.length} pages`]])] : []),
       el('label', { class: 'lbl', text: 'Content' }), chips('mode', [['fit', 'Scale to fit'], ['keep', 'Keep its size']]),
-      el('p', { class: 'hint', text: 'Content is centred and keeps its proportions; landscape pages stay landscape. Your own marks move and scale with it. Undo puts it back.' }),
+      el('p', { class: 'hint', text: 'Content is centered and keeps its proportions; landscape pages stay landscape. Your own marks move and scale with it. Undo puts it back.' }),
       el('div', { class: 'save-actions' }, el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'pagesize-apply', html: icon('check') + '<span>Apply</span>', onclick: async () => {
         const [, label, W, H] = SIZES.find(s => s[0] === st.size), list = st.scope === 'all' ? S.pages.slice() : [cur];
         if (st.mode === 'keep') { const cut = (await Promise.all(list.map(visibleSize))).some(([w, h]) => Math.min(w, h) > Math.min(W, H) + 1 || Math.max(w, h) > Math.max(W, H) + 1); if (cut && !(await modal('Content may be cut', `${label} is smaller than ${list.length > 1 ? 'some of these pages' : 'this page'} in at least one direction. With “Keep its size” the edges outside ${label} will be cut off.`, [{ label: 'Cancel', value: false }, { label: 'Cut edges', value: true, danger: true }]))) return; }

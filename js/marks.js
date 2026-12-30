@@ -14,7 +14,7 @@ export const WM_DEF = () => ({ text: 'CONFIDENTIAL', family: 'sans', bold: true,
 // (number, revision, effective date, approver) in a band at the top or foot of every page
 export const CTRL_STATUS = [['CONTROLLED COPY', '#1f5fd6'], ['UNCONTROLLED WHEN PRINTED', '#d62828'], ['UNCONTROLLED COPY', '#d62828'], ['DRAFT', '#c46a00'], ['FOR REVIEW', '#c46a00'], ['OBSOLETE', '#d62828'], ['SUPERSEDED', '#d62828'], ['REFERENCE ONLY', '#555555']];
 export const CTRL_DEF = () => ({ status: 'CONTROLLED COPY', color: '#1f5fd6', docNo: '', title: '', rev: '', eff: null, approver: '', printed: false, pos: 'top', margin: 18, size: 8, from: 1, to: 0 });
-const SLOTS = [['hl', 'Header left'], ['hc', 'Header centre'], ['hr', 'Header right'], ['fl', 'Footer left'], ['fc', 'Footer centre'], ['fr', 'Footer right']];
+const SLOTS = [['hl', 'Header left'], ['hc', 'Header center'], ['hr', 'Header right'], ['fl', 'Footer left'], ['fc', 'Footer center'], ['fr', 'Footer right']];
 const COLORS = ['#000000', '#404040', '#1f5fd6', '#d62828', '#1a7f37'];
 
 export function dateStr() {
@@ -245,7 +245,7 @@ export function wmControls(b, m, preview) {
       swatches(['#d62828', '#1f5fd6', '#808080', '#000000', '#1a7f37'], m.color, (c) => { m.color = c || '#808080'; preview(); }),
       range('Opacity', 5, 100, 1, Math.round(m.opacity * 100), (v) => { m.opacity = v / 100; preview(); }, (v) => v + ' %'),
       el('div', { class: 'lbl', text: 'Angle' }), seg([[45, '45°'], [0, 'Level'], [-45, '−45°'], [90, 'Up']], m.angle, (v) => { m.angle = v; preview(); }),
-      el('div', { class: 'lbl', text: 'Position' }), seg([['top', 'Top'], ['center', 'Centre'], ['bottom', 'Bottom']], m.pos, (v) => { m.pos = v; preview(); }),
+      el('div', { class: 'lbl', text: 'Position' }), seg([['top', 'Top'], ['center', 'Center'], ['bottom', 'Bottom']], m.pos, (v) => { m.pos = v; preview(); }),
       el('div', { class: 'lbl', text: 'Layer' }), seg([[true, 'Behind the text'], [false, 'On top']], m.behind, (v) => { m.behind = v; preview(); }),
       el('p', { class: 'hint', text: '“Behind the text” shows on the paper and keeps the writing dark – on scans and photos too. “On top” covers the writing as well.' }),
       el('div', { class: 'lbl', text: 'Pages' }), rangeRow(m, preview));
@@ -268,7 +268,7 @@ export function ctrlControls(b, m, preview) {
     if (m.eff == null) m.eff = iso;
     const where = seg([['top', 'Top of page'], ['bottom', 'Foot of page']], m.pos, (v) => { m.pos = v; preview(); });
     const printed = check('Add “Printed <date>” (the day it is saved / printed)', m.printed, (v) => { m.printed = v; preview(); });
-    b.append(el('div', { class: 'lbl', text: 'Status' }), sts, custom, el('div', { class: 'pm-row' }, el('span', { text: 'Colour' }), sw),
+    b.append(el('div', { class: 'lbl', text: 'Status' }), sts, custom, el('div', { class: 'pm-row' }, el('span', { text: 'Color' }), sw),
       el('div', { class: 'lbl', text: 'Document' }),
       el('div', { class: 'pm-bates' }, f('Document no.', 'docNo', { placeholder: 'e.g. DOC-012' }), f('Revision', 'rev', { placeholder: 'e.g. C' }), f('Effective date', 'eff', { placeholder: 'e.g. ' + iso }), f('Approved by', 'approver')),
       f('Title (optional)', 'title'), printed, where, rangeRow(m, preview),

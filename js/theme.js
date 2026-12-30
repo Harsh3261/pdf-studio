@@ -9,7 +9,7 @@ function syncHeaderBtn() {
   const b = $('#btnTheme'); if (!b) return;
   const light = current() === 'light';
   b.innerHTML = icon(light ? 'moon' : 'sun');
-  const next = light ? 'Switch to Dark mode' : 'Switch to Light mode';
+  const next = light ? 'Switch to dark' : 'Switch to light';
   b.title = next; b.setAttribute('aria-label', next);
 }
 export function apply() {

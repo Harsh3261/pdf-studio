@@ -3,7 +3,7 @@
 // turn the list off (that also deletes it).
 import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
-import { toast } from './ui.js?v=3.12.0';
+import { toast, modal } from './ui.js?v=3.12.0';
 import { docKey } from './recover.js?v=3.12.0';
 
 const MAX = 8, MAX_FILE = 60e6, MAX_TOTAL = 200e6, OFF = 'pdfstudio.recent.off';
@@ -51,6 +51,7 @@ async function thumbOf(pdf) {
 const when = (t) => { const d = new Date(t), now = new Date(), same = (a, b) => a.toDateString() === b.toDateString(), y = new Date(now); y.setDate(now.getDate() - 1); const hm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return same(d, now) ? `Today ${hm}` : same(d, y) ? `Yesterday ${hm}` : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
 const size = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 // the Recent section of the start screen
+const sure = (what) => modal(what, 'The copies kept here are deleted. Your own files are not touched.', [{ label: 'Cancel', value: false }, { label: 'Remove', value: true, danger: true }]);
 export async function render(open) {
   const box = $('#recent'); if (!box) return;
   if (!recentOn()) {
@@ -64,7 +65,7 @@ export async function render(open) {
   box.hidden = !items.length; if (!items.length) { box.replaceChildren(); return; }
   box.replaceChildren(
     el('div', { class: 'recent-head' }, el('h2', { text: 'Recent' }), el('span', { class: 'recent-note', text: 'Kept on this device only' }),
-      el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-clear', text: 'Clear', onclick: async () => { await clear(); render(open); } }),
+      el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-clear', text: 'Clear', onclick: async () => { if (!await sure('Remove all files from Recent?')) return; await clear(); render(open); } }),
       el('button', { type: 'button', class: 'linkbtn', 'data-act': 'recent-off', text: 'Turn off', title: 'Stop keeping recent files – the list is deleted from this device', onclick: async () => { try { localStorage.setItem(OFF, '1'); } catch { } await clear(); render(open); toast('Recent files off – the list was deleted from this device. Turn on starts a new list.'); } })),
     el('ul', { class: 'recent-list' }, ...items.map(r => el('li', { class: 'recent-item' },
       el('button', { type: 'button', class: 'recent-open', 'data-id': r.id, 'aria-label': `Open ${r.name}`, onclick: async () => { const x = await get(r.id).catch(() => null); if (x?.data || x?.blob) open(new File([x.data || x.blob], x.name, { type: 'application/pdf' })); else { toast(`“${r.name}” is no longer in Recent (removed, or the list was cleared in another tab). Open it from your files.`, true); render(open); } } },

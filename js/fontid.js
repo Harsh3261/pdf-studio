@@ -94,12 +94,12 @@ export function describeFont(id, size) {
   const F = FAMILIES[id.family], use = F ? F.name || F.css : '';
   const sty = [id.bold && 'bold', id.italic && 'italic'].filter(Boolean).join(' ');
   switch (id.kind) {
-    case 'exact': return `${id.shown}${sty && !/bold|italic/i.test(id.shown) ? ' ' + sty : ''}, ${pt} — ${F?.user ? 'your font' : 'bundled'}: exact match.`;
-    case 'metric': return `${id.shown}, ${pt} — not bundled; using ${use}, its free twin with the same letter widths.`;
-    case 'near': return `${id.shown}, ${pt} — not bundled; using the nearest match, ${use}. Have the font? Font menu → Add a font.`;
-    case 'guess': return `${id.shown}, ${pt} — not bundled and not one PDF Studio knows; using ${use} by its style. Pick another font, or add yours (Font menu → Add a font).`;
-    case 'symbol': return `${id.shown}, ${pt} — a symbol font; using ${use}. Symbols may not match.`;
-    default: return `This text's font can't be identified — the PDF only calls it “${id.pdfName}”. ${pt}. Pick the closest font.`;
+    case 'exact': return `${id.shown}${sty && !/bold|italic/i.test(id.shown) ? ' ' + sty : ''}, ${pt} – ${F?.user ? 'your font' : 'bundled'}: exact match.`;
+    case 'metric': return `${id.shown}, ${pt} – not bundled; using ${use}, its free twin with the same letter widths.`;
+    case 'near': return `${id.shown}, ${pt} – not bundled; using the nearest match, ${use}. Have the font? Font menu → Add a font.`;
+    case 'guess': return `${id.shown}, ${pt} – not bundled and not one PDF Studio knows; using ${use} by its style. Pick another font, or add yours (Font menu → Add a font).`;
+    case 'symbol': return `${id.shown}, ${pt} – a symbol font; using ${use}. Symbols may not match.`;
+    default: return `This text's font can't be identified – the PDF only calls it “${id.pdfName}”. ${pt}. Pick the closest font.`;
   }
 }
 // Short form for the item bar.

@@ -264,10 +264,10 @@ export function describe(r) {
   const who = r.name || 'someone', when = r.time ? ` on ${r.time.toLocaleString()}` : '';
   if (r.notes.length && !r.intact) return `Signature by ${who}${when}: ${r.notes.join('; ')}.`;
   if (r.partial && r.intact && r.valid) return `✗ Signature by ${who}${when} does not cover the whole file: parts of it can be changed without breaking the signature. Do not rely on it.`;
-  if (!r.intact || !r.valid) return `✗ Signature by ${who}${when} is BROKEN – the signed content was changed afterwards (or the signature is not valid).`;
+  if (!r.intact || !r.valid) return `✗ Signature by ${who}${when} is not valid: the signed content was changed afterwards, or the signature itself is wrong.`;
   const after = r.later ? ' Something was added to the file after this signature (such as another signature or a time stamp); its pages are the same as when it was signed.' : '';
   const trust = r.selfSigned ? ' The certificate is self-signed: it proves the file is unchanged since signing, not who signed – check that the name is what you expect.' : ` Issued by ${r.issuer}; whether you trust that issuer is not checked here.`;
-  if (standing(r) === 'changed') return `⚠ Signed by ${who}${when}${r.reason ? ` – ${r.reason}` : ''}, but the file was CHANGED AFTER this signature. What you see now is not what ${who} signed. Ask the signer for the original if it matters.${trust}`;
+  if (standing(r) === 'changed') return `⚠ Signed by ${who}${when}${r.reason ? ` – ${r.reason}` : ''}, but the file was changed after this signature. What you see now is not what ${who} signed. Ask the signer for the original if it matters.${trust}`;
   return `✓ Signed by ${who}${when}${r.reason ? ` – ${r.reason}` : ''}. The signed content is unchanged and the signature is valid.${after}${trust}`;
 }
 
@@ -287,7 +287,7 @@ export function openSignatures() {
   openSheet('Signatures', (b) => {
     if (!all.length) b.append(el('p', { class: 'hint', text: 'This document has no digital signatures.' }));
     for (const { r, file } of all) b.append(el('div', { class: 'sig-row ' + standing(r), 'data-sig': r.field }, el('b', { text: `${r.field} · ${file}` }), el('p', { text: describe(r) })));
-    b.append(el('p', { class: 'hint', text: 'Checked here: that each signature is mathematically valid, covers the whole file, and that the pages still look as they did when it was signed. Not checked: whether the signer’s certificate comes from an authority you trust (that needs your organisation’s trust list).' }));
+    b.append(el('p', { class: 'hint', text: 'Checked here: that each signature is mathematically valid, covers the whole file, and that the pages still look as they did when it was signed. Not checked: whether the signer’s certificate comes from an authority you trust (that needs your organization’s trust list).' }));
   }, { kind: 'signatures' });
 }
 export function openCertSign(build) {

@@ -711,9 +711,9 @@ let st = null; // { img (full ImageData ≤ 4100px), small (ImageData for detect
 // Presets as in a scanning app (a white page; whiteboard; light text: pencil, faded print; grey; black & white; the
 // photo as taken), then fine adjustments on top: brightness, contrast, shadows, highlights, colour, warmth, sharpness.
 // The page's straightened picture is kept, so any of it can be changed again later without losing anything.
-export const MODES = [['autocolor', 'Auto'], ['auto', 'Bright white'], ['notes', 'Notes'], ['color', 'Colour pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['blueprint', 'Blueprint'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
+export const MODES = [['autocolor', 'Auto'], ['auto', 'Bright white'], ['notes', 'Notes'], ['color', 'Color pop'], ['whiteboard', 'Whiteboard'], ['lighttext', 'Light text'], ['blueprint', 'Blueprint'], ['gray', 'Grayscale'], ['bw', 'Black & white'], ['original', 'Original']];
 export const ADJ0 = { brightness: 0, contrast: 0, shadows: 0, highlights: 0, saturation: 0, warmth: 0, sharpness: 0 };
-export const ADJ_SLIDERS = [['brightness', 'Brightness', -1, 1], ['contrast', 'Contrast', -1, 1], ['shadows', 'Shadows', -1, 1], ['highlights', 'Highlights', -1, 1], ['saturation', 'Colour', -1, 1], ['warmth', 'Warmth', -1, 1], ['sharpness', 'Sharpness', 0, 1]];
+export const ADJ_SLIDERS = [['brightness', 'Brightness', -1, 1], ['contrast', 'Contrast', -1, 1], ['shadows', 'Shadows', -1, 1], ['highlights', 'Highlights', -1, 1], ['saturation', 'Color', -1, 1], ['warmth', 'Warmth', -1, 1], ['sharpness', 'Sharpness', 0, 1]];
 export const neutralAdj = (a) => !a || ADJ_SLIDERS.every(([k]) => !a[k]);
 // the sliders belong to the photo they were moved for: each new photo starts with none (3.1.4: they were kept and laid over every
 // photo after it, even with Original – pictures came out dull for no reason to be seen)
@@ -794,7 +794,7 @@ export function lookControls({ change, before, chip = 'cam-chip', look = prefs, 
     bef.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); before(true); } }); bef.addEventListener('keyup', () => off()); }
   // black & white: a page of black and white only – colour, warmth and the tone sliders do nothing to it
   const syncBw = () => { const bw = look.mode === 'bw'; for (const k of ['saturation', 'warmth', 'shadows', 'highlights', 'brightness', 'contrast', 'sharpness']) sl[k].r.disabled = bw; panel.classList.toggle('bw', bw); bwNote.hidden = !bw; };
-  const bwNote = el('p', { class: 'hint look-bwnote', text: 'Black & white: only the clean-up preset applies – choose another preset to adjust tones and colour.' });
+  const bwNote = el('p', { class: 'hint look-bwnote', text: 'Black & white: only the clean-up preset applies – choose another preset to adjust tones and color.' });
   panel.append(bwNote);
   box.append(modes); if (!simple) box.append(el('div', { class: 'cam-row look-tools' }, adjB, reset, bef), panel);
   syncBw(); requestAnimationFrame(() => { const on = modes.querySelector('[aria-pressed="true"]'); if (on && modes.scrollWidth > modes.clientWidth) modes.scrollLeft = Math.max(0, on.offsetLeft - modes.clientWidth / 2 + on.offsetWidth / 2); fade(); });

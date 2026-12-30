@@ -27,6 +27,15 @@ let io;
 memory.ease = () => { for (const v of V.views.values()) if (!v.visible) { if (v.renderedScale) v.release(); } else if (v._fine) { freeCanvas(v._fine.c); v._fine = null; } };
 const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent);
 
+// Edit text with the keys only (3.13.0): Tab goes to the page's lines, up and down move between them (on to the next page too), Enter opens one, and Escape in it comes back to the line after
+let lineFrom = null;
+const toLine = (b) => { for (const x of b.parentNode.children) if (x.tabIndex === 0) x.tabIndex = -1; b.tabIndex = 0; b.focus(); };
+function lineKeys(e) {
+  const b = e.target; if (!b.classList?.contains('tbox') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); lineFrom = { key: b.closest('.page').dataset.key, i: [...b.parentNode.children].indexOf(b) }; b.click(); return; }
+  const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation();
+  const all = [...document.querySelectorAll('#pages .tbox[role="button"]')], n = all[all.indexOf(b) + by]; if (n) toLine(n);
+}
 class PageView {
   constructor(entry) {
     this.entry = entry; this.key = entry.key;
@@ -36,7 +45,7 @@ class PageView {
     this.svg = svgEl('svg', { class: 'ovl' }); ensureDefs(this.svg);
     this.g = svgEl('g', {}, this.svg);
     this.forms = el('div', { class: 'forms' });
-    this.textBoxes = el('div', { class: 'tboxes' });
+    this.textBoxes = el('div', { class: 'tboxes', role: 'group', 'aria-label': 'Lines of text to edit' }); this.textBoxes.addEventListener('keydown', lineKeys);
     this.num = el('div', { class: 'pnum' });
     this.el.append(this.canvas, this.selText, this.svg, this.textBoxes, this.forms, this.num);
     this.vp = null; this.renderedScale = 0; this.task = null; this.visible = false; this.annots = null;
@@ -363,10 +372,11 @@ class PageView {
     for (const L of lines) {
       if (edited.has(L.id) || L.angle % 90 !== 0) continue;
       const dd = fdy.get(L.id) || 0, dx = this.entry.flowLineDx?.get(L.id) || 0, [x1, y1, x2, y2] = this.vpRect(dd || dx ? [L.rect[0] + dx, L.rect[1] + dd, L.rect[2] + dx, L.rect[3] + dd] : L.rect);
-      const b = el('div', { class: 'tbox', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px`, title: 'Edit this line' });
+      const b = el('div', { class: 'tbox', style: `left:${x1}px;top:${y1}px;width:${x2 - x1}px;height:${y2 - y1}px`, title: 'Edit this line', role: 'button', tabindex: this.textBoxes.childElementCount ? '-1' : '0', 'aria-label': 'Edit: ' + String(L.str || '').trim().slice(0, 160) });
       b.addEventListener('click', (e) => { e.stopPropagation(); V.hooks.editLine?.(this, L); });
       this.textBoxes.append(b);
     }
+    if (lineFrom?.key === this.entry.key && document.activeElement === document.body && !S.editingId) { const L = this.textBoxes.children; if (L.length) toLine(L[Math.min(lineFrom.i, L.length - 1)]); lineFrom = null; }
     V.hooks.findBoxes?.(this);
     V.hooks.warmFonts?.(this, lines); // get the PDF's own fonts ready, so a tap can retype in them at once
   }

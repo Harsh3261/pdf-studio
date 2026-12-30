@@ -401,11 +401,11 @@ export async function xlsxToPdf(bytes, { name = 'Workbook', csv = null, onProgre
   for (const [sIdx, sh] of sheets.entries()) {
     onProgress?.(`Laying out “${sh.name}” (${sIdx + 1} of ${sheets.length})…`);
     { const l = sh.drawing?.left, some = (n, w) => n ? `${n} ${w}${n > 1 ? 's' : ''}` : '', t = l ? [some(l.chart, 'chart'), some(l.shape, 'shape'), some(l.pic, 'picture')].filter(Boolean) : []; if (t.length) warn(`On “${sh.name}”, ${t.join(' and ')} ${l.chart + l.shape + l.pic > 1 ? 'are' : 'is'} not drawn.`); }
-    if (sh.rules?.other) warn(`On “${sh.name}”, colours set by a formula, a colour scale, data bars or icons are left out.`);
+    if (sh.rules?.other) warn(`On “${sh.name}”, colors set by a formula, a color scale, data bars or icons are left out.`);
     if (sh.noValue) warn(`${sh.noValue} formula${sh.noValue > 1 ? 's' : ''} on “${sh.name}” had no saved result and show${sh.noValue > 1 ? '' : 's'} empty (open and save the file in Excel to fill them in).`);
     if (sh.maxR < 0) { report.push({ name: sh.name, pages: 0, empty: true }); continue; }
     const rg = sh.area || { r0: 0, c0: 0, r1: sh.maxR, c1: sh.maxC };
-    if (rg.r1 - rg.r0 > 60000) throw new Error(`“${sh.name}” has more than 60,000 rows — too many to lay out on a phone`);
+    if (rg.r1 - rg.r0 > 60000) throw new Error(`“${sh.name}” has more than 60,000 rows – too many to lay out on a phone`);
     const cell = (r, c) => sh.cells.get(r * 16384 + c);
     const xfOf = (r, c) => { const x = cell(r, c); if (x) return W.xfs[x.s] || W.xfs[0]; const rr = sh.rows.get(r); if (rr?.style != null) return W.xfs[rr.style] || W.xfs[0]; const col = sh.cols.find(k => c >= k.min && c <= k.max); return col?.style ? W.xfs[col.style] || W.xfs[0] : W.xfs[0]; };
     // a cell's look with the rules' colours on it (a rule that comes first wins, detail by detail)

@@ -66,8 +66,8 @@ async function inspect(file) {
   let f; try { f = fk.create(new Uint8Array(buf)); } catch { throw new Error(`${file.name} is damaged or not a font.`); }
   if (f.fonts) throw new Error('Font collections aren’t supported – add the single .ttf or .otf files.');
   const os2 = f['OS/2'] || {}, fs = os2.fsType || {}, sel = os2.fsSelection || {};
-  if (fs.bitmapOnly) throw new Error(`${f.fullName || file.name}: its licence only allows bitmap embedding, so it can’t be used in a PDF.`);
-  if (fs.noEmbedding && !fs.viewOnly && !fs.editable) throw new Error(`${f.fullName || file.name}: the font’s licence doesn’t allow embedding it in documents, so it can’t be used.`);
+  if (fs.bitmapOnly) throw new Error(`${f.fullName || file.name}: its license only allows bitmap embedding, so it can’t be used in a PDF.`);
+  if (fs.noEmbedding && !fs.viewOnly && !fs.editable) throw new Error(`${f.fullName || file.name}: the font’s license doesn’t allow embedding it in documents, so it can’t be used.`);
   const rec = f.name?.records || {}, en = (x) => (x && (x.en || Object.values(x)[0])) || '';
   // the family as people know it: the typographic name when the font is one of its four basic styles
   // ("TeX Gyre Heros", not "TeXGyreHeros"), else the legacy name, which keeps "Lato Light" apart from "Lato"
@@ -198,7 +198,7 @@ export async function open({ pick } = {}) {
   const say = (m, warn) => { stat.textContent = m || ''; stat.hidden = !m; stat.classList.toggle('warn', !!warn); };
   const addBtn = el('button', { type: 'button', class: 'btn primary wide', 'data-act': 'uf-add', html: icon('font') + '<span>Choose font file</span>', onclick: () => input.click() });
   body.append(
-    el('p', { class: 'hint', text: 'Add a .ttf, .otf or .woff font file. It stays on this device, shows in every font menu and is embedded when you save. Only add fonts you’re licensed to use – fonts whose licence forbids embedding are refused.' }),
+    el('p', { class: 'hint', text: 'Add a .ttf, .otf or .woff font file. It stays on this device, shows in every font menu and is embedded when you save. Only add fonts you’re licensed to use – fonts whose license forbids embedding are refused.' }),
     addBtn, stat, input, listBox);
   render();
   await modal('Your fonts', body, [{ label: 'Done', primary: true, value: null }]);

@@ -127,7 +127,7 @@ function loadGis() {
     s.src = 'https://accounts.google.com/gsi/client';
     s.async = true; s.defer = true;
     s.onload = () => res();
-    s.onerror = () => { gisLoaded = null; rej(new Error('Could not load Google Sign-In script (check your internet connection).')); };
+    s.onerror = () => { gisLoaded = null; rej(new Error('The Google sign-in could not be loaded. Check the internet connection.')); };
     document.head.append(s);
   });
   return gisLoaded;
@@ -147,7 +147,7 @@ export async function connectGoogleDrive({ prompt = 'consent' } = {}) {
         gdriveTokenExp = Date.now() + (Number(resp.expires_in || 3500) * 1000);
         res(gdriveToken);
       },
-      error_callback: (err) => rej(new Error(err?.message || 'Google Sign-In was cancelled.')),
+      error_callback: (err) => rej(new Error(err?.message || 'The Google sign-in was canceled.')),
     });
     tc.requestAccessToken({ prompt });
   });
@@ -168,7 +168,7 @@ const GDOC_EXPORT = {
 
 async function driveApiJson(url) {
   const r = await fetch(url, { headers: { Authorization: `Bearer ${gdriveToken}` } });
-  if (r.status === 401) { gdriveToken = null; gdriveTokenExp = 0; throw new Error('Google Drive session expired — please sign in again.'); }
+  if (r.status === 401) { gdriveToken = null; gdriveTokenExp = 0; throw new Error('The Google Drive sign-in has run out. Sign in again.'); }
   if (!r.ok) throw new Error(`Google Drive error (${r.status}).`);
   return r.json();
 }
@@ -207,7 +207,7 @@ export async function downloadDriveFile(fileId, metaHint = null) {
     ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent(exp.mime)}`
     : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
   const r = await fetch(url, { headers: { Authorization: `Bearer ${gdriveToken}` } });
-  if (r.status === 401) { gdriveToken = null; gdriveTokenExp = 0; throw new Error('Google Drive session expired — please sign in again.'); }
+  if (r.status === 401) { gdriveToken = null; gdriveTokenExp = 0; throw new Error('The Google Drive sign-in has run out. Sign in again.'); }
   if (!r.ok) throw new Error(`Could not download “${meta.name || fileId}” from Google Drive (${r.status}).`);
   const buf = await r.arrayBuffer();
   const base = meta.name || 'drive-file';
@@ -219,7 +219,7 @@ export async function downloadDriveFile(fileId, metaHint = null) {
 // ---------- Direct URL fetcher ----------
 export async function fetchRemoteFile(rawUrl) {
   const parsed = parseRemoteUrl(rawUrl);
-  if (!parsed) throw new Error(`Invalid URL: “${rawUrl}”`);
+  if (!parsed) throw new Error(`This is not a web address: “${rawUrl}”`);
 
   if (parsed.kind === 'gdrive') {
     if (isDriveSignedIn()) return downloadDriveFile(parsed.id);
@@ -227,7 +227,7 @@ export async function fetchRemoteFile(rawUrl) {
       await connectGoogleDrive({ prompt: '' });
       return downloadDriveFile(parsed.id);
     }
-    const err = new Error('Google Drive links require Google Drive sign-in (or downloading the file directly) because Google blocks anonymous browser fetches.');
+    const err = new Error('A Google Drive link opens only after you connect Google Drive here. Or download the file from Drive, then open it.');
     err.code = 'GDRIVE_AUTH';
     err.downloadUrl = parsed.downloadUrl;
     throw err;
@@ -238,12 +238,12 @@ export async function fetchRemoteFile(rawUrl) {
     r = await fetch(parsed.fetchUrl, { mode: 'cors', credentials: 'omit', signal: stopSignal?.signal });
   } catch (e) {
     if (e?.name === 'AbortError') throw e;
-    const err = new Error('This website blocks direct browser downloads (CORS). Open the link to download it, then drop it into PDF Studio.');
+    const err = new Error('This site does not let other sites fetch its files. Open the link, save the file, then open it in PDF Studio.');
     err.code = 'CORS';
     err.downloadUrl = parsed.fetchUrl;
     throw err;
   }
-  if (!r.ok) throw new Error(`Download failed (HTTP ${r.status}).`);
+  if (!r.ok) throw new Error(`The file could not be downloaded (error ${r.status}).`);
   const ct = (r.headers.get('content-type') || '').toLowerCase();
   const buf = await r.arrayBuffer();
   if (!buf.byteLength) throw new Error('The link returned an empty file.');
@@ -274,19 +274,19 @@ export async function fetchRemoteUrls(rawUrls) {
 }
 
 // ---------- Samples (3.0.0): small files that come with the app, so it can be tried without a file of your own ----------
-export const SAMPLES = [['sample-text.pdf', 'Text PDF', 'Five pages with coloured text, a table and headings'], ['sample-form.pdf', 'Form PDF', 'A form to fill in: text, tick boxes, a list'], ['sample-word.docx', 'Word file', 'Opens as a PDF: headings, a list and a table']];
+export const SAMPLES = [['sample-text.pdf', 'Text PDF', 'Five pages with colored text, a table and headings'], ['sample-form.pdf', 'Form PDF', 'A form to fill in: text, tick boxes, a list'], ['sample-word.docx', 'Word file', 'Opens as a PDF: headings, a list and a table']];
 export async function sampleFile(name) {
   const r = await fetch(new URL('../samples/' + name, import.meta.url)); if (!r.ok) throw new Error(`it is not there (${r.status})`);
   return new File([await r.arrayBuffer()], name, { type: /\.docx$/.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf' });
 }
 
 // ---------- Unified "From Link / Google Drive" Sheet ----------
-export function openRemoteSheet({ title = 'Add from Link or Google Drive', accept = 'all', multiple = true, onFiles, onBack } = {}) {
+export function openRemoteSheet({ title = 'Add from a link or Google Drive', accept = 'all', multiple = true, onFiles, onBack } = {}) {
   let tab = 'link'; // 'link' | 'drive'
   openSheet(title, (b) => {
     const seg = el('div', { class: 'seg', role: 'tablist', style: 'margin-bottom:10px' },
-      el('button', { type: 'button', role: 'tab', 'data-rtab': 'link', 'aria-pressed': 'true', text: 'Paste Link(s)' }),
-      el('button', { type: 'button', role: 'tab', 'data-rtab': 'drive', 'aria-pressed': 'false', text: 'Google Drive' }));
+      el('button', { type: 'button', 'data-rtab': 'link', 'aria-pressed': 'true', text: 'Paste a link' }),
+      el('button', { type: 'button', 'data-rtab': 'drive', 'aria-pressed': 'false', text: 'Google Drive' }));
     const pane = el('div', { class: 'col', style: 'gap:10px' });
     b.append(seg, pane);
 
@@ -311,7 +311,7 @@ export function openRemoteSheet({ title = 'Add from Link or Google Drive', accep
         'aria-label': 'File URL', spellcheck: 'false', autocapitalize: 'off',
       });
       const errBox = el('div', { class: 'remote-err', hidden: '' });
-      const goBtn = el('button', { type: 'button', class: 'btn primary big wide', 'data-remote': 'fetch', html: icon('open') + `<span>${multiple ? 'Open / Add from Link' : 'Fetch from Link'}</span>` });
+      const goBtn = el('button', { type: 'button', class: 'btn primary big wide', 'data-remote': 'fetch', html: icon('open') + '<span>Open the link</span>' });
       const run = async () => {
         const lines = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
         if (!lines.length) { toast('Paste a link first.', true); ta.focus(); return; }
@@ -351,7 +351,7 @@ export function openRemoteSheet({ title = 'Add from Link or Google Drive', accep
       const cid = getDriveClientId();
       if (!cid) {
         const cidIn = el('input', { class: 'field', 'data-remote': 'cid', placeholder: '1234567890-xxxx.apps.googleusercontent.com', 'aria-label': 'Google OAuth Client ID', autocomplete: 'off', spellcheck: 'false' });
-        const saveBtn = el('button', { type: 'button', class: 'btn primary wide', 'data-remote': 'save-cid', text: 'Save Client ID & Connect Google Drive', onclick: async () => {
+        const saveBtn = el('button', { type: 'button', class: 'btn primary wide', 'data-remote': 'save-cid', text: 'Save and connect Google Drive', onclick: async () => {
           const v = cidIn.value.trim();
           if (!v || !v.includes('.apps.googleusercontent.com')) { toast('Enter a valid Google OAuth Web Client ID (ending in .apps.googleusercontent.com).', true); return; }
           setDriveClientId(v);
@@ -366,7 +366,7 @@ export function openRemoteSheet({ title = 'Add from Link or Google Drive', accep
             el('li', { text: `Add Authorized JavaScript origin: ${location.origin}` }),
             el('li', { text: 'Copy the Client ID and paste it above. It stays saved on this device.' })));
         pane.append(
-          el('p', { class: 'hint', text: 'Browse your private Google Drive files and open Drive links directly — 100% client-side with zero server.' }),
+          el('p', { class: 'hint', text: 'Browse your private Google Drive files and open Drive links directly. They go straight from Google to this device.' }),
           el('div', { class: 'col' }, el('label', { text: 'Google OAuth Client ID' }), cidIn),
           saveBtn, help);
         return;
@@ -374,7 +374,7 @@ export function openRemoteSheet({ title = 'Add from Link or Google Drive', accep
 
       if (!isDriveSignedIn()) {
         pane.append(
-          el('p', { class: 'hint', text: 'Sign in with Google to browse your Drive files and unlock Google Drive links.' }),
+          el('p', { class: 'hint', text: 'Sign in with Google to browse your Drive files and open Google Drive links.' }),
           el('button', { type: 'button', class: 'btn primary big wide', 'data-remote': 'gdrive-signin', html: icon('open') + '<span>Sign in to Google Drive</span>', onclick: async () => {
             try { await connectGoogleDrive({ prompt: 'consent' }); renderDrivePane(); }
             catch (e) { toast(e.message, true); }
