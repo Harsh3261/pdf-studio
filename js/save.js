@@ -816,7 +816,7 @@ export async function buildPdf(opts = {}) {
       try {
         const TS = await import('./textstrip.js?v=3.13.0');
         const near = (x, y, r, t = 1) => x >= r[0] - t && x <= r[2] + t && y >= r[1] - t && y <= r[3] + t;
-        const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : 0; } : () => 0;
+        const textDy = flowPlan ? (x, y) => { const L = flowPlan.ctx.lines.find(l => near(x, y, l.rect)); return L ? (flowPlan.lineDy.get(L.id) || 0) : null; } : () => 0;
         const boxDy = flowPlan ? (b) => { const k = flowPlan.ctx.blocks.findIndex(B => b[0] >= B[0] - 1.5 && b[1] >= B[1] - 1.5 && b[2] <= B[2] + 1.5 && b[3] <= B[3] + 1.5); return k >= 0 ? (flowPlan.offBlocks?.has(k) ? -1e5 : flowPlan.blockDy[k]) : 0; } : () => 0; // (gone on to the next page: moved off this one, out of sight)
         // stretched tables: a drawing inside one moves point by point (below the growing row: down; above: stays)
         const warpOf = flowPlan?.stretch?.length ? (b) => { const ws = flowPlan.stretch.filter(w => b[0] >= w.box[0] - 1.5 && b[1] >= w.box[1] - 1.5 && b[2] <= w.box[2] + 1.5 && b[3] <= w.box[3] + 1.5); return ws.length ? (x, y) => ws.reduce((d, w) => [d[0] + (w.bx != null && x > w.bx - 0.5 ? w.dx : 0), d[1] + (w.by != null && y < w.by + 0.5 ? w.dy : 0)], [0, 0]) : null; } : () => null;
