@@ -2,11 +2,11 @@
 // Files are processed on the device; nothing is uploaded.
 // Update safety: the page is always fetched fresh when online; code/CSS URLs carry ?v=VERSION,
 // so this worker can only ever answer with files of its own release, never a previous one.
-const VERSION = 'pdfstudio-3.13.1';
+const VERSION = 'pdfstudio-3.14.0';
 const PRECACHE = [
   "./",
-  "css/app.css?v=3.13.1",
-  "css/fonts.css?v=3.13.1",
+  "css/app.css?v=3.14.0",
+  "css/fonts.css?v=3.14.0",
   "fonts/NOTICE.txt",
   "fonts/VistaSymbols.woff2",
   "fonts/adventor-ps-latin-400-italic.woff2",
@@ -166,90 +166,90 @@ const PRECACHE = [
   "icons/icon.svg",
   "icons/maskable-512.png",
   "index.html",
-  "js/app.js?v=3.13.1",
-  "js/barscroll.js?v=3.13.1",
-  "js/basics.js?v=3.13.1",
-  "js/batch.js?v=3.13.1",
-  "js/bcard.js?v=3.13.1",
-  "js/cmyk.js?v=3.13.1",
-  "js/command.js?v=3.13.1",
-  "js/compare.js?v=3.13.1",
-  "js/corners.js?v=3.13.1",
-  "js/curves.js?v=3.13.1",
-  "js/docfonts.js?v=3.13.1",
-  "js/docinfo.js?v=3.13.1",
-  "js/flow.js?v=3.13.1",
-  "js/fontid.js?v=3.13.1",
-  "js/fontwidths.js?v=3.13.1",
-  "js/formcalc.js?v=3.13.1",
-  "js/formdetect.js?v=3.13.1",
-  "js/icons.js?v=3.13.1",
-  "js/inkstyle.js?v=3.13.1",
-  "js/layers.js?v=3.13.1",
-  "js/lib.js?v=3.13.1",
-  "js/livescan.js?v=3.13.1",
-  "js/marks.js?v=3.13.1",
-  "js/measure.js?v=3.13.1",
-  "js/objects.js?v=3.13.1",
-  "js/ocr.js?v=3.13.1",
-  "js/ocrfuse.js?v=3.13.1",
-  "js/ocrprep.js?v=3.13.1",
-  "js/panels.js?v=3.13.1",
-  "js/paper.js?v=3.13.1",
-  "js/pdfa.js?v=3.13.1",
-  "js/photos.js?v=3.13.1",
-  "js/pullguard.js?v=3.13.1",
-  "js/qpdf.js?v=3.13.1",
-  "js/reader.js?v=3.13.1",
-  "js/readerworker.js?v=3.13.1",
-  "js/recent.js?v=3.13.1",
-  "js/recover.js?v=3.13.1",
-  "js/redactclean.js?v=3.13.1",
-  "js/remote.js?v=3.13.1",
-  "js/repair.js?v=3.13.1",
-  "js/save.js?v=3.13.1",
-  "js/scan.js?v=3.13.1",
-  "js/scanink.js?v=3.13.1",
-  "js/scriptfonts.js?v=3.13.1",
-  "js/shaper.js?v=3.13.1",
-  "js/shapes.js?v=3.13.1",
-  "js/sidebar.js?v=3.13.1",
-  "js/sign.js?v=3.13.1",
-  "js/state.js?v=3.13.1",
-  "js/symbols.js?v=3.13.1",
-  "js/symchars.js?v=3.13.1",
-  "js/textstrip.js?v=3.13.1",
-  "js/theme.js?v=3.13.1",
-  "js/toexcel.js?v=3.13.1",
-  "js/tools.js?v=3.13.1",
-  "js/ui.js?v=3.13.1",
-  "js/userfonts.js?v=3.13.1",
-  "js/viewer.js?v=3.13.1",
-  "js/word.js?v=3.13.1",
-  "js/xlpdf.js?v=3.13.1",
-  "js/xlsx.js?v=3.13.1",
+  "js/app.js?v=3.14.0",
+  "js/barscroll.js?v=3.14.0",
+  "js/basics.js?v=3.14.0",
+  "js/batch.js?v=3.14.0",
+  "js/bcard.js?v=3.14.0",
+  "js/cmyk.js?v=3.14.0",
+  "js/command.js?v=3.14.0",
+  "js/compare.js?v=3.14.0",
+  "js/corners.js?v=3.14.0",
+  "js/curves.js?v=3.14.0",
+  "js/docfonts.js?v=3.14.0",
+  "js/docinfo.js?v=3.14.0",
+  "js/flow.js?v=3.14.0",
+  "js/fontid.js?v=3.14.0",
+  "js/fontwidths.js?v=3.14.0",
+  "js/formcalc.js?v=3.14.0",
+  "js/formdetect.js?v=3.14.0",
+  "js/icons.js?v=3.14.0",
+  "js/inkstyle.js?v=3.14.0",
+  "js/layers.js?v=3.14.0",
+  "js/lib.js?v=3.14.0",
+  "js/livescan.js?v=3.14.0",
+  "js/marks.js?v=3.14.0",
+  "js/measure.js?v=3.14.0",
+  "js/objects.js?v=3.14.0",
+  "js/ocr.js?v=3.14.0",
+  "js/ocrfuse.js?v=3.14.0",
+  "js/ocrprep.js?v=3.14.0",
+  "js/panels.js?v=3.14.0",
+  "js/paper.js?v=3.14.0",
+  "js/pdfa.js?v=3.14.0",
+  "js/photos.js?v=3.14.0",
+  "js/pullguard.js?v=3.14.0",
+  "js/qpdf.js?v=3.14.0",
+  "js/reader.js?v=3.14.0",
+  "js/readerworker.js?v=3.14.0",
+  "js/recent.js?v=3.14.0",
+  "js/recover.js?v=3.14.0",
+  "js/redactclean.js?v=3.14.0",
+  "js/remote.js?v=3.14.0",
+  "js/repair.js?v=3.14.0",
+  "js/save.js?v=3.14.0",
+  "js/scan.js?v=3.14.0",
+  "js/scanink.js?v=3.14.0",
+  "js/scriptfonts.js?v=3.14.0",
+  "js/shaper.js?v=3.14.0",
+  "js/shapes.js?v=3.14.0",
+  "js/sidebar.js?v=3.14.0",
+  "js/sign.js?v=3.14.0",
+  "js/state.js?v=3.14.0",
+  "js/symbols.js?v=3.14.0",
+  "js/symchars.js?v=3.14.0",
+  "js/textstrip.js?v=3.14.0",
+  "js/theme.js?v=3.14.0",
+  "js/toexcel.js?v=3.14.0",
+  "js/tools.js?v=3.14.0",
+  "js/ui.js?v=3.14.0",
+  "js/userfonts.js?v=3.14.0",
+  "js/viewer.js?v=3.14.0",
+  "js/word.js?v=3.14.0",
+  "js/xlpdf.js?v=3.14.0",
+  "js/xlsx.js?v=3.14.0",
   "manifest.webmanifest",
   "samples/sample-form.pdf",
   "samples/sample-text.pdf",
   "samples/sample-word.docx",
-  "vendor/fontkit.umd.min.js?v=3.13.1",
+  "vendor/fontkit.umd.min.js?v=3.14.0",
   "vendor/forge/LICENSE-forge.txt",
   "vendor/forge/NOTICE.txt",
-  "vendor/forge/forge.min.js?v=3.13.1",
+  "vendor/forge/forge.min.js?v=3.14.0",
   "vendor/harfbuzz/LICENSE",
-  "vendor/harfbuzz/harfbuzz.js?v=3.13.1",
+  "vendor/harfbuzz/harfbuzz.js?v=3.14.0",
   "vendor/harfbuzz/harfbuzz.wasm",
-  "vendor/harfbuzz/index.mjs?v=3.13.1",
-  "vendor/pdf-lib.esm.min.js?v=3.13.1",
-  "vendor/pdf.min.mjs?v=3.13.1",
-  "vendor/pdf.worker.min.mjs?v=3.13.1",
+  "vendor/harfbuzz/index.mjs?v=3.14.0",
+  "vendor/pdf-lib.esm.min.js?v=3.14.0",
+  "vendor/pdf.min.mjs?v=3.14.0",
+  "vendor/pdf.worker.min.mjs?v=3.14.0",
   "vendor/qpdf/LICENSE-qpdf-wasm.txt",
   "vendor/qpdf/NOTICE.txt",
-  "vendor/qpdf/qpdf.js?v=3.13.1",
+  "vendor/qpdf/qpdf.js?v=3.14.0",
   "vendor/qpdf/qpdf.wasm",
-  "vendor/qpdf/worker.js?v=3.13.1",
-  "vendor/reader/ort-wasm-simd-threaded.mjs?v=3.13.1",
-  "vendor/reader/ort.wasm.min.mjs?v=3.13.1",
+  "vendor/qpdf/worker.js?v=3.14.0",
+  "vendor/reader/ort-wasm-simd-threaded.mjs?v=3.14.0",
+  "vendor/reader/ort.wasm.min.mjs?v=3.14.0",
   "vendor/standard_fonts/FoxitDingbats.pfb",
   "vendor/standard_fonts/FoxitFixed.pfb",
   "vendor/standard_fonts/FoxitFixedBold.pfb",
@@ -266,21 +266,170 @@ const PRECACHE = [
   "vendor/tesseract/LICENSE-tesseract.js.txt",
   "vendor/tesseract/NOTICE.txt",
   "vendor/tesseract/lang/eng.traineddata.gz",
-  "vendor/tesseract/tesseract-core-lstm.wasm.js?v=3.13.1",
-  "vendor/tesseract/tesseract-core-simd-lstm.wasm.js?v=3.13.1",
-  "vendor/tesseract/tesseract.esm.min.js?v=3.13.1",
-  "vendor/tesseract/worker.min.js?v=3.13.1"
+  "vendor/tesseract/tesseract-core-lstm.wasm.js?v=3.14.0",
+  "vendor/tesseract/tesseract-core-simd-lstm.wasm.js?v=3.14.0",
+  "vendor/tesseract/tesseract.esm.min.js?v=3.14.0",
+  "vendor/tesseract/worker.min.js?v=3.14.0",
+  "fonts/VistaSymbols.ttf",
+  "fonts/LiberationMono-Bold.ttf",
+  "fonts/LiberationMono-BoldItalic.ttf",
+  "fonts/LiberationMono-Italic.ttf",
+  "fonts/LiberationMono-Regular.ttf",
+  "fonts/LiberationSans-Bold.ttf",
+  "fonts/LiberationSans-BoldItalic.ttf",
+  "fonts/LiberationSans-Italic.ttf",
+  "fonts/LiberationSans-Regular.ttf",
+  "fonts/LiberationSerif-Bold.ttf",
+  "fonts/LiberationSerif-BoldItalic.ttf",
+  "fonts/LiberationSerif-Italic.ttf",
+  "fonts/LiberationSerif-Regular.ttf",
+  "fonts/DejaVuSans-Bold.ttf",
+  "fonts/DejaVuSans.ttf",
+  "fonts/PDFStudioGothic-Bold.ttf",
+  "fonts/PDFStudioGothic-BoldItalic.ttf",
+  "fonts/PDFStudioGothic-Italic.ttf",
+  "fonts/PDFStudioGothic-Regular.ttf",
+  "fonts/adventor-ps-latin-400-italic.woff",
+  "fonts/adventor-ps-latin-400-normal.woff",
+  "fonts/adventor-ps-latin-700-italic.woff",
+  "fonts/adventor-ps-latin-700-normal.woff",
+  "fonts/anton-latin-400-normal.woff",
+  "fonts/bonum-ps-latin-400-italic.woff",
+  "fonts/bonum-ps-latin-400-normal.woff",
+  "fonts/bonum-ps-latin-700-italic.woff",
+  "fonts/bonum-ps-latin-700-normal.woff",
+  "fonts/cabin-latin-400-italic.woff",
+  "fonts/cabin-latin-400-normal.woff",
+  "fonts/cabin-latin-700-italic.woff",
+  "fonts/cabin-latin-700-normal.woff",
+  "fonts/caladea-latin-400-italic.woff",
+  "fonts/caladea-latin-400-normal.woff",
+  "fonts/caladea-latin-700-italic.woff",
+  "fonts/caladea-latin-700-normal.woff",
+  "fonts/carlito-latin-400-italic.woff",
+  "fonts/carlito-latin-400-normal.woff",
+  "fonts/carlito-latin-700-italic.woff",
+  "fonts/carlito-latin-700-normal.woff",
+  "fonts/caveat-latin-400-normal.woff",
+  "fonts/caveat-latin-700-normal.woff",
+  "fonts/comic-neue-latin-400-italic.woff",
+  "fonts/comic-neue-latin-400-normal.woff",
+  "fonts/comic-neue-latin-700-italic.woff",
+  "fonts/comic-neue-latin-700-normal.woff",
+  "fonts/crimson-pro-latin-400-italic.woff",
+  "fonts/crimson-pro-latin-400-normal.woff",
+  "fonts/crimson-pro-latin-700-italic.woff",
+  "fonts/crimson-pro-latin-700-normal.woff",
+  "fonts/dancing-script-latin-400-normal.woff",
+  "fonts/dancing-script-latin-700-normal.woff",
+  "fonts/dejavu-sans-latin-400-italic.woff",
+  "fonts/dejavu-sans-latin-400-normal.woff",
+  "fonts/dejavu-sans-latin-700-italic.woff",
+  "fonts/dejavu-sans-latin-700-normal.woff",
+  "fonts/eb-garamond-latin-400-italic.woff",
+  "fonts/eb-garamond-latin-400-normal.woff",
+  "fonts/eb-garamond-latin-700-italic.woff",
+  "fonts/eb-garamond-latin-700-normal.woff",
+  "fonts/gelasio-latin-400-italic.woff",
+  "fonts/gelasio-latin-400-normal.woff",
+  "fonts/gelasio-latin-700-italic.woff",
+  "fonts/gelasio-latin-700-normal.woff",
+  "fonts/inconsolata-latin-400-normal.woff",
+  "fonts/inconsolata-latin-700-normal.woff",
+  "fonts/inter-latin-400-italic.woff",
+  "fonts/inter-latin-400-normal.woff",
+  "fonts/inter-latin-700-italic.woff",
+  "fonts/inter-latin-700-normal.woff",
+  "fonts/jost-latin-400-italic.woff",
+  "fonts/jost-latin-400-normal.woff",
+  "fonts/jost-latin-700-italic.woff",
+  "fonts/jost-latin-700-normal.woff",
+  "fonts/lato-latin-400-italic.woff",
+  "fonts/lato-latin-400-normal.woff",
+  "fonts/lato-latin-700-italic.woff",
+  "fonts/lato-latin-700-normal.woff",
+  "fonts/libre-franklin-latin-400-italic.woff",
+  "fonts/libre-franklin-latin-400-normal.woff",
+  "fonts/libre-franklin-latin-700-italic.woff",
+  "fonts/libre-franklin-latin-700-normal.woff",
+  "fonts/lora-latin-400-italic.woff",
+  "fonts/lora-latin-400-normal.woff",
+  "fonts/lora-latin-700-italic.woff",
+  "fonts/lora-latin-700-normal.woff",
+  "fonts/merriweather-latin-400-italic.woff",
+  "fonts/merriweather-latin-400-normal.woff",
+  "fonts/merriweather-latin-700-italic.woff",
+  "fonts/merriweather-latin-700-normal.woff",
+  "fonts/montserrat-latin-400-italic.woff",
+  "fonts/montserrat-latin-400-normal.woff",
+  "fonts/montserrat-latin-700-italic.woff",
+  "fonts/montserrat-latin-700-normal.woff",
+  "fonts/noto-sans-latin-400-italic.woff",
+  "fonts/noto-sans-latin-400-normal.woff",
+  "fonts/noto-sans-latin-700-italic.woff",
+  "fonts/noto-sans-latin-700-normal.woff",
+  "fonts/open-sans-latin-400-italic.woff",
+  "fonts/open-sans-latin-400-normal.woff",
+  "fonts/open-sans-latin-700-italic.woff",
+  "fonts/open-sans-latin-700-normal.woff",
+  "fonts/oswald-latin-400-normal.woff",
+  "fonts/oswald-latin-700-normal.woff",
+  "fonts/pacifico-latin-400-normal.woff",
+  "fonts/pagella-ps-latin-400-italic.woff",
+  "fonts/pagella-ps-latin-400-normal.woff",
+  "fonts/pagella-ps-latin-700-italic.woff",
+  "fonts/pagella-ps-latin-700-normal.woff",
+  "fonts/patrick-hand-latin-400-normal.woff",
+  "fonts/playfair-display-latin-400-italic.woff",
+  "fonts/playfair-display-latin-400-normal.woff",
+  "fonts/playfair-display-latin-700-italic.woff",
+  "fonts/playfair-display-latin-700-normal.woff",
+  "fonts/poppins-latin-400-italic.woff",
+  "fonts/poppins-latin-400-normal.woff",
+  "fonts/poppins-latin-700-italic.woff",
+  "fonts/poppins-latin-700-normal.woff",
+  "fonts/pt-sans-latin-400-italic.woff",
+  "fonts/pt-sans-latin-400-normal.woff",
+  "fonts/pt-sans-latin-700-italic.woff",
+  "fonts/pt-sans-latin-700-normal.woff",
+  "fonts/roboto-condensed-latin-400-italic.woff",
+  "fonts/roboto-condensed-latin-400-normal.woff",
+  "fonts/roboto-condensed-latin-700-italic.woff",
+  "fonts/roboto-condensed-latin-700-normal.woff",
+  "fonts/roboto-latin-400-italic.woff",
+  "fonts/roboto-latin-400-normal.woff",
+  "fonts/roboto-latin-700-italic.woff",
+  "fonts/roboto-latin-700-normal.woff",
+  "fonts/schola-ps-latin-400-italic.woff",
+  "fonts/schola-ps-latin-400-normal.woff",
+  "fonts/schola-ps-latin-700-italic.woff",
+  "fonts/schola-ps-latin-700-normal.woff",
+  "fonts/selawik-latin-400-normal.woff",
+  "fonts/selawik-latin-700-normal.woff",
+  "fonts/source-code-pro-latin-400-italic.woff",
+  "fonts/source-code-pro-latin-400-normal.woff",
+  "fonts/source-code-pro-latin-700-italic.woff",
+  "fonts/source-code-pro-latin-700-normal.woff",
+  "fonts/source-sans-3-latin-400-italic.woff",
+  "fonts/source-sans-3-latin-400-normal.woff",
+  "fonts/source-sans-3-latin-700-italic.woff",
+  "fonts/source-sans-3-latin-700-normal.woff",
+  "vendor/standard_fonts/LiberationSans-Bold.ttf",
+  "vendor/standard_fonts/LiberationSans-BoldItalic.ttf",
+  "vendor/standard_fonts/LiberationSans-Italic.ttf",
+  "vendor/standard_fonts/LiberationSans-Regular.ttf"
 ];
 // Files are kept by content fingerprint in one cache shared by all releases (ASSETS): an update downloads only files
 // whose content changed – fonts and engines are not fetched again. Every file is checked against this release's
 // fingerprint before it is kept, so a release can never be answered with another release's content.
 const ASSETS = 'pdfstudio-assets';
-const HASH = {"css/app.css":"94e4233e609431074e05","css/fonts.css":"71d55f40579aa99e2e1e","fonts/NOTICE.txt":"f307cecb3ec39457577e","fonts/VistaSymbols.woff2":"5b8dac563d8db7c7cdc3","fonts/adventor-ps-latin-400-italic.woff2":"fc4515d6220c78876b85","fonts/adventor-ps-latin-400-normal.woff2":"b2d63481791eb98858cd","fonts/adventor-ps-latin-700-italic.woff2":"ac880e2bc6a51085cbde","fonts/adventor-ps-latin-700-normal.woff2":"61661a95ea503bcbb0e1","fonts/anton-latin-400-normal.woff2":"d0fa07ff63dd60cbc0e2","fonts/arimo-latin-400-italic.woff2":"56da61898ceaf4ffec05","fonts/arimo-latin-400-normal.woff2":"c1f056f51c99a65aca53","fonts/arimo-latin-700-italic.woff2":"585caa2d533eff855478","fonts/arimo-latin-700-normal.woff2":"181215e08de9ce411e8c","fonts/arimo-latin-ext-400-italic.woff2":"9f8888b1d8eede840c1e","fonts/arimo-latin-ext-400-normal.woff2":"3aa939fa388033f207a6","fonts/arimo-latin-ext-700-italic.woff2":"69f650e913979f66aea1","fonts/arimo-latin-ext-700-normal.woff2":"781c6a1e5dde17a6a493","fonts/bodoni-moda-latin-opsz-normal.woff2":"c032219ef636f7b4932f","fonts/bonum-ps-latin-400-italic.woff2":"66226905cc5d6e8effeb","fonts/bonum-ps-latin-400-normal.woff2":"39cd9b7b17c11df3c5f5","fonts/bonum-ps-latin-700-italic.woff2":"1283428f720a01c04788","fonts/bonum-ps-latin-700-normal.woff2":"161f6dfb06f2647faec5","fonts/cabin-latin-400-italic.woff2":"dbfd04746d93eee81027","fonts/cabin-latin-400-normal.woff2":"77f442b8d11d3f4fad14","fonts/cabin-latin-700-italic.woff2":"a71999edcde170b43779","fonts/cabin-latin-700-normal.woff2":"2721cbdaf3cafa9f5f29","fonts/caladea-latin-400-italic.woff2":"6d439cdc4db2e6cc3252","fonts/caladea-latin-400-normal.woff2":"367a4c4dd45c762f6f68","fonts/caladea-latin-700-italic.woff2":"097d08d9ec3e2304f083","fonts/caladea-latin-700-normal.woff2":"6a6549b8ec8be5ad7db6","fonts/carlito-latin-400-italic.woff2":"6bbdd83c5797d207bd20","fonts/carlito-latin-400-normal.woff2":"a29c4a4e61863753cf6a","fonts/carlito-latin-700-italic.woff2":"e1bbd00245b0b22d0c54","fonts/carlito-latin-700-normal.woff2":"af249cfe4107221070ff","fonts/caveat-latin-400-normal.woff2":"d0b7b931b8980049327e","fonts/caveat-latin-700-normal.woff2":"15f9638095ad5ec9816f","fonts/comic-neue-latin-400-italic.woff2":"5d9b0135e0088ef23cae","fonts/comic-neue-latin-400-normal.woff2":"b7753f30f8bd4925cf48","fonts/comic-neue-latin-700-italic.woff2":"ee8888e80e0763f8d564","fonts/comic-neue-latin-700-normal.woff2":"13e9f12e3a0239dcf740","fonts/cousine-latin-400-italic.woff2":"1f797cdf757dc474a18e","fonts/cousine-latin-400-normal.woff2":"fb542bb367b20289e71b","fonts/cousine-latin-700-italic.woff2":"7ac046711b0716288354","fonts/cousine-latin-700-normal.woff2":"63c3bc173bf483b57905","fonts/cousine-latin-ext-400-italic.woff2":"00a451cd145f0214697e","fonts/cousine-latin-ext-400-normal.woff2":"486dc7aa9c2ea713284d","fonts/cousine-latin-ext-700-italic.woff2":"2560a663d5783006594d","fonts/cousine-latin-ext-700-normal.woff2":"38adaadaf3c82ea0aaec","fonts/crimson-pro-latin-400-italic.woff2":"1fac78d865686e4e1236","fonts/crimson-pro-latin-400-normal.woff2":"d2a3a146387d91b8d476","fonts/crimson-pro-latin-700-italic.woff2":"17e8d37c1b8b7c8af2b1","fonts/crimson-pro-latin-700-normal.woff2":"e34581dd821e87e007f5","fonts/dancing-script-latin-400-normal.woff2":"570e4265bbcb453353ce","fonts/dancing-script-latin-700-normal.woff2":"06b326d772e3a68977c1","fonts/dejavu-sans-latin-400-italic.woff2":"74122de37a2c7f9b8c42","fonts/dejavu-sans-latin-400-normal.woff2":"c3c7ca00b4538cc10906","fonts/dejavu-sans-latin-700-italic.woff2":"dd5ce04578cdf96add44","fonts/dejavu-sans-latin-700-normal.woff2":"77fef6ca55dd03f7a12b","fonts/eb-garamond-latin-400-italic.woff2":"fc5851c4466e73bec048","fonts/eb-garamond-latin-400-normal.woff2":"912929dba0faab5e1518","fonts/eb-garamond-latin-700-italic.woff2":"018599ef841106727b93","fonts/eb-garamond-latin-700-normal.woff2":"ae7cef029eea959654a4","fonts/gelasio-latin-400-italic.woff2":"0a06efba3949d19ad4cb","fonts/gelasio-latin-400-normal.woff2":"68e2b704c5624ba84e70","fonts/gelasio-latin-700-italic.woff2":"33881ef5fa10796ddad4","fonts/gelasio-latin-700-normal.woff2":"dff91a5084db8f15e401","fonts/great-vibes-latin-400-normal.woff2":"c59dc73d29daf142ef24","fonts/inconsolata-latin-400-normal.woff2":"9d5a0480d2bd3e43b124","fonts/inconsolata-latin-700-normal.woff2":"a9d822c4d749ab072f37","fonts/instrument-sans-latin-wght-normal.woff2":"2ee17598a98d8a59e4df","fonts/inter-latin-400-italic.woff2":"7ea9d2f1274cebee837f","fonts/inter-latin-400-normal.woff2":"8909904ab6c872eb9940","fonts/inter-latin-700-italic.woff2":"facd8f930c88e4bf79be","fonts/inter-latin-700-normal.woff2":"6f56409fd3d64bb85f7d","fonts/jost-latin-400-italic.woff2":"5e2038b7f8d366fc1c40","fonts/jost-latin-400-normal.woff2":"f94cffda16515fbb1667","fonts/jost-latin-700-italic.woff2":"148710d2189d1bc8f5c9","fonts/jost-latin-700-normal.woff2":"81da4d711250508c3f68","fonts/lato-latin-400-italic.woff2":"bca1d88ada544d9c8087","fonts/lato-latin-400-normal.woff2":"918b7dc3e2e2d015c16c","fonts/lato-latin-700-italic.woff2":"6c84348296ebe2e2a083","fonts/lato-latin-700-normal.woff2":"c447dd7677b419db7b21","fonts/libre-franklin-latin-400-italic.woff2":"a3d7ad6c5c01339ccf0f","fonts/libre-franklin-latin-400-normal.woff2":"50a24a85106ad722ab9d","fonts/libre-franklin-latin-700-italic.woff2":"a2abdfbeaa0a253d7b36","fonts/libre-franklin-latin-700-normal.woff2":"8ef7121d145d9e998578","fonts/lora-latin-400-italic.woff2":"723cc14fe86bc9fadb2f","fonts/lora-latin-400-normal.woff2":"ac079950fd9885261c0f","fonts/lora-latin-700-italic.woff2":"5be7722fced443a25698","fonts/lora-latin-700-normal.woff2":"c05fd5289492ed310ed8","fonts/merriweather-latin-400-italic.woff2":"051559ee0644cd647c8f","fonts/merriweather-latin-400-normal.woff2":"66f5bd22d738a801a9e5","fonts/merriweather-latin-700-italic.woff2":"e5adfc7eac419ec5624f","fonts/merriweather-latin-700-normal.woff2":"4e1ab49396c02be0d9a2","fonts/montserrat-latin-400-italic.woff2":"a18fca2f8a465eaa5cb0","fonts/montserrat-latin-400-normal.woff2":"e66bcd2761ab6924b25c","fonts/montserrat-latin-700-italic.woff2":"795939fc9193d54e7ee2","fonts/montserrat-latin-700-normal.woff2":"f9d9e65b15372cebcafc","fonts/noto-sans-latin-400-italic.woff2":"c302cbfdd98d628d60b6","fonts/noto-sans-latin-400-normal.woff2":"09aee8065d25508f23a4","fonts/noto-sans-latin-700-italic.woff2":"445b663e3234ac661a1b","fonts/noto-sans-latin-700-normal.woff2":"e77bfe1db912f687b031","fonts/open-sans-latin-400-italic.woff2":"3b50909a098195a8a3fd","fonts/open-sans-latin-400-normal.woff2":"0e44026ad31376af1b56","fonts/open-sans-latin-700-italic.woff2":"f3e06f32b559ebe1a870","fonts/open-sans-latin-700-normal.woff2":"594a622208d1dad5d1dd","fonts/oswald-latin-400-normal.woff2":"e902b779e43944c300cf","fonts/oswald-latin-700-normal.woff2":"aae665c75af89ea7cb7d","fonts/pacifico-latin-400-normal.woff2":"99ec044ad9040a708e38","fonts/pagella-ps-latin-400-italic.woff2":"9f94624bcc7719b91c9c","fonts/pagella-ps-latin-400-normal.woff2":"663335dec15773512bab","fonts/pagella-ps-latin-700-italic.woff2":"d9f464d785fe180bffaf","fonts/pagella-ps-latin-700-normal.woff2":"dae62195b2b96836c31c","fonts/patrick-hand-latin-400-normal.woff2":"ac5bc9033b2572bf84d3","fonts/playfair-display-latin-400-italic.woff2":"eabce94d4a69e439cd05","fonts/playfair-display-latin-400-normal.woff2":"1fe9ad5d8b2ebd8ecb8f","fonts/playfair-display-latin-700-italic.woff2":"de2f4041e7ef84f418bd","fonts/playfair-display-latin-700-normal.woff2":"28453852ea165c47b5a9","fonts/poppins-latin-400-italic.woff2":"50d0c1742d80ac71f4cd","fonts/poppins-latin-400-normal.woff2":"7d93459d86585bfcdbb7","fonts/poppins-latin-700-italic.woff2":"4b0864712c6e7ca75f8c","fonts/poppins-latin-700-normal.woff2":"9338e65fc077355c7a87","fonts/pt-sans-latin-400-italic.woff2":"1f275d522571c81eb7d0","fonts/pt-sans-latin-400-normal.woff2":"2dea6190c113af617923","fonts/pt-sans-latin-700-italic.woff2":"064f8ebfc7134cdf0da9","fonts/pt-sans-latin-700-normal.woff2":"05ea99a48ece3c624fd9","fonts/roboto-condensed-latin-400-italic.woff2":"f3dc65744710e1db9546","fonts/roboto-condensed-latin-400-normal.woff2":"543c03fff71d1b39590a","fonts/roboto-condensed-latin-700-italic.woff2":"4a5a42627626fe0eec03","fonts/roboto-condensed-latin-700-normal.woff2":"ab74f0c2d7ec37e44e01","fonts/roboto-latin-400-italic.woff2":"5d0e978b6560631da250","fonts/roboto-latin-400-normal.woff2":"425c0713a8176f92273d","fonts/roboto-latin-700-italic.woff2":"cc04783263e416f8ee2a","fonts/roboto-latin-700-normal.woff2":"b9d66d1708156f765ada","fonts/schola-ps-latin-400-italic.woff2":"a6151b252f0574270f1f","fonts/schola-ps-latin-400-normal.woff2":"1529ca055604a32f1288","fonts/schola-ps-latin-700-italic.woff2":"8d2c246ae9766e85b090","fonts/schola-ps-latin-700-normal.woff2":"1190f4fdb2a473fb8818","fonts/selawik-latin-400-normal.woff2":"1817942f5030813c4c59","fonts/selawik-latin-700-normal.woff2":"41a621cd3e22b35ae438","fonts/source-code-pro-latin-400-italic.woff2":"62cfd505807fcb064788","fonts/source-code-pro-latin-400-normal.woff2":"75aa8cacfd459d58d7c0","fonts/source-code-pro-latin-700-italic.woff2":"18180587ce834101ff70","fonts/source-code-pro-latin-700-normal.woff2":"34faf509fa4130733093","fonts/source-sans-3-latin-400-italic.woff2":"3c230c03425a2866e4b5","fonts/source-sans-3-latin-400-normal.woff2":"0f73f35e08cde0a2f10c","fonts/source-sans-3-latin-700-italic.woff2":"278bb60943203eddcd65","fonts/source-sans-3-latin-700-normal.woff2":"ae35266f2ab0d5314ff9","fonts/tinos-latin-400-italic.woff2":"55fe58e551b07fc6586e","fonts/tinos-latin-400-normal.woff2":"18505b57c8a016326da1","fonts/tinos-latin-700-italic.woff2":"6b199a846d3766e7d359","fonts/tinos-latin-700-normal.woff2":"4132bff0c1156d037289","fonts/tinos-latin-ext-400-italic.woff2":"b33d03f35f2f5121a654","fonts/tinos-latin-ext-400-normal.woff2":"f125354040abb6f549e9","fonts/tinos-latin-ext-700-italic.woff2":"53f875bb50e90e925214","fonts/tinos-latin-ext-700-normal.woff2":"93772df0366bf272183c","icons/icon-192.png":"aeec4b15d5402c20432f","icons/icon-512.png":"d35c4d3c89a0e70ffd29","icons/icon.svg":"f335b84e7c0c9120a66c","icons/maskable-512.png":"85f5e92a338460ec891c","index.html":"f829dedfab4398129c47","js/app.js":"b27869c0088e60bd2fb8","js/barscroll.js":"06b5a61f2d033cf93733","js/basics.js":"c53f856e6d3c6f391e57","js/batch.js":"f7d26dc2bd71299d2817","js/bcard.js":"d2bc29e2b5e3e7b3a382","js/cmyk.js":"bc1f71a76e4ba74bc32c","js/command.js":"845343128658775289e1","js/compare.js":"b5d41c3572a7c2d1d583","js/corners.js":"4bb71a9cb77de1733e89","js/curves.js":"e0653371a113aec6485a","js/docfonts.js":"fe555343363d6d9b5d19","js/docinfo.js":"724680b0e67e23bc57b0","js/flow.js":"cab5eb16d133a13ab047","js/fontid.js":"783fb4b5a178d7f80ba3","js/fontwidths.js":"ca1c94294db26830e840","js/formcalc.js":"7f4da62d08e0e69b505a","js/formdetect.js":"aa875b123587e7efe39d","js/icons.js":"a95fbea94b3523bf3b1b","js/inkstyle.js":"564929f32e3627d5e9e7","js/layers.js":"86b49a315aa1253a8031","js/lib.js":"794995f3e61fcb2615ef","js/livescan.js":"edbf9583f1341b4bd731","js/marks.js":"a8c1e9caf3342e23487f","js/measure.js":"ac7aa12acbf7d8d4bddf","js/objects.js":"87b1ed7df83037b09108","js/ocr.js":"aba0b8592b668741549e","js/ocrfuse.js":"2e60e932ebb697a269de","js/ocrprep.js":"5c3dfb1c820e290ceba8","js/panels.js":"98decba5edeaeed68db2","js/paper.js":"ec50868d0a0cffc15acb","js/pdfa.js":"57bd662a65e6603918c4","js/photos.js":"17590a9b535174fd1633","js/pullguard.js":"7a6bf8c7fcf402eed952","js/qpdf.js":"18451bd4e335c309fcfa","js/reader.js":"a89e1d05935d8804ddd1","js/readerworker.js":"775dc7adb5ee8384eefc","js/recent.js":"610c0583a42689f8ff46","js/recover.js":"866d2ca63cdd1da256af","js/redactclean.js":"ea7df7c5c4847609d943","js/remote.js":"33e9ed604aaa850e4fb4","js/repair.js":"9733be31edac54099333","js/save.js":"e0fa9488a91aeab9d9bf","js/scan.js":"98404488bb32c41e99b8","js/scanink.js":"0fe6d3dd35c7c18f4b6a","js/scriptfonts.js":"8bf49f64d68d708201a5","js/shaper.js":"b18a39c58074f57509a8","js/shapes.js":"4ba683f1ffa70660b455","js/sidebar.js":"a5dedbbd0a7e28b1f419","js/sign.js":"694f62761ae50ba23a81","js/state.js":"90b68d38e714f6ee19df","js/symbols.js":"f8f579f06cdbab9d9adf","js/symchars.js":"39a561e8ce17451f98d5","js/textstrip.js":"81b6dacd50a747bd0307","js/theme.js":"df883769bde320c407cd","js/toexcel.js":"e3a3d17e59bf76b2f796","js/tools.js":"bfe11268763a33ef28da","js/ui.js":"ff84a307cda752984203","js/userfonts.js":"12399e446fad664b7d04","js/viewer.js":"817c41468a85dc2437aa","js/word.js":"e1996dc09e53af54cc1e","js/xlpdf.js":"4e3728bf741ccb3f87aa","js/xlsx.js":"9144f1546e1dee715e68","manifest.webmanifest":"ca1aeac1a5e90aecadc4","samples/sample-form.pdf":"ab92d3112af316f89bf6","samples/sample-text.pdf":"047e7a303a7eb2ad9c0c","samples/sample-word.docx":"d8385ad9aa78262dc8f3","vendor/fontkit.umd.min.js":"d8df561b9fba98e24f2e","vendor/forge/LICENSE-forge.txt":"f63ff0e4e239244aa792","vendor/forge/NOTICE.txt":"e52c376b9568b241442a","vendor/forge/forge.min.js":"e64fd9dd00bb88575756","vendor/harfbuzz/LICENSE":"5d09767b2cc476f08028","vendor/harfbuzz/harfbuzz.js":"28392846ce6accb53e34","vendor/harfbuzz/harfbuzz.wasm":"6eeed8e1bc9ad7773038","vendor/harfbuzz/index.mjs":"16016989059a6600a1b8","vendor/pdf-lib.esm.min.js":"9e8c1248c5daffb0cbc8","vendor/pdf.min.mjs":"44ec6f011027ee777913","vendor/pdf.worker.min.mjs":"140d7e4f2272f6181a67","vendor/qpdf/LICENSE-qpdf-wasm.txt":"68f98c117f69f4e28386","vendor/qpdf/NOTICE.txt":"c27efd658b30ea4a17f4","vendor/qpdf/qpdf.js":"c0e8fe62e0c3385dd8cb","vendor/qpdf/qpdf.wasm":"69a17eecb26ef73e6b85","vendor/qpdf/worker.js":"4f186fa4129624227c06","vendor/reader/ort-wasm-simd-threaded.mjs":"30ed0b5cd1182ede931f","vendor/reader/ort.wasm.min.mjs":"d2660d8fa03cc5e17dc9","vendor/standard_fonts/FoxitDingbats.pfb":"845c752392b6c914fb98","vendor/standard_fonts/FoxitFixed.pfb":"b6c8fe53f134b8b6d457","vendor/standard_fonts/FoxitFixedBold.pfb":"f1b7159702973f54fc86","vendor/standard_fonts/FoxitFixedBoldItalic.pfb":"8a000945843bd31add06","vendor/standard_fonts/FoxitFixedItalic.pfb":"5007faf8320fa1fcc08b","vendor/standard_fonts/FoxitSerif.pfb":"4f57d2b9d884af8f907b","vendor/standard_fonts/FoxitSerifBold.pfb":"0bdf4b04e964139818d5","vendor/standard_fonts/FoxitSerifBoldItalic.pfb":"a406cac82583bf98175c","vendor/standard_fonts/FoxitSerifItalic.pfb":"610ae0687198045c4db5","vendor/standard_fonts/FoxitSymbol.pfb":"47967d055530e7357088","vendor/standard_fonts/LICENSE_FOXIT":"b578cdd2345840ada550","vendor/standard_fonts/LICENSE_LIBERATION":"93fed46019c38bbe566b","vendor/tesseract/LICENSE-tesseract.js-core.txt":"c6596eb7be8581c18be7","vendor/tesseract/LICENSE-tesseract.js.txt":"b40930bbcf80744c86c4","vendor/tesseract/NOTICE.txt":"c18fe0f67ab3cb1b7f4b","vendor/tesseract/lang/eng.traineddata.gz":"45b4cb346724ac1774f1","vendor/tesseract/tesseract-core-lstm.wasm.js":"eef5f8b2f8e20e150680","vendor/tesseract/tesseract-core-simd-lstm.wasm.js":"c58b46a4c796c0b8afcc","vendor/tesseract/tesseract.esm.min.js":"64871d76c75609fd5413","vendor/tesseract/worker.min.js":"576b7df7e3393e137e51"};
+const HASH = {"css/app.css":"4ed62e6d97e5ba00b292","css/fonts.css":"02e34c721629b0f1a142","fonts/NOTICE.txt":"f307cecb3ec39457577e","fonts/VistaSymbols.woff2":"5b8dac563d8db7c7cdc3","fonts/adventor-ps-latin-400-italic.woff2":"fc4515d6220c78876b85","fonts/adventor-ps-latin-400-normal.woff2":"b2d63481791eb98858cd","fonts/adventor-ps-latin-700-italic.woff2":"ac880e2bc6a51085cbde","fonts/adventor-ps-latin-700-normal.woff2":"61661a95ea503bcbb0e1","fonts/anton-latin-400-normal.woff2":"d0fa07ff63dd60cbc0e2","fonts/arimo-latin-400-italic.woff2":"56da61898ceaf4ffec05","fonts/arimo-latin-400-normal.woff2":"c1f056f51c99a65aca53","fonts/arimo-latin-700-italic.woff2":"585caa2d533eff855478","fonts/arimo-latin-700-normal.woff2":"181215e08de9ce411e8c","fonts/arimo-latin-ext-400-italic.woff2":"9f8888b1d8eede840c1e","fonts/arimo-latin-ext-400-normal.woff2":"3aa939fa388033f207a6","fonts/arimo-latin-ext-700-italic.woff2":"69f650e913979f66aea1","fonts/arimo-latin-ext-700-normal.woff2":"781c6a1e5dde17a6a493","fonts/bodoni-moda-latin-opsz-normal.woff2":"c032219ef636f7b4932f","fonts/bonum-ps-latin-400-italic.woff2":"66226905cc5d6e8effeb","fonts/bonum-ps-latin-400-normal.woff2":"39cd9b7b17c11df3c5f5","fonts/bonum-ps-latin-700-italic.woff2":"1283428f720a01c04788","fonts/bonum-ps-latin-700-normal.woff2":"161f6dfb06f2647faec5","fonts/cabin-latin-400-italic.woff2":"dbfd04746d93eee81027","fonts/cabin-latin-400-normal.woff2":"77f442b8d11d3f4fad14","fonts/cabin-latin-700-italic.woff2":"a71999edcde170b43779","fonts/cabin-latin-700-normal.woff2":"2721cbdaf3cafa9f5f29","fonts/caladea-latin-400-italic.woff2":"6d439cdc4db2e6cc3252","fonts/caladea-latin-400-normal.woff2":"367a4c4dd45c762f6f68","fonts/caladea-latin-700-italic.woff2":"097d08d9ec3e2304f083","fonts/caladea-latin-700-normal.woff2":"6a6549b8ec8be5ad7db6","fonts/carlito-latin-400-italic.woff2":"6bbdd83c5797d207bd20","fonts/carlito-latin-400-normal.woff2":"a29c4a4e61863753cf6a","fonts/carlito-latin-700-italic.woff2":"e1bbd00245b0b22d0c54","fonts/carlito-latin-700-normal.woff2":"af249cfe4107221070ff","fonts/caveat-latin-400-normal.woff2":"d0b7b931b8980049327e","fonts/caveat-latin-700-normal.woff2":"15f9638095ad5ec9816f","fonts/comic-neue-latin-400-italic.woff2":"5d9b0135e0088ef23cae","fonts/comic-neue-latin-400-normal.woff2":"b7753f30f8bd4925cf48","fonts/comic-neue-latin-700-italic.woff2":"ee8888e80e0763f8d564","fonts/comic-neue-latin-700-normal.woff2":"13e9f12e3a0239dcf740","fonts/cousine-latin-400-italic.woff2":"1f797cdf757dc474a18e","fonts/cousine-latin-400-normal.woff2":"fb542bb367b20289e71b","fonts/cousine-latin-700-italic.woff2":"7ac046711b0716288354","fonts/cousine-latin-700-normal.woff2":"63c3bc173bf483b57905","fonts/cousine-latin-ext-400-italic.woff2":"00a451cd145f0214697e","fonts/cousine-latin-ext-400-normal.woff2":"486dc7aa9c2ea713284d","fonts/cousine-latin-ext-700-italic.woff2":"2560a663d5783006594d","fonts/cousine-latin-ext-700-normal.woff2":"38adaadaf3c82ea0aaec","fonts/crimson-pro-latin-400-italic.woff2":"1fac78d865686e4e1236","fonts/crimson-pro-latin-400-normal.woff2":"d2a3a146387d91b8d476","fonts/crimson-pro-latin-700-italic.woff2":"17e8d37c1b8b7c8af2b1","fonts/crimson-pro-latin-700-normal.woff2":"e34581dd821e87e007f5","fonts/dancing-script-latin-400-normal.woff2":"570e4265bbcb453353ce","fonts/dancing-script-latin-700-normal.woff2":"06b326d772e3a68977c1","fonts/dejavu-sans-latin-400-italic.woff2":"74122de37a2c7f9b8c42","fonts/dejavu-sans-latin-400-normal.woff2":"c3c7ca00b4538cc10906","fonts/dejavu-sans-latin-700-italic.woff2":"dd5ce04578cdf96add44","fonts/dejavu-sans-latin-700-normal.woff2":"77fef6ca55dd03f7a12b","fonts/eb-garamond-latin-400-italic.woff2":"fc5851c4466e73bec048","fonts/eb-garamond-latin-400-normal.woff2":"912929dba0faab5e1518","fonts/eb-garamond-latin-700-italic.woff2":"018599ef841106727b93","fonts/eb-garamond-latin-700-normal.woff2":"ae7cef029eea959654a4","fonts/gelasio-latin-400-italic.woff2":"0a06efba3949d19ad4cb","fonts/gelasio-latin-400-normal.woff2":"68e2b704c5624ba84e70","fonts/gelasio-latin-700-italic.woff2":"33881ef5fa10796ddad4","fonts/gelasio-latin-700-normal.woff2":"dff91a5084db8f15e401","fonts/great-vibes-latin-400-normal.woff2":"c59dc73d29daf142ef24","fonts/inconsolata-latin-400-normal.woff2":"9d5a0480d2bd3e43b124","fonts/inconsolata-latin-700-normal.woff2":"a9d822c4d749ab072f37","fonts/instrument-sans-latin-wght-normal.woff2":"2ee17598a98d8a59e4df","fonts/inter-latin-400-italic.woff2":"7ea9d2f1274cebee837f","fonts/inter-latin-400-normal.woff2":"8909904ab6c872eb9940","fonts/inter-latin-700-italic.woff2":"facd8f930c88e4bf79be","fonts/inter-latin-700-normal.woff2":"6f56409fd3d64bb85f7d","fonts/jost-latin-400-italic.woff2":"5e2038b7f8d366fc1c40","fonts/jost-latin-400-normal.woff2":"f94cffda16515fbb1667","fonts/jost-latin-700-italic.woff2":"148710d2189d1bc8f5c9","fonts/jost-latin-700-normal.woff2":"81da4d711250508c3f68","fonts/lato-latin-400-italic.woff2":"bca1d88ada544d9c8087","fonts/lato-latin-400-normal.woff2":"918b7dc3e2e2d015c16c","fonts/lato-latin-700-italic.woff2":"6c84348296ebe2e2a083","fonts/lato-latin-700-normal.woff2":"c447dd7677b419db7b21","fonts/libre-franklin-latin-400-italic.woff2":"a3d7ad6c5c01339ccf0f","fonts/libre-franklin-latin-400-normal.woff2":"50a24a85106ad722ab9d","fonts/libre-franklin-latin-700-italic.woff2":"a2abdfbeaa0a253d7b36","fonts/libre-franklin-latin-700-normal.woff2":"8ef7121d145d9e998578","fonts/lora-latin-400-italic.woff2":"723cc14fe86bc9fadb2f","fonts/lora-latin-400-normal.woff2":"ac079950fd9885261c0f","fonts/lora-latin-700-italic.woff2":"5be7722fced443a25698","fonts/lora-latin-700-normal.woff2":"c05fd5289492ed310ed8","fonts/merriweather-latin-400-italic.woff2":"051559ee0644cd647c8f","fonts/merriweather-latin-400-normal.woff2":"66f5bd22d738a801a9e5","fonts/merriweather-latin-700-italic.woff2":"e5adfc7eac419ec5624f","fonts/merriweather-latin-700-normal.woff2":"4e1ab49396c02be0d9a2","fonts/montserrat-latin-400-italic.woff2":"a18fca2f8a465eaa5cb0","fonts/montserrat-latin-400-normal.woff2":"e66bcd2761ab6924b25c","fonts/montserrat-latin-700-italic.woff2":"795939fc9193d54e7ee2","fonts/montserrat-latin-700-normal.woff2":"f9d9e65b15372cebcafc","fonts/noto-sans-latin-400-italic.woff2":"c302cbfdd98d628d60b6","fonts/noto-sans-latin-400-normal.woff2":"09aee8065d25508f23a4","fonts/noto-sans-latin-700-italic.woff2":"445b663e3234ac661a1b","fonts/noto-sans-latin-700-normal.woff2":"e77bfe1db912f687b031","fonts/open-sans-latin-400-italic.woff2":"3b50909a098195a8a3fd","fonts/open-sans-latin-400-normal.woff2":"0e44026ad31376af1b56","fonts/open-sans-latin-700-italic.woff2":"f3e06f32b559ebe1a870","fonts/open-sans-latin-700-normal.woff2":"594a622208d1dad5d1dd","fonts/oswald-latin-400-normal.woff2":"e902b779e43944c300cf","fonts/oswald-latin-700-normal.woff2":"aae665c75af89ea7cb7d","fonts/pacifico-latin-400-normal.woff2":"99ec044ad9040a708e38","fonts/pagella-ps-latin-400-italic.woff2":"9f94624bcc7719b91c9c","fonts/pagella-ps-latin-400-normal.woff2":"663335dec15773512bab","fonts/pagella-ps-latin-700-italic.woff2":"d9f464d785fe180bffaf","fonts/pagella-ps-latin-700-normal.woff2":"dae62195b2b96836c31c","fonts/patrick-hand-latin-400-normal.woff2":"ac5bc9033b2572bf84d3","fonts/playfair-display-latin-400-italic.woff2":"eabce94d4a69e439cd05","fonts/playfair-display-latin-400-normal.woff2":"1fe9ad5d8b2ebd8ecb8f","fonts/playfair-display-latin-700-italic.woff2":"de2f4041e7ef84f418bd","fonts/playfair-display-latin-700-normal.woff2":"28453852ea165c47b5a9","fonts/poppins-latin-400-italic.woff2":"50d0c1742d80ac71f4cd","fonts/poppins-latin-400-normal.woff2":"7d93459d86585bfcdbb7","fonts/poppins-latin-700-italic.woff2":"4b0864712c6e7ca75f8c","fonts/poppins-latin-700-normal.woff2":"9338e65fc077355c7a87","fonts/pt-sans-latin-400-italic.woff2":"1f275d522571c81eb7d0","fonts/pt-sans-latin-400-normal.woff2":"2dea6190c113af617923","fonts/pt-sans-latin-700-italic.woff2":"064f8ebfc7134cdf0da9","fonts/pt-sans-latin-700-normal.woff2":"05ea99a48ece3c624fd9","fonts/roboto-condensed-latin-400-italic.woff2":"f3dc65744710e1db9546","fonts/roboto-condensed-latin-400-normal.woff2":"543c03fff71d1b39590a","fonts/roboto-condensed-latin-700-italic.woff2":"4a5a42627626fe0eec03","fonts/roboto-condensed-latin-700-normal.woff2":"ab74f0c2d7ec37e44e01","fonts/roboto-latin-400-italic.woff2":"5d0e978b6560631da250","fonts/roboto-latin-400-normal.woff2":"425c0713a8176f92273d","fonts/roboto-latin-700-italic.woff2":"cc04783263e416f8ee2a","fonts/roboto-latin-700-normal.woff2":"b9d66d1708156f765ada","fonts/schola-ps-latin-400-italic.woff2":"a6151b252f0574270f1f","fonts/schola-ps-latin-400-normal.woff2":"1529ca055604a32f1288","fonts/schola-ps-latin-700-italic.woff2":"8d2c246ae9766e85b090","fonts/schola-ps-latin-700-normal.woff2":"1190f4fdb2a473fb8818","fonts/selawik-latin-400-normal.woff2":"1817942f5030813c4c59","fonts/selawik-latin-700-normal.woff2":"41a621cd3e22b35ae438","fonts/source-code-pro-latin-400-italic.woff2":"62cfd505807fcb064788","fonts/source-code-pro-latin-400-normal.woff2":"75aa8cacfd459d58d7c0","fonts/source-code-pro-latin-700-italic.woff2":"18180587ce834101ff70","fonts/source-code-pro-latin-700-normal.woff2":"34faf509fa4130733093","fonts/source-sans-3-latin-400-italic.woff2":"3c230c03425a2866e4b5","fonts/source-sans-3-latin-400-normal.woff2":"0f73f35e08cde0a2f10c","fonts/source-sans-3-latin-700-italic.woff2":"278bb60943203eddcd65","fonts/source-sans-3-latin-700-normal.woff2":"ae35266f2ab0d5314ff9","fonts/tinos-latin-400-italic.woff2":"55fe58e551b07fc6586e","fonts/tinos-latin-400-normal.woff2":"18505b57c8a016326da1","fonts/tinos-latin-700-italic.woff2":"6b199a846d3766e7d359","fonts/tinos-latin-700-normal.woff2":"4132bff0c1156d037289","fonts/tinos-latin-ext-400-italic.woff2":"b33d03f35f2f5121a654","fonts/tinos-latin-ext-400-normal.woff2":"f125354040abb6f549e9","fonts/tinos-latin-ext-700-italic.woff2":"53f875bb50e90e925214","fonts/tinos-latin-ext-700-normal.woff2":"93772df0366bf272183c","icons/icon-192.png":"aeec4b15d5402c20432f","icons/icon-512.png":"d35c4d3c89a0e70ffd29","icons/icon.svg":"f335b84e7c0c9120a66c","icons/maskable-512.png":"85f5e92a338460ec891c","index.html":"505161715db29dff638f","js/app.js":"e2f941dd6847e8804832","js/barscroll.js":"747355cf8cbbe6794208","js/basics.js":"4720afb492003b4a4e0e","js/batch.js":"c66727db75a218b6d24d","js/bcard.js":"36744fed553217d16be9","js/cmyk.js":"a034ebad1c6824dbe984","js/command.js":"c1690679c589ca480bb0","js/compare.js":"2127e91f7ffe4daa830d","js/corners.js":"d0e28d975d61608c8412","js/curves.js":"ac5f2d3aad7b71648a05","js/docfonts.js":"47edbe7344980bf5acd1","js/docinfo.js":"77926fcc8891e6e83cce","js/flow.js":"e69b2fe39cc045e4ef4d","js/fontid.js":"a73eee450b3d65fe89e1","js/fontwidths.js":"ca1c94294db26830e840","js/formcalc.js":"a5f46486ef5db4a81482","js/formdetect.js":"4d96a8622691ca32a0c4","js/icons.js":"a95fbea94b3523bf3b1b","js/inkstyle.js":"b51517a21d1f60b9f5f3","js/layers.js":"86b49a315aa1253a8031","js/lib.js":"6650e63b2dd8579bc9e2","js/livescan.js":"f95ae6bc730e7ac057ca","js/marks.js":"5fd191929fdbf965a7a8","js/measure.js":"a6376215c59abab63424","js/objects.js":"47f3e9ad1936fdc66eb4","js/ocr.js":"948c2133129717b16c0a","js/ocrfuse.js":"2e60e932ebb697a269de","js/ocrprep.js":"f0c4a4131b8fc33b5b3d","js/panels.js":"fbbd6da423d04dcc9f17","js/paper.js":"02a71d277cb76c851caa","js/pdfa.js":"0b3467ffbc23bc8be070","js/photos.js":"a2e606fac00732ce9fe6","js/pullguard.js":"7a6bf8c7fcf402eed952","js/qpdf.js":"3d84ee12f558506666d7","js/reader.js":"b41ee06d4593949b570f","js/readerworker.js":"775dc7adb5ee8384eefc","js/recent.js":"5c62b928af089aad9915","js/recover.js":"2d0a5dccdd0810ae8d4c","js/redactclean.js":"fe420a6955d0062947af","js/remote.js":"c76ba2b61ce3b5e25a53","js/repair.js":"67b8eb34b6189e6c6be5","js/save.js":"379ebb1dd175c1a1a748","js/scan.js":"a8309dc836e1cd7c9413","js/scanink.js":"0786a8cebef671c1f51f","js/scriptfonts.js":"8bf49f64d68d708201a5","js/shaper.js":"a4382f80f5a338fddd2b","js/shapes.js":"4ba683f1ffa70660b455","js/sidebar.js":"20aca4fcfe63f21e2f89","js/sign.js":"20f31c12f1b0e9b3b873","js/state.js":"175c9213c82062fd971e","js/symbols.js":"ca9f525622ce560eb329","js/symchars.js":"39a561e8ce17451f98d5","js/textstrip.js":"646e7dd54422c017f1e3","js/theme.js":"500ca3975414966808ef","js/toexcel.js":"d68dc7879c91a03eea45","js/tools.js":"a0779938e94e2e41b2b2","js/ui.js":"2c3416025a8e6f43cf00","js/userfonts.js":"1cddc4e2701fdddace5f","js/viewer.js":"27995ec4a10300888714","js/word.js":"564e36bcb34661af3051","js/xlpdf.js":"631fc10c0766a2004825","js/xlsx.js":"93909a7fef7be16ce8e0","manifest.webmanifest":"01875ebc6c541b295122","samples/sample-form.pdf":"ab92d3112af316f89bf6","samples/sample-text.pdf":"047e7a303a7eb2ad9c0c","samples/sample-word.docx":"d8385ad9aa78262dc8f3","vendor/fontkit.umd.min.js":"d8df561b9fba98e24f2e","vendor/forge/LICENSE-forge.txt":"f63ff0e4e239244aa792","vendor/forge/NOTICE.txt":"e52c376b9568b241442a","vendor/forge/forge.min.js":"e64fd9dd00bb88575756","vendor/harfbuzz/LICENSE":"5d09767b2cc476f08028","vendor/harfbuzz/harfbuzz.js":"28392846ce6accb53e34","vendor/harfbuzz/harfbuzz.wasm":"6eeed8e1bc9ad7773038","vendor/harfbuzz/index.mjs":"16016989059a6600a1b8","vendor/pdf-lib.esm.min.js":"9e8c1248c5daffb0cbc8","vendor/pdf.min.mjs":"44ec6f011027ee777913","vendor/pdf.worker.min.mjs":"140d7e4f2272f6181a67","vendor/qpdf/LICENSE-qpdf-wasm.txt":"68f98c117f69f4e28386","vendor/qpdf/NOTICE.txt":"c27efd658b30ea4a17f4","vendor/qpdf/qpdf.js":"c0e8fe62e0c3385dd8cb","vendor/qpdf/qpdf.wasm":"69a17eecb26ef73e6b85","vendor/qpdf/worker.js":"4f186fa4129624227c06","vendor/reader/ort-wasm-simd-threaded.mjs":"30ed0b5cd1182ede931f","vendor/reader/ort.wasm.min.mjs":"d2660d8fa03cc5e17dc9","vendor/standard_fonts/FoxitDingbats.pfb":"845c752392b6c914fb98","vendor/standard_fonts/FoxitFixed.pfb":"b6c8fe53f134b8b6d457","vendor/standard_fonts/FoxitFixedBold.pfb":"f1b7159702973f54fc86","vendor/standard_fonts/FoxitFixedBoldItalic.pfb":"8a000945843bd31add06","vendor/standard_fonts/FoxitFixedItalic.pfb":"5007faf8320fa1fcc08b","vendor/standard_fonts/FoxitSerif.pfb":"4f57d2b9d884af8f907b","vendor/standard_fonts/FoxitSerifBold.pfb":"0bdf4b04e964139818d5","vendor/standard_fonts/FoxitSerifBoldItalic.pfb":"a406cac82583bf98175c","vendor/standard_fonts/FoxitSerifItalic.pfb":"610ae0687198045c4db5","vendor/standard_fonts/FoxitSymbol.pfb":"47967d055530e7357088","vendor/standard_fonts/LICENSE_FOXIT":"b578cdd2345840ada550","vendor/standard_fonts/LICENSE_LIBERATION":"93fed46019c38bbe566b","vendor/tesseract/LICENSE-tesseract.js-core.txt":"c6596eb7be8581c18be7","vendor/tesseract/LICENSE-tesseract.js.txt":"b40930bbcf80744c86c4","vendor/tesseract/NOTICE.txt":"c18fe0f67ab3cb1b7f4b","vendor/tesseract/lang/eng.traineddata.gz":"45b4cb346724ac1774f1","vendor/tesseract/tesseract-core-lstm.wasm.js":"eef5f8b2f8e20e150680","vendor/tesseract/tesseract-core-simd-lstm.wasm.js":"c58b46a4c796c0b8afcc","vendor/tesseract/tesseract.esm.min.js":"64871d76c75609fd5413","vendor/tesseract/worker.min.js":"576b7df7e3393e137e51","fonts/VistaSymbols.ttf":"a4dd4725deffacabd8d7","fonts/LiberationMono-Bold.ttf":"626655e94dd82f3f4254","fonts/LiberationMono-BoldItalic.ttf":"15eb161953e3ecc7fc05","fonts/LiberationMono-Italic.ttf":"a71b2c25c89da05cf0e7","fonts/LiberationMono-Regular.ttf":"395fa5ab8d40c8eba390","fonts/LiberationSans-Bold.ttf":"3973aa5054fb467dd562","fonts/LiberationSans-BoldItalic.ttf":"c80fa7f2ffa0e01d4d8d","fonts/LiberationSans-Italic.ttf":"830c5fa600505fb4c1a2","fonts/LiberationSans-Regular.ttf":"4659bc0c58c5028dd488","fonts/LiberationSerif-Bold.ttf":"9e66c25e20868756bf12","fonts/LiberationSerif-BoldItalic.ttf":"379010e87421a883f7bb","fonts/LiberationSerif-Italic.ttf":"eaeaf7f2b12544ecde64","fonts/LiberationSerif-Regular.ttf":"705903ae1382f0150f11","fonts/DejaVuSans-Bold.ttf":"5c1247acef7f2b8522a3","fonts/DejaVuSans.ttf":"ae7b7855e115a5966d8b","fonts/PDFStudioGothic-Bold.ttf":"1c24157a08ad6f441738","fonts/PDFStudioGothic-BoldItalic.ttf":"590978d00581aeb36289","fonts/PDFStudioGothic-Italic.ttf":"365f91620deffd3fa957","fonts/PDFStudioGothic-Regular.ttf":"7b0026cc3731f5f914fb","fonts/adventor-ps-latin-400-italic.woff":"78081eab568091bf5384","fonts/adventor-ps-latin-400-normal.woff":"140110a0952a6e9353d3","fonts/adventor-ps-latin-700-italic.woff":"ac7fd4f3d11abc4f5d94","fonts/adventor-ps-latin-700-normal.woff":"f0fe4384d92f8ff756c8","fonts/anton-latin-400-normal.woff":"8b71c21962cd08b95fc2","fonts/bonum-ps-latin-400-italic.woff":"9b21ad46718435ce7577","fonts/bonum-ps-latin-400-normal.woff":"4436ca43fb28c65ac4c1","fonts/bonum-ps-latin-700-italic.woff":"09c81c3016e45099f430","fonts/bonum-ps-latin-700-normal.woff":"5088b623d30f1cc47a5c","fonts/cabin-latin-400-italic.woff":"3aa4640bd8e4103c7836","fonts/cabin-latin-400-normal.woff":"c80592e3513f154a8517","fonts/cabin-latin-700-italic.woff":"f83aa3064ecef89602f8","fonts/cabin-latin-700-normal.woff":"35214f787c2614aea4c5","fonts/caladea-latin-400-italic.woff":"bd6ff335aa7003d79548","fonts/caladea-latin-400-normal.woff":"4ff891ba72f39e5bd71c","fonts/caladea-latin-700-italic.woff":"413848035de1fb66e16b","fonts/caladea-latin-700-normal.woff":"f980b238b01d947a899e","fonts/carlito-latin-400-italic.woff":"cc05f59e9f9481be092d","fonts/carlito-latin-400-normal.woff":"5682bcf0a218b3b0f229","fonts/carlito-latin-700-italic.woff":"c628524fda03a16eb14d","fonts/carlito-latin-700-normal.woff":"c97340859680cc2be316","fonts/caveat-latin-400-normal.woff":"38b98dbeb922a14a74df","fonts/caveat-latin-700-normal.woff":"c8d3c5458a52f12ad42b","fonts/comic-neue-latin-400-italic.woff":"7df7299f966b716e282f","fonts/comic-neue-latin-400-normal.woff":"54c45748205d08203132","fonts/comic-neue-latin-700-italic.woff":"98021f1faf70fbac0330","fonts/comic-neue-latin-700-normal.woff":"ec2ab4e271dead24d2ce","fonts/crimson-pro-latin-400-italic.woff":"58ef66d4a83daf7450f5","fonts/crimson-pro-latin-400-normal.woff":"94d4c8515bdefad72f0d","fonts/crimson-pro-latin-700-italic.woff":"74fc2b493053805602c7","fonts/crimson-pro-latin-700-normal.woff":"41d1d7de52c8400a7317","fonts/dancing-script-latin-400-normal.woff":"3e114c39b274829edb96","fonts/dancing-script-latin-700-normal.woff":"d07ab744eafd2cbe737d","fonts/dejavu-sans-latin-400-italic.woff":"a2bdd2e50641c3986444","fonts/dejavu-sans-latin-400-normal.woff":"c1bd88fe7cab9de46ce1","fonts/dejavu-sans-latin-700-italic.woff":"0b7db48fe48adcd05719","fonts/dejavu-sans-latin-700-normal.woff":"da115d236cb07d433d4b","fonts/eb-garamond-latin-400-italic.woff":"ee21466cc9fc9b46c76c","fonts/eb-garamond-latin-400-normal.woff":"4667d9135a659b8fae5b","fonts/eb-garamond-latin-700-italic.woff":"cd1d7f7b5b373c01383e","fonts/eb-garamond-latin-700-normal.woff":"c5cbbf64513025bc0e3c","fonts/gelasio-latin-400-italic.woff":"3d64483694774fefb257","fonts/gelasio-latin-400-normal.woff":"fb2a540b9f9bb99cfbc2","fonts/gelasio-latin-700-italic.woff":"0c0a6c2a96e1b59a427e","fonts/gelasio-latin-700-normal.woff":"50ccc3cb61715e49b6c4","fonts/inconsolata-latin-400-normal.woff":"9bfa42c71b7469f505c7","fonts/inconsolata-latin-700-normal.woff":"1ff14da468eec1acd05e","fonts/inter-latin-400-italic.woff":"12681b899450301b8dca","fonts/inter-latin-400-normal.woff":"e20fa0b4fd2dd26e4d14","fonts/inter-latin-700-italic.woff":"9324da63027012e29f27","fonts/inter-latin-700-normal.woff":"7c5ed5655730de337704","fonts/jost-latin-400-italic.woff":"35527fc2815605faa875","fonts/jost-latin-400-normal.woff":"cbff28109ce89d7a6513","fonts/jost-latin-700-italic.woff":"04a5bf23276799668a07","fonts/jost-latin-700-normal.woff":"91a72825ff297a509402","fonts/lato-latin-400-italic.woff":"387834b6bd2d74b85983","fonts/lato-latin-400-normal.woff":"f55abc76e10cc86d799a","fonts/lato-latin-700-italic.woff":"81e17cb70bfa6bf1d302","fonts/lato-latin-700-normal.woff":"98149dd994189af57b38","fonts/libre-franklin-latin-400-italic.woff":"fabee67fed273acb4de6","fonts/libre-franklin-latin-400-normal.woff":"4c65ab6aa4e3231cd44f","fonts/libre-franklin-latin-700-italic.woff":"be290ad73d25462211c9","fonts/libre-franklin-latin-700-normal.woff":"6dbf75ee3a912ca27c23","fonts/lora-latin-400-italic.woff":"76be671f89ee79e37806","fonts/lora-latin-400-normal.woff":"5c813f4975bc7267f6b5","fonts/lora-latin-700-italic.woff":"92596e7dd9d62e1672ae","fonts/lora-latin-700-normal.woff":"543af1e069e40ba4f031","fonts/merriweather-latin-400-italic.woff":"ed42400e8a638af5befb","fonts/merriweather-latin-400-normal.woff":"68f5bdf7a1f608fbcbde","fonts/merriweather-latin-700-italic.woff":"c50065aba9a3553fa054","fonts/merriweather-latin-700-normal.woff":"fc0faa60ded2ce579b56","fonts/montserrat-latin-400-italic.woff":"5bd79dc5fe8bbcf41d99","fonts/montserrat-latin-400-normal.woff":"6a7d6a30d2b8cdc9dd40","fonts/montserrat-latin-700-italic.woff":"9fc7bd3242179367e146","fonts/montserrat-latin-700-normal.woff":"ff51c769e51acaa5ffbb","fonts/noto-sans-latin-400-italic.woff":"4612e626b2998e42750a","fonts/noto-sans-latin-400-normal.woff":"18e2e5b23a9bc5e8e636","fonts/noto-sans-latin-700-italic.woff":"618fda07c207f7f4d67f","fonts/noto-sans-latin-700-normal.woff":"cac2e44ebc446d5c71a9","fonts/open-sans-latin-400-italic.woff":"fa8383f26e60a89f4eb9","fonts/open-sans-latin-400-normal.woff":"8b3c81a3240d7c8cc987","fonts/open-sans-latin-700-italic.woff":"9ca16c53500cb95d285e","fonts/open-sans-latin-700-normal.woff":"397ccaf840827f6c84eb","fonts/oswald-latin-400-normal.woff":"5f3966ed3a8e59e0db0e","fonts/oswald-latin-700-normal.woff":"c11372171aeba96be006","fonts/pacifico-latin-400-normal.woff":"4fd3a495c0b99e9279bc","fonts/pagella-ps-latin-400-italic.woff":"2cbcec376caba967e4ce","fonts/pagella-ps-latin-400-normal.woff":"795b8c9ba5b55e1ffbac","fonts/pagella-ps-latin-700-italic.woff":"9301dd036c1da116a4d2","fonts/pagella-ps-latin-700-normal.woff":"e673550b7dea0384604b","fonts/patrick-hand-latin-400-normal.woff":"0f7031f6665437e04d6f","fonts/playfair-display-latin-400-italic.woff":"cc638df9f516b3cbfd87","fonts/playfair-display-latin-400-normal.woff":"3afd64d114a27e2f6604","fonts/playfair-display-latin-700-italic.woff":"ac47baa5ef43cff28f31","fonts/playfair-display-latin-700-normal.woff":"648a046ddf99139a09b0","fonts/poppins-latin-400-italic.woff":"062874b44470eccaca03","fonts/poppins-latin-400-normal.woff":"6076b418803564833cde","fonts/poppins-latin-700-italic.woff":"dfd035c776de475166e8","fonts/poppins-latin-700-normal.woff":"927ba66258ea405f0620","fonts/pt-sans-latin-400-italic.woff":"8ebe308f59975749f65b","fonts/pt-sans-latin-400-normal.woff":"d46559b6f81375fe2efd","fonts/pt-sans-latin-700-italic.woff":"acf85edb73a009c5d677","fonts/pt-sans-latin-700-normal.woff":"4fde740110082f946650","fonts/roboto-condensed-latin-400-italic.woff":"f98e0e952a848e222062","fonts/roboto-condensed-latin-400-normal.woff":"b6f0b0fbbdf88610c988","fonts/roboto-condensed-latin-700-italic.woff":"c28f972c42aef495e477","fonts/roboto-condensed-latin-700-normal.woff":"9f8082378caff5777df6","fonts/roboto-latin-400-italic.woff":"b926f7b97d2f6bf1a12c","fonts/roboto-latin-400-normal.woff":"6cff12116b8332123034","fonts/roboto-latin-700-italic.woff":"bae8102694ddf05ad437","fonts/roboto-latin-700-normal.woff":"19e78b1c5f2c683c2880","fonts/schola-ps-latin-400-italic.woff":"4cddae654be800f20006","fonts/schola-ps-latin-400-normal.woff":"5617822a40bbe52eecef","fonts/schola-ps-latin-700-italic.woff":"00af32e6065bf8f8d803","fonts/schola-ps-latin-700-normal.woff":"1191d3659ab24f435fb0","fonts/selawik-latin-400-normal.woff":"af4710d74cff16dbf4ef","fonts/selawik-latin-700-normal.woff":"5929054a107c02862528","fonts/source-code-pro-latin-400-italic.woff":"d12008dbe45aba088df6","fonts/source-code-pro-latin-400-normal.woff":"29e65e7de35c2a5d4d33","fonts/source-code-pro-latin-700-italic.woff":"340503e97eaa2d0a94f0","fonts/source-code-pro-latin-700-normal.woff":"df1d98bb0be0eac8ed09","fonts/source-sans-3-latin-400-italic.woff":"dd217f6b58d7f587b837","fonts/source-sans-3-latin-400-normal.woff":"8969d8c55bd5d6aebf95","fonts/source-sans-3-latin-700-italic.woff":"dbb0d17bf94b4daf39b9","fonts/source-sans-3-latin-700-normal.woff":"dfdfe9a92eb014666e44","vendor/standard_fonts/LiberationSans-Bold.ttf":"361c61b82d575c5c35fd","vendor/standard_fonts/LiberationSans-BoldItalic.ttf":"a224075ac17495ad0a3a","vendor/standard_fonts/LiberationSans-Italic.ttf":"832b4406dbef23628800","vendor/standard_fonts/LiberationSans-Regular.ttf":"f8ace1f892b2bd9dc179","fonts/script/noto-sans-arabic-arabic-400-normal.woff":"6d47c7e4dfc76e221d07","fonts/script/noto-sans-armenian-armenian-400-normal.woff":"c8ab2fbda88099bd1e00","fonts/script/noto-sans-bengali-bengali-400-normal.woff":"c480dd5f1c21af4e5d5e","fonts/script/noto-sans-devanagari-devanagari-400-normal.woff":"b9cde8e1f8dead33213b","fonts/script/noto-sans-ethiopic-ethiopic-400-normal.woff":"6c9f78b2fcf344b2cdb0","fonts/script/noto-sans-georgian-georgian-400-normal.woff":"2ba5c14198e8956c51f5","fonts/script/noto-sans-gujarati-gujarati-400-normal.woff":"f3ee171f0a4afca40a09","fonts/script/noto-sans-gurmukhi-gurmukhi-400-normal.woff":"ae6584cdeae0a7c9bd26","fonts/script/noto-sans-hebrew-hebrew-400-normal.woff":"50e545f6b9e4300a49ec","fonts/script/noto-sans-jp-0-400-normal.woff":"858f2f1cfa704c79935f","fonts/script/noto-sans-jp-1-400-normal.woff":"e739af0e8248bf81143d","fonts/script/noto-sans-jp-10-400-normal.woff":"d52303fd63141dcfa4ef","fonts/script/noto-sans-jp-100-400-normal.woff":"dc8936a0e0e9a81bb899","fonts/script/noto-sans-jp-101-400-normal.woff":"f918db18a69f509bdb86","fonts/script/noto-sans-jp-102-400-normal.woff":"8fd02cd141766cb3ed55","fonts/script/noto-sans-jp-103-400-normal.woff":"98c1da7a2cba45cd4430","fonts/script/noto-sans-jp-104-400-normal.woff":"a469c88f5d2e37421eb7","fonts/script/noto-sans-jp-105-400-normal.woff":"fd99d45052a8a815c242","fonts/script/noto-sans-jp-106-400-normal.woff":"547c049e889aecee7862","fonts/script/noto-sans-jp-107-400-normal.woff":"c5aff858e395fa934798","fonts/script/noto-sans-jp-108-400-normal.woff":"bc78f64757a692c82ee3","fonts/script/noto-sans-jp-109-400-normal.woff":"a10b27ac68e6ee9e76a5","fonts/script/noto-sans-jp-11-400-normal.woff":"cfafec45f7e50b501512","fonts/script/noto-sans-jp-110-400-normal.woff":"0b834069318064e959fd","fonts/script/noto-sans-jp-111-400-normal.woff":"d0760d93c3db8e55a50d","fonts/script/noto-sans-jp-112-400-normal.woff":"787d50101fd91d14c4ac","fonts/script/noto-sans-jp-113-400-normal.woff":"72e2b28f41169007afd3","fonts/script/noto-sans-jp-114-400-normal.woff":"f3e806a6c386c7511c44","fonts/script/noto-sans-jp-115-400-normal.woff":"2e7d7b19758979143e54","fonts/script/noto-sans-jp-116-400-normal.woff":"0aef270cf7da87b8a192","fonts/script/noto-sans-jp-117-400-normal.woff":"a9c49f9d4873f70fd78e","fonts/script/noto-sans-jp-118-400-normal.woff":"2dc477432af39498608c","fonts/script/noto-sans-jp-119-400-normal.woff":"11a6c00bb449951c8ed3","fonts/script/noto-sans-jp-12-400-normal.woff":"ef0920e3151203b0daf0","fonts/script/noto-sans-jp-13-400-normal.woff":"9cd711d4b78c2904eae3","fonts/script/noto-sans-jp-14-400-normal.woff":"e516dbdcb7b6ba955765","fonts/script/noto-sans-jp-15-400-normal.woff":"eb8a18570a4f514e6c42","fonts/script/noto-sans-jp-16-400-normal.woff":"dec4841aa60c1a3257cf","fonts/script/noto-sans-jp-17-400-normal.woff":"ae789f8b8f6a598c6896","fonts/script/noto-sans-jp-18-400-normal.woff":"63b14003b8a83d37ad54","fonts/script/noto-sans-jp-19-400-normal.woff":"173f73f54a585a0e4a89","fonts/script/noto-sans-jp-2-400-normal.woff":"52570e2b62442d479399","fonts/script/noto-sans-jp-20-400-normal.woff":"ef30e3cdaf8b2fc3e5d1","fonts/script/noto-sans-jp-21-400-normal.woff":"3c1fb28af56d38d40e81","fonts/script/noto-sans-jp-22-400-normal.woff":"ce8c062922d7b6004696","fonts/script/noto-sans-jp-23-400-normal.woff":"e0ad67f173782e8148d2","fonts/script/noto-sans-jp-24-400-normal.woff":"d3e1f1679bfcff77843f","fonts/script/noto-sans-jp-25-400-normal.woff":"9e9a28d7f6a76bf38a86","fonts/script/noto-sans-jp-26-400-normal.woff":"276345b15f7b07254af3","fonts/script/noto-sans-jp-27-400-normal.woff":"d341061ff361b006a865","fonts/script/noto-sans-jp-28-400-normal.woff":"558873f03e501a51814e","fonts/script/noto-sans-jp-29-400-normal.woff":"ff825572d729d0563845","fonts/script/noto-sans-jp-3-400-normal.woff":"a699887055b748d9bce7","fonts/script/noto-sans-jp-30-400-normal.woff":"dda34d8de6f03d3a9b49","fonts/script/noto-sans-jp-31-400-normal.woff":"c8b742845380cba57843","fonts/script/noto-sans-jp-32-400-normal.woff":"c8d9edfb9676a9d5ba88","fonts/script/noto-sans-jp-33-400-normal.woff":"344eecc437c96c99e2a3","fonts/script/noto-sans-jp-34-400-normal.woff":"4736047d1ec0e36ef013","fonts/script/noto-sans-jp-35-400-normal.woff":"7f21187d7375509dd54c","fonts/script/noto-sans-jp-36-400-normal.woff":"d19a175a5210bd16a32f","fonts/script/noto-sans-jp-37-400-normal.woff":"96b6fa78ae8aeb5ee5ab","fonts/script/noto-sans-jp-38-400-normal.woff":"57d2e8d0c02296c777c5","fonts/script/noto-sans-jp-39-400-normal.woff":"6256d4744eed26c3a419","fonts/script/noto-sans-jp-4-400-normal.woff":"c2acfb013c3c38b82a51","fonts/script/noto-sans-jp-40-400-normal.woff":"5f799d57ba43f1223788","fonts/script/noto-sans-jp-41-400-normal.woff":"17300311aae4d903bfff","fonts/script/noto-sans-jp-42-400-normal.woff":"88e91b0720fe02f1639e","fonts/script/noto-sans-jp-43-400-normal.woff":"47d53cb5f8efab540afe","fonts/script/noto-sans-jp-44-400-normal.woff":"0444fe9252b78b25308d","fonts/script/noto-sans-jp-45-400-normal.woff":"a69e96d1ed129040c0d1","fonts/script/noto-sans-jp-46-400-normal.woff":"577ba5208da8183be1d8","fonts/script/noto-sans-jp-47-400-normal.woff":"c5112e93b31e52b9516b","fonts/script/noto-sans-jp-48-400-normal.woff":"c13aad7a8e46419092e6","fonts/script/noto-sans-jp-49-400-normal.woff":"e2ea08cf069f29921187","fonts/script/noto-sans-jp-5-400-normal.woff":"7339fb38ec222558b998","fonts/script/noto-sans-jp-50-400-normal.woff":"67a34bbc390f272b9474","fonts/script/noto-sans-jp-51-400-normal.woff":"e15ea083a0b25491bd93","fonts/script/noto-sans-jp-52-400-normal.woff":"b23daa088de88aecd122","fonts/script/noto-sans-jp-53-400-normal.woff":"00c537547274af6639cf","fonts/script/noto-sans-jp-54-400-normal.woff":"84e1b9d0f85e505b8809","fonts/script/noto-sans-jp-55-400-normal.woff":"13ca3a2a57f3af1ee180","fonts/script/noto-sans-jp-56-400-normal.woff":"e97829673c1c9fd1a561","fonts/script/noto-sans-jp-57-400-normal.woff":"0a45660cf0d868db3968","fonts/script/noto-sans-jp-58-400-normal.woff":"db2c246ece5c9ffed5cb","fonts/script/noto-sans-jp-59-400-normal.woff":"4ec5fc8e4dd5156f5dee","fonts/script/noto-sans-jp-6-400-normal.woff":"4c21277c670c2828b7da","fonts/script/noto-sans-jp-60-400-normal.woff":"ac1f45015b2e08b2f15f","fonts/script/noto-sans-jp-61-400-normal.woff":"d2c0cd46a53541319bb5","fonts/script/noto-sans-jp-62-400-normal.woff":"9cb4b2dbc9bac34104f3","fonts/script/noto-sans-jp-63-400-normal.woff":"17f6b06b1ea20ea7e4f1","fonts/script/noto-sans-jp-64-400-normal.woff":"e85abb9849625fc5ed85","fonts/script/noto-sans-jp-65-400-normal.woff":"bd0530f763c981dc3644","fonts/script/noto-sans-jp-66-400-normal.woff":"ea9081bd3db301d8d268","fonts/script/noto-sans-jp-67-400-normal.woff":"c45b733c8e0193d7ca1e","fonts/script/noto-sans-jp-68-400-normal.woff":"ee04d115ced4162f3add","fonts/script/noto-sans-jp-69-400-normal.woff":"ff4c9a8b30c6eb379eb4","fonts/script/noto-sans-jp-7-400-normal.woff":"cd64f72406e4fd004e48","fonts/script/noto-sans-jp-70-400-normal.woff":"b003b4714fc11c659863","fonts/script/noto-sans-jp-71-400-normal.woff":"4302ea1c7e8c39c2bfc1","fonts/script/noto-sans-jp-72-400-normal.woff":"916c833e7b4c267715c9","fonts/script/noto-sans-jp-73-400-normal.woff":"179e258cf3445a79b122","fonts/script/noto-sans-jp-74-400-normal.woff":"78c986489a12f96e94b0","fonts/script/noto-sans-jp-75-400-normal.woff":"99fd0a4b2ca78a804e5c","fonts/script/noto-sans-jp-76-400-normal.woff":"ca723129b4293ab59cc4","fonts/script/noto-sans-jp-77-400-normal.woff":"c0d3454487d937ea0f4f","fonts/script/noto-sans-jp-78-400-normal.woff":"0209d1fbbf0a482cff3d","fonts/script/noto-sans-jp-79-400-normal.woff":"57f4dc0efc5575ccc3f9","fonts/script/noto-sans-jp-8-400-normal.woff":"d8c8982227cc688e15c5","fonts/script/noto-sans-jp-80-400-normal.woff":"6c7a69035d498b05a87a","fonts/script/noto-sans-jp-81-400-normal.woff":"1679bf4760538c60e0ae","fonts/script/noto-sans-jp-82-400-normal.woff":"5c4becf1f1150dc39392","fonts/script/noto-sans-jp-83-400-normal.woff":"0d94ae2177109e5dba37","fonts/script/noto-sans-jp-84-400-normal.woff":"4a2cd31d0fdee1fa3711","fonts/script/noto-sans-jp-85-400-normal.woff":"ae2d8e2dab20ef0718d2","fonts/script/noto-sans-jp-86-400-normal.woff":"a5fdb7d54129efcdc2cc","fonts/script/noto-sans-jp-87-400-normal.woff":"467f6ccf92c62da4a6a1","fonts/script/noto-sans-jp-88-400-normal.woff":"8b1103df0fc702ca748f","fonts/script/noto-sans-jp-89-400-normal.woff":"25e9c8994309269638c3","fonts/script/noto-sans-jp-9-400-normal.woff":"3513cd3f57fb7cf1b3c2","fonts/script/noto-sans-jp-90-400-normal.woff":"cceccc1f0c15c1f2867c","fonts/script/noto-sans-jp-91-400-normal.woff":"a4d6e15711dac1e4db5b","fonts/script/noto-sans-jp-92-400-normal.woff":"0a9902858614fffd8508","fonts/script/noto-sans-jp-93-400-normal.woff":"87cd9d1bee95a037f86c","fonts/script/noto-sans-jp-94-400-normal.woff":"a0100da36b4b8deba8c5","fonts/script/noto-sans-jp-95-400-normal.woff":"247292c1f9971b4c80e3","fonts/script/noto-sans-jp-96-400-normal.woff":"a744131db4c93de7a98c","fonts/script/noto-sans-jp-97-400-normal.woff":"39c0af25279f64bc1334","fonts/script/noto-sans-jp-98-400-normal.woff":"8e600c55720b9ab368fc","fonts/script/noto-sans-jp-99-400-normal.woff":"b9ac0100eb27df3a5d01","fonts/script/noto-sans-kannada-kannada-400-normal.woff":"8377aba08f88a58436d2","fonts/script/noto-sans-khmer-khmer-400-normal.woff":"337f381ec3554e2f65a1","fonts/script/noto-sans-kr-0-400-normal.woff":"0ae03ceb153c4d4c9ea4","fonts/script/noto-sans-kr-1-400-normal.woff":"70713c3ce683037adcc4","fonts/script/noto-sans-kr-10-400-normal.woff":"b54f3f7cb68fab1f1bfe","fonts/script/noto-sans-kr-100-400-normal.woff":"3441cf50746b6101036d","fonts/script/noto-sans-kr-101-400-normal.woff":"19a46857aaf6aa035006","fonts/script/noto-sans-kr-102-400-normal.woff":"4411810050b9f61fb452","fonts/script/noto-sans-kr-103-400-normal.woff":"7b743dd9ad3ae8983f82","fonts/script/noto-sans-kr-104-400-normal.woff":"02fe0dc3f60405c090da","fonts/script/noto-sans-kr-105-400-normal.woff":"2a7ed2a6af4909478076","fonts/script/noto-sans-kr-106-400-normal.woff":"e3d35c1835e321b78dc0","fonts/script/noto-sans-kr-107-400-normal.woff":"ac774ed7ed272fb3c7d7","fonts/script/noto-sans-kr-108-400-normal.woff":"29195953423bd1d65bca","fonts/script/noto-sans-kr-109-400-normal.woff":"be2605e6e2494afa3c0b","fonts/script/noto-sans-kr-11-400-normal.woff":"89b70515e889f98373dc","fonts/script/noto-sans-kr-110-400-normal.woff":"590e6e026a27aa8a8202","fonts/script/noto-sans-kr-111-400-normal.woff":"c4301451e0a7c0eb76e7","fonts/script/noto-sans-kr-112-400-normal.woff":"f4a11d3094fcbfc46c85","fonts/script/noto-sans-kr-113-400-normal.woff":"92fd3838bde6b52038a1","fonts/script/noto-sans-kr-114-400-normal.woff":"852519f801e16212ac29","fonts/script/noto-sans-kr-115-400-normal.woff":"9b95f6b3bfc28e2f4848","fonts/script/noto-sans-kr-116-400-normal.woff":"23357603802e10204895","fonts/script/noto-sans-kr-117-400-normal.woff":"2b6c29d6068932ed7960","fonts/script/noto-sans-kr-118-400-normal.woff":"d8d8b5aae7a0e25186cd","fonts/script/noto-sans-kr-119-400-normal.woff":"ab88e2800d80b122efd2","fonts/script/noto-sans-kr-12-400-normal.woff":"800eada7420649943dbf","fonts/script/noto-sans-kr-13-400-normal.woff":"c57aedceceeb3b657c89","fonts/script/noto-sans-kr-14-400-normal.woff":"1184c9be90f23e8c0fd6","fonts/script/noto-sans-kr-15-400-normal.woff":"5c302f7f97c277978ce8","fonts/script/noto-sans-kr-16-400-normal.woff":"272a2a83c945b935f68e","fonts/script/noto-sans-kr-17-400-normal.woff":"e12b75fd3429c191448e","fonts/script/noto-sans-kr-18-400-normal.woff":"84fac1de98f05ed2cd8c","fonts/script/noto-sans-kr-19-400-normal.woff":"3c15752f90eddbf0c8a1","fonts/script/noto-sans-kr-2-400-normal.woff":"24a12dfe5d5a8df4a607","fonts/script/noto-sans-kr-20-400-normal.woff":"8b371c44bc6058a5dd70","fonts/script/noto-sans-kr-21-400-normal.woff":"927ff38138cc74c67f0e","fonts/script/noto-sans-kr-22-400-normal.woff":"9483d5f1f224235e8d86","fonts/script/noto-sans-kr-23-400-normal.woff":"fcc0643829481b1332ff","fonts/script/noto-sans-kr-24-400-normal.woff":"1524d782e550fd12c0f1","fonts/script/noto-sans-kr-25-400-normal.woff":"829693030ef6a1d9f8c2","fonts/script/noto-sans-kr-26-400-normal.woff":"eb54b0989edbbda71ae1","fonts/script/noto-sans-kr-27-400-normal.woff":"aaa379f663255506d73a","fonts/script/noto-sans-kr-28-400-normal.woff":"5c54b828976dbcfe223f","fonts/script/noto-sans-kr-29-400-normal.woff":"e231222928233a099083","fonts/script/noto-sans-kr-3-400-normal.woff":"fb6d47eb3b9448cd949e","fonts/script/noto-sans-kr-30-400-normal.woff":"c42b1f72cdbc6a69f4a4","fonts/script/noto-sans-kr-31-400-normal.woff":"a2d3ce207a0b287fdb10","fonts/script/noto-sans-kr-32-400-normal.woff":"6686bd01cda1eb4e370f","fonts/script/noto-sans-kr-33-400-normal.woff":"01f2a7967f4694cfe87a","fonts/script/noto-sans-kr-34-400-normal.woff":"ce2480ed2f1000f73a00","fonts/script/noto-sans-kr-35-400-normal.woff":"90140774d5cc31566334","fonts/script/noto-sans-kr-36-400-normal.woff":"d90f65d990a7fa28986c","fonts/script/noto-sans-kr-37-400-normal.woff":"f0a901dce5eb948e3943","fonts/script/noto-sans-kr-38-400-normal.woff":"bc68a2d1993dd4fce789","fonts/script/noto-sans-kr-39-400-normal.woff":"e51db075dd42b4552a78","fonts/script/noto-sans-kr-4-400-normal.woff":"0bffeb5865a4be1d01c1","fonts/script/noto-sans-kr-40-400-normal.woff":"6eebed5329380709c153","fonts/script/noto-sans-kr-41-400-normal.woff":"0ff307ef12811fe338ff","fonts/script/noto-sans-kr-42-400-normal.woff":"24d67f912ba989a4784c","fonts/script/noto-sans-kr-43-400-normal.woff":"46abe15be151d70bfdf9","fonts/script/noto-sans-kr-44-400-normal.woff":"d70d87b7d258ad096bd8","fonts/script/noto-sans-kr-45-400-normal.woff":"11c9c6494674689a10a6","fonts/script/noto-sans-kr-46-400-normal.woff":"3ea97587814530293543","fonts/script/noto-sans-kr-47-400-normal.woff":"33ea20930385245d5712","fonts/script/noto-sans-kr-48-400-normal.woff":"ebbbcd6ac2a8416ff5cc","fonts/script/noto-sans-kr-49-400-normal.woff":"ec101526e2e86c3d6f1b","fonts/script/noto-sans-kr-5-400-normal.woff":"b0d4477100096cd13742","fonts/script/noto-sans-kr-50-400-normal.woff":"850fe1ffbd347aafe542","fonts/script/noto-sans-kr-51-400-normal.woff":"358ba94e40cc18cbf1b4","fonts/script/noto-sans-kr-52-400-normal.woff":"dee079972103de18b896","fonts/script/noto-sans-kr-53-400-normal.woff":"0b141f4efbb2a4974a15","fonts/script/noto-sans-kr-54-400-normal.woff":"59a945a3e92f4aea1046","fonts/script/noto-sans-kr-55-400-normal.woff":"6d214bc4c2a5c63d2a05","fonts/script/noto-sans-kr-56-400-normal.woff":"7251d1985f5d0ebd4367","fonts/script/noto-sans-kr-57-400-normal.woff":"9efefd70815902585f9a","fonts/script/noto-sans-kr-58-400-normal.woff":"f7022de30910b9428ef2","fonts/script/noto-sans-kr-59-400-normal.woff":"d19ae4da4aeac1ed9b54","fonts/script/noto-sans-kr-6-400-normal.woff":"f1ea0e48a341022e0de9","fonts/script/noto-sans-kr-60-400-normal.woff":"8038b7960a1aab3fc8cb","fonts/script/noto-sans-kr-61-400-normal.woff":"6acf6d1b0505aba10e7c","fonts/script/noto-sans-kr-62-400-normal.woff":"5256fadf21f4cd04a3e7","fonts/script/noto-sans-kr-63-400-normal.woff":"29076e7e78567d183d12","fonts/script/noto-sans-kr-64-400-normal.woff":"d9af01f3fb32585fcbca","fonts/script/noto-sans-kr-65-400-normal.woff":"c9133b26040fda239c43","fonts/script/noto-sans-kr-66-400-normal.woff":"6add9a976c69bb578705","fonts/script/noto-sans-kr-67-400-normal.woff":"e7ffabf1898aa1ba365b","fonts/script/noto-sans-kr-68-400-normal.woff":"c84cee18898aaafc885b","fonts/script/noto-sans-kr-69-400-normal.woff":"87abab274e4dde70791c","fonts/script/noto-sans-kr-7-400-normal.woff":"2abe9b447f390ae31aaa","fonts/script/noto-sans-kr-70-400-normal.woff":"b9974f37aef743451f86","fonts/script/noto-sans-kr-71-400-normal.woff":"2d940a7a88aa5f35762b","fonts/script/noto-sans-kr-72-400-normal.woff":"e2d355377fea926e6de5","fonts/script/noto-sans-kr-73-400-normal.woff":"13e9ed122b017903ff79","fonts/script/noto-sans-kr-74-400-normal.woff":"a23ef2af802b0632876b","fonts/script/noto-sans-kr-75-400-normal.woff":"3c4aa010ed1ce79d7a66","fonts/script/noto-sans-kr-76-400-normal.woff":"779371d2c94787670a65","fonts/script/noto-sans-kr-77-400-normal.woff":"0b8674375de4f38f2afd","fonts/script/noto-sans-kr-78-400-normal.woff":"88ded01dd49aef90c8e4","fonts/script/noto-sans-kr-79-400-normal.woff":"a233409e5190e751e1bd","fonts/script/noto-sans-kr-8-400-normal.woff":"9597a12ba99cafbc0275","fonts/script/noto-sans-kr-80-400-normal.woff":"d48f989337dc77238b53","fonts/script/noto-sans-kr-81-400-normal.woff":"997f6add8a37ec8aec70","fonts/script/noto-sans-kr-82-400-normal.woff":"168150c49c306eeab8a0","fonts/script/noto-sans-kr-83-400-normal.woff":"0c18d259b72cdf81b5d4","fonts/script/noto-sans-kr-84-400-normal.woff":"3afefc32285f324ec9ef","fonts/script/noto-sans-kr-85-400-normal.woff":"ea027093d0b94bd1d722","fonts/script/noto-sans-kr-86-400-normal.woff":"8af250ef6026969558ca","fonts/script/noto-sans-kr-87-400-normal.woff":"373eb29a4c70c3d8dcc1","fonts/script/noto-sans-kr-88-400-normal.woff":"fc5441021cabda657e23","fonts/script/noto-sans-kr-89-400-normal.woff":"0544c63a38f78bb7f5c7","fonts/script/noto-sans-kr-9-400-normal.woff":"589b7b675f87e98c1ad4","fonts/script/noto-sans-kr-90-400-normal.woff":"8777746b4ee226fea09d","fonts/script/noto-sans-kr-91-400-normal.woff":"5082f5fa858503af3057","fonts/script/noto-sans-kr-92-400-normal.woff":"fab01952d41dee6997b8","fonts/script/noto-sans-kr-93-400-normal.woff":"769cf60029066e12abea","fonts/script/noto-sans-kr-94-400-normal.woff":"b1def3ee79f34a61097c","fonts/script/noto-sans-kr-95-400-normal.woff":"513a837e6cfe35c38b20","fonts/script/noto-sans-kr-96-400-normal.woff":"ba937bf78343101a8df1","fonts/script/noto-sans-kr-97-400-normal.woff":"7f1a1900eb8b3bd6fed7","fonts/script/noto-sans-kr-98-400-normal.woff":"f98a546b7466745c1f51","fonts/script/noto-sans-kr-99-400-normal.woff":"6a8e36351f3da0aff963","fonts/script/noto-sans-lao-lao-400-normal.woff":"c34416d486f1edc54ac7","fonts/script/noto-sans-malayalam-malayalam-400-normal.woff":"80d78888f433378a7541","fonts/script/noto-sans-myanmar-myanmar-400-normal.woff":"399f18800d3b8170dc69","fonts/script/noto-sans-sc-100-400-normal.woff":"0cf8062659583ae700ca","fonts/script/noto-sans-sc-101-400-normal.woff":"8dfc09e9338bdafc67de","fonts/script/noto-sans-sc-102-400-normal.woff":"1e174f6b365361d593c7","fonts/script/noto-sans-sc-103-400-normal.woff":"3a6f7f6d948359e9c42e","fonts/script/noto-sans-sc-104-400-normal.woff":"289921d1b1bfe161360e","fonts/script/noto-sans-sc-105-400-normal.woff":"f650757bfb79bc36d01b","fonts/script/noto-sans-sc-106-400-normal.woff":"2e6e423bc38c8cae6619","fonts/script/noto-sans-sc-107-400-normal.woff":"1eeb9777b470e2325c64","fonts/script/noto-sans-sc-108-400-normal.woff":"8d1fa94ac455bf5da55c","fonts/script/noto-sans-sc-109-400-normal.woff":"47e8aa20b42daae784a3","fonts/script/noto-sans-sc-110-400-normal.woff":"904466feda9010681b1e","fonts/script/noto-sans-sc-111-400-normal.woff":"24c4c62692a9ce0f3b09","fonts/script/noto-sans-sc-112-400-normal.woff":"eaad2115602d1463c4a4","fonts/script/noto-sans-sc-113-400-normal.woff":"714cd8ec6422319b4878","fonts/script/noto-sans-sc-114-400-normal.woff":"b33007d4d641d6230741","fonts/script/noto-sans-sc-115-400-normal.woff":"081ac6ff4ad4df9b297b","fonts/script/noto-sans-sc-116-400-normal.woff":"5ada3262547a8984d197","fonts/script/noto-sans-sc-117-400-normal.woff":"afc20ba1a2734705976c","fonts/script/noto-sans-sc-118-400-normal.woff":"6aaf2d93c0e61b43a859","fonts/script/noto-sans-sc-119-400-normal.woff":"9f56e0cf28e38501343f","fonts/script/noto-sans-sc-21-400-normal.woff":"d42ccc347fa6879dbee5","fonts/script/noto-sans-sc-22-400-normal.woff":"b10491a1a420084e9354","fonts/script/noto-sans-sc-23-400-normal.woff":"98794374a0a9f0c5bd99","fonts/script/noto-sans-sc-24-400-normal.woff":"194da064b3942a140725","fonts/script/noto-sans-sc-25-400-normal.woff":"e2259c77a3cce5099501","fonts/script/noto-sans-sc-26-400-normal.woff":"d9eff1fa9534fee71dc0","fonts/script/noto-sans-sc-27-400-normal.woff":"cfe03cea80da0167d5de","fonts/script/noto-sans-sc-28-400-normal.woff":"6663bb3183b5b9a92a94","fonts/script/noto-sans-sc-29-400-normal.woff":"222480b3de1ecc4c1f47","fonts/script/noto-sans-sc-30-400-normal.woff":"a7307d9a7aa89444df54","fonts/script/noto-sans-sc-31-400-normal.woff":"0eac899953dd613165bc","fonts/script/noto-sans-sc-32-400-normal.woff":"94d6de6b643598856d78","fonts/script/noto-sans-sc-33-400-normal.woff":"e1119e50b19ddcb73f40","fonts/script/noto-sans-sc-34-400-normal.woff":"dee3c485d98ef4c270aa","fonts/script/noto-sans-sc-35-400-normal.woff":"b277a089e0bbeec4f964","fonts/script/noto-sans-sc-36-400-normal.woff":"88958bf63bd8b019108a","fonts/script/noto-sans-sc-37-400-normal.woff":"fd71e747d06aac58cea2","fonts/script/noto-sans-sc-38-400-normal.woff":"9e7d14503646048c85b1","fonts/script/noto-sans-sc-39-400-normal.woff":"39bcfd6b095964dec651","fonts/script/noto-sans-sc-4-400-normal.woff":"0995f5cabc4a006ea721","fonts/script/noto-sans-sc-40-400-normal.woff":"db64ca94ba899aec041b","fonts/script/noto-sans-sc-41-400-normal.woff":"e813bb13920031858f65","fonts/script/noto-sans-sc-42-400-normal.woff":"e8447a724c3b48b5dfaa","fonts/script/noto-sans-sc-43-400-normal.woff":"e6facd0aeb61124a4cb9","fonts/script/noto-sans-sc-44-400-normal.woff":"3d4874d5474e3361261d","fonts/script/noto-sans-sc-45-400-normal.woff":"97241dcf04979195a26b","fonts/script/noto-sans-sc-46-400-normal.woff":"d572e9529bdc37670b8a","fonts/script/noto-sans-sc-47-400-normal.woff":"cc6c03cb5b4fb44360b6","fonts/script/noto-sans-sc-48-400-normal.woff":"89908489e152d5018a7d","fonts/script/noto-sans-sc-49-400-normal.woff":"e07ba05dbe1916d67f70","fonts/script/noto-sans-sc-5-400-normal.woff":"88eb80392e64c550bca4","fonts/script/noto-sans-sc-50-400-normal.woff":"3d2797a1a2e5256a8cf7","fonts/script/noto-sans-sc-51-400-normal.woff":"e174ece7c6f386817287","fonts/script/noto-sans-sc-52-400-normal.woff":"de7e3ee47c956bbfc7be","fonts/script/noto-sans-sc-53-400-normal.woff":"2908232c936a45134ad2","fonts/script/noto-sans-sc-54-400-normal.woff":"9e137aec43d045bca211","fonts/script/noto-sans-sc-55-400-normal.woff":"cd8beac96e6b0728da5a","fonts/script/noto-sans-sc-56-400-normal.woff":"a291d01a455bc99f38cb","fonts/script/noto-sans-sc-57-400-normal.woff":"0ddf6bf84863b27df486","fonts/script/noto-sans-sc-58-400-normal.woff":"3fba7e19e3d212596d6a","fonts/script/noto-sans-sc-59-400-normal.woff":"16896ae260f004027125","fonts/script/noto-sans-sc-6-400-normal.woff":"5b367d42fc316a8c1963","fonts/script/noto-sans-sc-60-400-normal.woff":"8ad3c85bbbb2ca7283f8","fonts/script/noto-sans-sc-61-400-normal.woff":"d638245d59162daf8933","fonts/script/noto-sans-sc-62-400-normal.woff":"f7428e67e8964d83f71c","fonts/script/noto-sans-sc-63-400-normal.woff":"683a27d9606b05b7da17","fonts/script/noto-sans-sc-64-400-normal.woff":"856ed6e995c28a89b663","fonts/script/noto-sans-sc-65-400-normal.woff":"49d0f83f2e36a918b564","fonts/script/noto-sans-sc-66-400-normal.woff":"364b7099186f0e379280","fonts/script/noto-sans-sc-67-400-normal.woff":"d7bd5e1fd2e9a5ff5cce","fonts/script/noto-sans-sc-68-400-normal.woff":"46e04f8f650d633dbb40","fonts/script/noto-sans-sc-69-400-normal.woff":"e3189f5b5c81175b2172","fonts/script/noto-sans-sc-70-400-normal.woff":"0fe29c1cea5770285f9e","fonts/script/noto-sans-sc-71-400-normal.woff":"a2b759104cd0eb4c4a67","fonts/script/noto-sans-sc-72-400-normal.woff":"36593b0f1e3e8fb063f7","fonts/script/noto-sans-sc-73-400-normal.woff":"66b6be4aae3ca5517a04","fonts/script/noto-sans-sc-74-400-normal.woff":"79b4721f7dc1da0d3eb3","fonts/script/noto-sans-sc-75-400-normal.woff":"c8d84eeb43e5e7dff1aa","fonts/script/noto-sans-sc-76-400-normal.woff":"ce39c05fa929070d4a79","fonts/script/noto-sans-sc-77-400-normal.woff":"4c61ec91f1ddfc2ef17e","fonts/script/noto-sans-sc-78-400-normal.woff":"dcddf2b82870e89f7d0b","fonts/script/noto-sans-sc-79-400-normal.woff":"9973cf7ded6c9311bbef","fonts/script/noto-sans-sc-80-400-normal.woff":"d42fddefa7a2745d0b22","fonts/script/noto-sans-sc-81-400-normal.woff":"16535a763f6f3ed3f44c","fonts/script/noto-sans-sc-82-400-normal.woff":"98f0a45902ddee5e7c09","fonts/script/noto-sans-sc-83-400-normal.woff":"dc32d229414d0ce68f7c","fonts/script/noto-sans-sc-84-400-normal.woff":"0419f5bcaeced3b18478","fonts/script/noto-sans-sc-85-400-normal.woff":"760dd05a1d85bf85882d","fonts/script/noto-sans-sc-86-400-normal.woff":"0983cc2ed40d574457fe","fonts/script/noto-sans-sc-87-400-normal.woff":"9af0c3edeff825e5f87f","fonts/script/noto-sans-sc-88-400-normal.woff":"9b2cb004054032ea6b81","fonts/script/noto-sans-sc-89-400-normal.woff":"0fa5329617ce5778bb20","fonts/script/noto-sans-sc-90-400-normal.woff":"0410da305c9d8030a8b2","fonts/script/noto-sans-sc-91-400-normal.woff":"0e5fbe820fae244047eb","fonts/script/noto-sans-sc-97-400-normal.woff":"892b69b45f800e7e967b","fonts/script/noto-sans-sc-98-400-normal.woff":"16a4d1565586dbae1ae1","fonts/script/noto-sans-sc-99-400-normal.woff":"8ef6e5fdfb36569aae0f","fonts/script/noto-sans-sinhala-sinhala-400-normal.woff":"b548b569290e86b72c22","fonts/script/noto-sans-tamil-tamil-400-normal.woff":"dccaddb038c53bb8c702","fonts/script/noto-sans-telugu-telugu-400-normal.woff":"434b7e15cc869d315029","fonts/script/noto-sans-thai-thai-400-normal.woff":"e601a5a91e1b567fb064"};
 const SCOPE = new URL(self.registration.scope).pathname;
 const rel = (u) => decodeURIComponent(new URL(u, self.registration.scope).pathname.slice(SCOPE.length));
 const keyOf = (p) => new URL('__file__/' + HASH[p] + '/' + p, self.registration.scope).href;
 async function fingerprint(r) { const d = await crypto.subtle.digest('SHA-256', await r.clone().arrayBuffer()); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20); }
-async function keep(p, r) { if (r.ok && HASH[p] && await fingerprint(r) === HASH[p]) await (await caches.open(ASSETS)).put(keyOf(p), r.clone()); }
+// (both copies are taken before anything is awaited: the page has read r by then, and a file it had asked for was never kept, 3.14.0)
+async function keep(p, r) { if (!r.ok || !HASH[p]) return; const mine = r.clone(); if (await fingerprint(r) === HASH[p]) await (await caches.open(ASSETS)).put(keyOf(p), mine); }
 // Install only the small app shell so a new release takes over within a moment of opening;
 // the rest (PDF engine, fonts, icons) is cached right after, in the background ("warm").
 const SHELL = PRECACHE.filter(u => u === './' || u.startsWith('css/') || u.startsWith('js/'));
@@ -291,12 +440,19 @@ self.addEventListener('install', (e) => {
     for (const u of SHELL) {
       const p = rel(u);
       if (u !== './' && HASH[p] && await a.match(keyOf(p))) continue; // unchanged since an earlier release
-      const r = await fetch(fresh(u)); if (!r.ok) throw new Error('install: ' + u);
+      const r = await fetch(fresh(u)); if (!r.ok || (u === './' && !(await r.clone().text()).includes('js/app.js?v=' + NUMBER + '"'))) throw new Error('install: ' + u); // (a site just being changed can hand out the page of another release: tried again at the next visit)
       if (u === './' || !HASH[p]) await c.put(u, r); else { await keep(p, r); if (!(await a.match(keyOf(p)))) await c.put(u, r); }
     }
-    await self.skipWaiting();
+    await takeOver();
   })());
 });
+// (3.14.0) A page of an older release still open keeps its own worker and files until it is reloaded or closed: the parts it loads later (Compare,
+// PDF/A, Find form fields …) came from the new release, with a second, empty document of their own. but: a window that is just being reloaded.
+const NUMBER = VERSION.split('-').pop(), isApp = (u) => { const p = new URL(u).pathname; return p === SCOPE || p === SCOPE + 'index.html'; };
+async function takeOver(but) {
+  const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(c => c.id !== but && isApp(c.url));
+  if ((await Promise.all(wins.map(askVersion))).every(v => v === NUMBER)) await self.skipWaiting();
+}
 async function warm() {
   // remove caches of OLDER releases only (an outgoing release may have re-created its own); never touch a newer one or other apps on the same origin
   for (const k of await caches.keys()) if (k !== VERSION && k !== ASSETS && k.startsWith('pdfstudio-') && older(k, VERSION)) await caches.delete(k);
@@ -307,7 +463,8 @@ async function warm() {
     if (await a.match(keyOf(p))) continue;
     try { await keep(p, await fetch(fresh(u))); } catch { /* offline: try again next visit */ }
   }
-  // forget files this release no longer uses
+  // forget files this release no longer uses (a newer one waiting to take over has its files here already, 3.14.0)
+  if (self.registration.installing || self.registration.waiting) return;
   const want = new Set(Object.keys(HASH).map(keyOf));
   for (const r of await a.keys()) if (!want.has(r.url)) await a.delete(r);
 }
@@ -320,7 +477,9 @@ function older(a, b) { // 'pdfstudio-1.0.0' older than 'pdfstudio-1.1.0'?
 self.addEventListener('message', (e) => {
   if (!e.data) return;
   if (e.data.type === 'warm') e.waitUntil(warm());
-  if (e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  // a page of this release asks; or an older one before it reloads (and waits for it). Not 'SKIP_WAITING', which the pages up to 3.13.1 send as they reload:
+  // a worker replaced in the middle of a reload left Safari's engine with an empty page 2 times in 5; there the reloaded page asks (3.14.0)
+  if (e.data.type === 'take-over') e.waitUntil(takeOver(e.data.reload ? e.source?.id : null));
   if (e.data.type === 'sw-version?' && e.ports[0]) e.ports[0].postMessage({ version: VERSION });
 });
 self.addEventListener('activate', (e) => {
@@ -343,11 +502,10 @@ function askVersion(client) {
   });
 }
 async function notifyWindows() {
-  const ver = VERSION.replace('pdfstudio-', '');
   for (const c of await self.clients.matchAll({ type: 'window' })) {
     const v = await askVersion(c);
-    if (v === ver) continue; // already running this release: never interrupt it
-    try { c.postMessage({ type: 'pdfstudio-update-ready', version: ver }); } catch { }
+    if (v === NUMBER) continue; // already running this release: never interrupt it
+    try { c.postMessage({ type: 'pdfstudio-update-ready', version: NUMBER }); } catch { }
   }
 }
 self.addEventListener('fetch', (e) => {
@@ -357,10 +515,14 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.endsWith('/version.json')) return; // always from the network
   if (url.pathname.includes('/vendor/reader/') && !url.pathname.endsWith('.mjs')) return; // (kept by js/reader.js in a store of its own)
+  // The start page: fresh from the site; from this device when the site answers with an error or not within 4 s (20 s when a new release is
+  // ready to be loaded). './' is written by install (and warm) only (3.14.0): any page of the site looked at took its place, also that of a newer release, whose code is not here – nothing opened offline.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
-      .then(r => { if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put('./', copy)); } return r; })
-      .catch(() => caches.open(VERSION).then(c => c.match('./'))));
+    if (!isApp(req.url)) return;
+    e.respondWith((async () => {
+      const net = fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }), r = await Promise.race([net, new Promise(res => setTimeout(res, self.registration.waiting ? 20000 : 4000))]).catch(() => null);
+      return r?.ok ? r : (await (await caches.open(VERSION)).match('./')) || net;
+    })());
     return;
   }
   e.respondWith((async () => {
@@ -369,7 +531,7 @@ self.addEventListener('fetch', (e) => {
     // a file stamped for ANOTHER release (a newer page loading while this worker is still in charge) is never answered
     // from this release's files: straight from the network
     if (v && 'pdfstudio-' + v !== VERSION) return fetch(req);
-    if (HASH[p]) { const a = await (await caches.open(ASSETS)).match(keyOf(p)); if (a) return a; const r = await fetch(req); keep(p, r).catch(() => { }); return r; }
+    if (HASH[p]) { const a = await (await caches.open(ASSETS)).match(keyOf(p)); if (a) return a; const r = await fetch(req); e.waitUntil(keep(p, r).catch(() => { })); return r; }
     const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r;
   })());
 });

@@ -122,3 +122,4 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
 - `audit-convert.mjs` (3.13.0) – conversions, Compare, Batch, copied text, page ranges, links: 85 checks (`audit-convert-fixture.py` makes its files).
 - `audit-stamps.mjs` (3.13.0) – stamps are saved with a name of their own.
 - `exportnotes.mjs` (3.13.1) – Word, Excel and copied text of PDFs with links, highlights and other notes.
+- `audit-scan.mjs` (3.14.0) – page finding, clean-up filters, text recognition, undo and page size of scans, on pictures drawn in the test.

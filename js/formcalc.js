@@ -1,7 +1,7 @@
 // Forms that work something out by themselves (3.13.0). A form's own scripts are never run: the usual ones – sum, product, average, smallest, largest of
 // other fields, and how a number, a percentage or a date is written – are read as text and done here. A field with any other script is named, so its
 // value is checked by hand (it stayed as it was without a word before).
-import { S, srcById } from './state.js?v=3.13.1';
+import { S, srcById } from './state.js?v=3.14.0';
 
 // ---------- reading a script: one call of a known function with plain values ----------
 export function parseCall(js) {

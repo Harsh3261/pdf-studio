@@ -1,11 +1,11 @@
 // Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
-import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=3.13.1';
-import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta, pageAnnots, readOrder, isRTL } from './state.js?v=3.13.1';
-import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=3.13.1';
-import { icon } from './icons.js?v=3.13.1';
-import { V } from './viewer.js?v=3.13.1';
-import { transformObj, transformWords } from './objects.js?v=3.13.1';
-import { updateChrome } from './app.js?v=3.13.1';
+import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=3.14.0';
+import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta, pageAnnots, readOrder, isRTL } from './state.js?v=3.14.0';
+import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=3.14.0';
+import { icon } from './icons.js?v=3.14.0';
+import { V } from './viewer.js?v=3.14.0';
+import { transformObj, transformWords } from './objects.js?v=3.14.0';
+import { updateChrome } from './app.js?v=3.14.0';
 
 // ---------------- page size ----------------
 export const SIZES = [['letter', 'Letter', 612, 792], ['a4', 'A4', 595.28, 841.89], ['legal', 'Legal', 612, 1008], ['a3', 'A3', 841.89, 1190.55], ['a5', 'A5', 419.53, 595.28], ['tabloid', 'Tabloid', 792, 1224]];
@@ -52,7 +52,7 @@ export async function applyPageSize(entries, W0, H0, mode) {
       if (S.pages.some(q => q !== e && q.src === sid && q.idx === e.idx && !xf.has(q))) { // a page used twice: this one gets a page of its own (3.13.0: its copy was changed with it, and cut to its crop)
         const A = (p) => (p.node.Annots()?.asArray() || []).map(r => r instanceof PL.PDFRef ? `${r.objectNumber}R${r.generationNumber || ''}` : null), was = A(page), names = new Map();
         [page] = await doc.copyPages(doc, [e.idx]); doc.addPage(page); idx = doc.getPageCount() - 1; const now = A(page), sf = e.copy ? '~' + e.copy : ''; was.forEach((id, i) => { if (id && S.delAnnots[sid + '|' + id + sf]) dels.push(now[i] + sf); });
-        if (now.length) { (await import('./save.js?v=3.13.1')).registerCopiedFields(doc, page, sid, null, names); for (const [a, b] of names) for (const [k, v] of Object.entries(S.formValues)) { const n = k.slice(sid.length + 1); if (k.startsWith(sid + '|') && (n === a || n.startsWith(a + '.'))) vals.push([b + n.slice(a.length), v]); } }
+        if (now.length) { (await import('./save.js?v=3.14.0')).registerCopiedFields(doc, page, sid, null, names); for (const [a, b] of names) for (const [k, v] of Object.entries(S.formValues)) { const n = k.slice(sid.length + 1); if (k.startsWith(sid + '|') && (n === a || n.startsWith(a + '.'))) vals.push([b + n.slice(a.length), v]); } }
       }
       const cb = page.getCropBox(), unit = page.node.lookup(N('UserUnit'))?.asNumber?.() || 1;
       const box = e.crop ? { x: e.crop[0], y: e.crop[1], w: e.crop[2] - e.crop[0], h: e.crop[3] - e.crop[1] } : { x: cb.x, y: cb.y, w: cb.width, h: cb.height };
@@ -116,7 +116,7 @@ function putBack(rows, mine) {
   return rest;
 }
 export async function documentText(bytes, pages) {
-  const { withComments } = await import('./word.js?v=3.13.1');
+  const { withComments } = await import('./word.js?v=3.14.0');
   const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: bytes }).promise, out = [];
   try {
     for (const i of pages) {
