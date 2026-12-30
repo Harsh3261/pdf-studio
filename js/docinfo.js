@@ -161,7 +161,7 @@ export function writeOutline(doc, items, refOf, PL) {
       if (i > 0) d.set(N('Prev'), refs[i - 1]); if (i < list.length - 1) d.set(N('Next'), refs[i + 1]);
       const pr = b.target && refOf(b.target.key);
       if (pr) d.set(N('Dest'), ctx.obj([pr, N('XYZ'), PDFNull, b.target.top == null ? PDFNull : PDFNumber.of(b.target.top), PDFNull]));
-      else if (b.url) d.set(N('A'), ctx.obj({ S: 'URI', URI: PL.PDFString.of(b.url) }));
+      else if (b.url) d.set(N('A'), ctx.obj({ S: 'URI', URI: PL.PDFString.of(b.url.replace(/[\\()]/g, '\\$&')) }));
       if (b.bold || b.italic) d.set(N('F'), PDFNumber.of((b.italic ? 1 : 0) | (b.bold ? 2 : 0)));
       if (b.children.length) {
         const sub = mk(b.children, refs[i]);

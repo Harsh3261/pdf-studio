@@ -415,6 +415,48 @@ function kernText(cutText, k) { return typeof k.lead === 'number' ? cutText.repl
 // or a form under a mark, letters touched whose font gives no widths. (Slanted or turned letters are boxed through
 // their own matrix – a box a little too large only takes out more.) The caller
 // then turns that page into a picture, as before (nothing under a mark may survive).
+// a drawn line cut at the edges of boxes (3.13.0): what lies in a box is gone, with its points. s: a sub-path (its operators), m: the place of
+// the drawing on the page. fill: a filled shape stays one shape, its hidden part becomes a straight edge under the box. → null: nothing to
+// cut; false: cannot be done; else sub-paths { p: [start, then points or curves], shut }
+function cutDrawing(s, m, boxes, fill, lined, shuts) {
+  const at = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]], segs = []; let from = null, cur = null, shut = shuts;
+  for (const o of s.ops) {
+    const a = o.args.map(Number), to = (...p) => { segs.push([cur, ...p]); cur = p[p.length - 1]; };
+    if (o.op === 're') { const [x, y, w, h] = a; from = cur = at(x, y); to(at(x + w, y)); to(at(x + w, y + h)); to(at(x, y + h)); shut = true; }
+    else if (o.op === 'm') from = cur = at(a[0], a[1]);
+    else if (!cur) return false; // (goes on from a drawing before it)
+    else if (o.op === 'l') to(at(a[0], a[1]));
+    else if (o.op === 'c') to(at(a[0], a[1]), at(a[2], a[3]), at(a[4], a[5]));
+    else if (o.op === 'v') to(cur, at(a[0], a[1]), at(a[2], a[3]));
+    else if (o.op === 'y') to(at(a[0], a[1]), at(a[2], a[3]), at(a[2], a[3]));
+    else if (o.op === 'h') shut = true;
+  }
+  if (!segs.length) return null;
+  const isIn = (p, r) => p[0] > r[0] && p[0] < r[2] && p[1] > r[1] && p[1] < r[3], far = (g, r) => [0, 1].some(k => g.every(p => p[k] <= r[k]) || g.every(p => p[k] >= r[k + 2]));
+  // a straight line that only passes under a mark tells nothing: left as it is (table rules)
+  if (!boxes.some(r => segs.some(g => !far(g, r) && (g.length > 2 || g.some(p => isIn(p, r)))))) return null;
+  const mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], point = (g, t) => { while (g.length > 1) g = g.slice(1).map((q, i) => mix(g[i], q, t)); return g[0]; };
+  const part = (g, a, b) => { const cutAt = (g, t) => { const L = [], R = []; while (g.length) { L.push(g[0]); R.unshift(g[g.length - 1]); g = g.slice(1).map((q, i) => mix(g[i], q, t)); } return [L, R]; }; const r = a > 0 ? cutAt(g, a)[1] : g; return b < 1 ? cutAt(r, (b - a) / (1 - a))[0] : r; };
+  const split = (g, r) => { // one line or curve → its parts, told inside or outside
+    if (far(g, r)) return [{ g, i: false }];
+    const T = [0, 1], N = g.length > 2 ? 64 : 1;
+    for (const [k, v] of [[0, r[0]], [0, r[2]], [1, r[1]], [1, r[3]]]) { const f = (t) => point(g, t)[k] - v; let a = 0, fa = f(0); for (let n = 1; n <= N; n++) { const b = n / N, fb = f(b); if (fa * fb < 0) { let lo = a, hi = b; for (let z = 0; z < 40; z++) { const c = (lo + hi) / 2; if (f(c) * fa > 0) lo = c; else hi = c; } T.push((lo + hi) / 2); } a = b; fa = fb; } }
+    T.sort((x, y) => x - y); const out = []; for (let n = 1; n < T.length; n++) if (T[n] - T[n - 1] > 1e-7) out.push({ g: part(g, T[n - 1], T[n]), i: isIn(point(g, (T[n - 1] + T[n]) / 2), r) }); return out;
+  };
+  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-4;
+  if ((shut || fill && !lined) && !same(cur, from)) segs.push([cur, from]); if (fill && !lined) shut = true;
+  let paths = [{ segs, shut }];
+  for (const r of boxes) paths = paths.flatMap(p => {
+    const L = p.segs.flatMap(g => split(g, r)); if (!L.some(x => x.i)) return [p];
+    const runs = []; let open = null; for (const x of L) { if (x.i) { open = null; continue; } if (!open) runs.push(open = []); open.push(x.g); }
+    if (!runs.length) return [];
+    if (fill) { if (!p.shut && (L[0].i || L[L.length - 1].i)) return [{ bad: true, segs: [] }]; const j = []; runs.forEach((R, k) => { if (k) { const e = j[j.length - 1]; j.push([e[e.length - 1], R[0][0]]); } j.push(...R); }); return [{ segs: j, shut: p.shut }]; }
+    if (p.shut && runs.length > 1 && !L[0].i && !L[L.length - 1].i) runs[0] = [...runs.pop(), ...runs[0]];
+    return runs.map(segs => ({ segs, shut: false }));
+  });
+  if (paths.some(p => p.bad)) return false;
+  return paths.map(p => ({ p: [p.segs[0][0], ...p.segs.map(g => g.slice(1).flat())], shut: p.shut }));
+}
 export function redactPage(doc, page, rects) {
   const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict, PDFRef, PDFNumber } = PL;
   const ctx = doc.context, N = (k) => PDFName.of(k), look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
@@ -479,10 +521,19 @@ export function redactPage(doc, page, rects) {
       if (keep.some(s => hits(bb(s.pts)))) {
         // what crosses a mark: drawn with the marks cut out of where it can paint (even-odd: everything, less the marks)
         const iv = inv(ctm); if (!iv) return { ok: false, why: 'contents' };
-        const P = (x, y) => { const q = ap(iv, x, y); return `${fmt(q[0])} ${fmt(q[1])}`; };
+        const dec = Math.min(10, Math.max(4, 3 + Math.ceil(Math.log10(Math.hypot(ctm[0], ctm[1]) || 1)))), num = (v) => { const t = v.toFixed(dec); return t.includes('.') ? t.replace(/\.?0+$/, '') || '0' : t; }, P = (x, y) => { const q = ap(iv, x, y); return `${num(q[0])} ${num(q[1])}`; };
         const box = (r) => `${P(r[0], r[1])} m ${P(r[2], r[1])} l ${P(r[2], r[3])} l ${P(r[0], r[3])} l h`;
         const first = keep[0].ops[0] || o;
         edits.push({ start: first.start, end: first.start, text: `q ${box([-1e5, -1e5, 1e5, 1e5])} ${rects.map(box).join(' ')} W* n ` });
+        // and its lines are cut at the mark's edge: a signature with its tail outside was still whole in the file, only not seen (3.13.0)
+        let left = keep.length, paint = op;
+        for (const s of keep) {
+          if (!hits(bb(s.pts))) continue; const last = s === subs[subs.length - 1], fill = /^[fFbB]/.test(op), t = cutDrawing(s, ctm, rects, fill, fill && !/^[fF]/.test(op), last && /^[sb]/.test(op)); if (t == null) continue;
+          if (t === false) return { ok: false, why: 'drawing' };
+          s.ops.forEach((x, k) => edits.push({ start: x.start, end: x.end, text: k ? '' : t.map(d => { const [h, ...L] = d.p; return `${P(...h)} m ${L.map(q => q.length > 2 ? `${P(q[0], q[1])} ${P(q[2], q[3])} ${P(q[4], q[5])} c` : `${P(...q)} l`).join(' ')}${d.shut ? ' h' : ''}`; }).join(' ') })); gone++;
+          if (!t.length) left--; if (last) paint = { s: 'S', b: 'B', 'b*': 'B*' }[op] || op;
+        }
+        if (!left || paint !== op) edits.push({ start: o.start, end: o.end, text: left ? paint : 'n' });
         edits.push({ start: o.end, end: o.end, text: ' Q' });
         clipped++;
       }
