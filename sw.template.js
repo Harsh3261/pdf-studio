@@ -63,8 +63,9 @@ function older(a, b) { // 'pdfstudio-1.0.0' older than 'pdfstudio-1.1.0'?
 self.addEventListener('message', (e) => {
   if (!e.data) return;
   if (e.data.type === 'warm') e.waitUntil(warm());
-  if (e.data.type === 'take-over') e.waitUntil(takeOver()); // (a page of this release asks)
-  if (e.data.type === 'SKIP_WAITING') e.waitUntil(takeOver(e.source?.id)); // (Reload in the bar of an older page)
+  // a page of this release asks; or an older one before it reloads (and waits for it). Not 'SKIP_WAITING', which the pages up to 3.13.1 send as they reload:
+  // a worker replaced in the middle of a reload left Safari's engine with an empty page 2 times in 5; there the reloaded page asks (3.14.0)
+  if (e.data.type === 'take-over') e.waitUntil(takeOver(e.data.reload ? e.source?.id : null));
   if (e.data.type === 'sw-version?' && e.ports[0]) e.ports[0].postMessage({ version: VERSION });
 });
 self.addEventListener('activate', (e) => {

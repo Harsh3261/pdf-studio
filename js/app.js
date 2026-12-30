@@ -364,8 +364,9 @@ function showUpdateToast(version) {
   if (!bar) {
     bar = el('div', { id: 'updateToast', class: 'upd-toast', role: 'status', 'aria-live': 'polite' },
       el('span', { class: 'upd-msg' }),
-      el('button', { type: 'button', class: 'btn small primary', 'data-act': 'upd-reload', text: 'Reload', onclick: () => {
-        navigator.serviceWorker?.getRegistration?.().then(r => r?.waiting?.postMessage({ type: 'SKIP_WAITING' })).catch(() => {});
+      el('button', { type: 'button', class: 'btn small primary', 'data-act': 'upd-reload', text: 'Reload', onclick: async () => {
+        const sw = navigator.serviceWorker, w = (await sw?.getRegistration?.().catch(() => null))?.waiting;
+        if (w) await new Promise(r => { setTimeout(r, 1500); sw.addEventListener('controllerchange', r, { once: true }); w.postMessage({ type: 'take-over', reload: true }); }); // (first the new worker, then the page: 3.14.0)
         location.reload();
       } }),
       el('button', { type: 'button', class: 'ib sm', 'data-act': 'upd-dismiss', 'aria-label': 'Dismiss update notice', html: icon('close'), onclick: () => bar.remove() }));
