@@ -4,7 +4,7 @@ import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta, read
 import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
 import { V } from './viewer.js?v=3.12.0';
-import { transformObj } from './objects.js?v=3.12.0';
+import { transformObj, transformWords } from './objects.js?v=3.12.0';
 import { updateChrome } from './app.js?v=3.12.0';
 
 // ---------------- page size ----------------
@@ -63,14 +63,14 @@ export async function applyPageSize(entries, W0, H0, mode) {
     }
     // a new copy of the source (the old one stays for Undo); every page of it moves over, form values and deletions too
     const nsrc = await addSource(await doc.save(), src.name);
-    for (const e of S.pages.filter(p => p.src === sid)) { const t = xf.get(e); if (t) { for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty); e.crop = null; e.idx = t.idx; } e.src = nsrc.id; }
+    for (const e of S.pages.filter(p => p.src === sid)) { const t = xf.get(e); if (t) { for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty); transformWords(e, t.s, t.tx, t.ty); e.crop = null; e.idx = t.idx; } e.src = nsrc.id; }
     for (const bag of [S.formValues, S.delAnnots]) for (const k of Object.keys(bag)) if (k.startsWith(sid + '|')) bag[nsrc.id + k.slice(sid.length)] = bag[k];
     for (const [n, v] of vals) S.formValues[nsrc.id + '|' + n] = v; for (const id of dels) S.delAnnots[nsrc.id + '|' + id] = true;
   }
   for (const e of blanks) {
     const v = e.crop || [0, 0, e.blank.w, e.blank.h], box = { x: v[0], y: v[1], w: v[2] - v[0], h: v[3] - v[1] };
     const [W, H] = target(box, ((e.rot || 0) % 360 + 360) % 360, W0, H0), t = fitBox(box, W, H, mode);
-    for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty);
+    for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty); transformWords(e, t.s, t.tx, t.ty);
     e.blank = { w: W, h: H }; e.crop = null;
   }
   S.dirty = true; emit('all'); updateChrome();

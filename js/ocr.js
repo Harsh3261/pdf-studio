@@ -4,7 +4,7 @@
 // the picture – as scanners and OCR tools do – so the PDF can be searched, selected and copied in any app, and Search
 // and Copy text find the words here too. The pages look exactly the same.
 import { el, CANVAS_MAX, freeCanvas, isTouch, solid, easeMemory } from './lib.js?v=3.12.0';
-import { S, checkpoint, emit, pageMeta } from './state.js?v=3.12.0';
+import { S, checkpoint, emit, pageMeta, pictureOf } from './state.js?v=3.12.0';
 import { openSheet, closeSheet, toast, modal } from './ui.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
 import { V, scrollToPage } from './viewer.js?v=3.12.0';
@@ -391,7 +391,11 @@ export async function openOcr({ pages: only, auto = false } = {}) {
       for (let i = 0; i < targets.length && !st.stop; i++) {
         const e = targets[i], show = (f) => { const t = (i + f) / targets.length; bar.firstChild.style.width = (t * 100).toFixed(1) + '%'; status.textContent = `Reading page ${Math.max(0, S.pages.findIndex(p => p.key === e.key)) + 1}${targets.length > 1 ? ` (${i + 1} of ${targets.length})` : ''}… ${Math.round(t * 100)}%`; };
         show(0);
-        try { results.set(e, await Promise.race([readPage(e, show), stopped])); }
+        try {
+          let at = pictureOf(e), r = await Promise.race([readPage(e, show), stopped]);
+          const now = S.pages.find(p => p.key === e.key) || e; if (pictureOf(now) !== at) r = await Promise.race([readPage(now, show), stopped]); // (its size or corners were changed meanwhile, 3.13.0)
+          results.set(e, r);
+        }
         catch (err) { if (!st.stop) { failed = err; console.warn(err); } break; }
       }
       await stop(); st.running = false; // hand the engine's memory back
@@ -477,7 +481,7 @@ export async function autoRead(isOn, onPage) {
   const next = async () => {
     if (!many) return pics.shift();
     for (;;) {
-      const at = V.current, left = pics.filter(e => !e.ocr && !e.ocrTried && S.pages.includes(e)).map(e => [e, S.pages.indexOf(e) - at]); if (!left.length || !isOn()) return null;
+      const at = V.current, left = pics.map(e => S.pages.find(p => p.key === e.key)).filter(e => e && !e.ocr && !e.ocrTried).map(e => [e, S.pages.indexOf(e) - at]); if (!left.length || !isOn()) return null;
       const near = left.filter(([, d]) => d >= -1 && d <= 3).sort((a, b) => (a[1] < 0 ? 1.5 : a[1]) - (b[1] < 0 ? 1.5 : b[1]))[0]; if (near) return near[0];
       if (autoRun.again) return null; await new Promise(r => setTimeout(r, 400));
     }
@@ -486,11 +490,12 @@ export async function autoRead(isOn, onPage) {
     toast(many ? `${pics.length} picture pages: the text of this one and the next few is read now, the others’ when you turn to them. To read them all: Export → Searchable (OCR).` : `Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
     for (let e; (e = await next());) {
       S.reading = many ? 0 : pics.length + 1; // (pages whose words are still to come: the Save panel says so)
-      if (!isOn() || !S.pages.includes(e) || e.ocr) continue;
+      e = S.pages.find(p => p.key === e.key); // (after an Undo the pages are other objects, 3.13.0: none of them was read any more)
+      if (!isOn() || !e || e.ocr) continue;
       if (many && await looksBlank(e)) { e.ocrTried = true; continue; }
-      let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }
-      if (!S.pages.includes(e)) continue;
-      e.ocr = { words: r.words, conf: r.conf, n: r.words.length }; e.ocrTried = true; autoRun.n += r.words.length; if (r.words.length) autoRun.pages++;
+      const was = pictureOf(e); let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }
+      e = S.pages.find(p => p.key === e.key); if (!e) continue; if (pictureOf(e) !== was) { pics.push(e); continue; } // (its size or corners were changed meanwhile: read again)
+      e.ocr = { words: r.words, conf: r.conf, n: r.words.length, auto: 1 }; e.ocrTried = true; autoRun.n += r.words.length; if (r.words.length) autoRun.pages++;
       S.dirty = true; emit('pages'); onPage?.(e);
     }
     await stop();

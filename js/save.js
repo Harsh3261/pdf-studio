@@ -429,7 +429,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
         return;
       }
     }
-    if (!imgCache.has(o.asset)) imgCache.set(o.asset, assetBytes(a).then(b => (a.mime === 'image/png' ? doc.embedPng(b) : doc.embedJpg(b))));
+    if (!imgCache.has(o.asset)) imgCache.set(o.asset, assetBytes(a).then(b => (b[0] === 0x89 ? doc.embedPng(b) : doc.embedJpg(b))));
     const img = await imgCache.get(o.asset);
     const f = frame(o.rect, o.rot || 0);
     page.drawImage(img, { x: f.ax + f.dx * f.H, y: f.ay + f.dy * f.H, width: f.W, height: f.H, rotate: degrees(f.rot), opacity: op });

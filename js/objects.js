@@ -42,6 +42,8 @@ export function transformObj(o, s, tx, ty) {
   if (o.pts) o.pts = mv(o.pts);
   for (const k of ['width', 'size', 'wrapW']) if (typeof o[k] === 'number') o[k] *= s;
 }
+// the words read on a scanned page go with it (3.13.0: after a new page size they lay beside the picture)
+export function transformWords(e, s, tx, ty) { if (e.ocr?.words) e.ocr = { ...e.ocr, words: e.ocr.words.map(w => ({ ...w, a: [w.a[0] * s + tx, w.a[1] * s + ty], b: [w.b[0] * s + tx, w.b[1] * s + ty], h: w.h * s })) }; }
 // A longer text on a scan (3.4.0): the scan's boxes and lines stay, so it is set a little narrower to stay in its place – one line up to the
 // next thing beside it, a paragraph in as many lines as it had. (o.q: how narrow; its picture is drawn so, scanink.js)
 const NARROW = 0.72;
