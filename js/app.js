@@ -251,7 +251,7 @@ function init() {
     navigator.serviceWorker.addEventListener('controllerchange', () => warmIfSame(navigator.serviceWorker.controller));
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       const watch = (nw) => nw?.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) tell(nw, 'take-over', () => showUpdateToast()); // (it takes over once no page of an older release is open, 3.13.0)
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) tell(nw, 'take-over', () => showUpdateToast()); // (it takes over once no page of an older release is open, 3.14.0)
       });
       reg.addEventListener('updatefound', () => watch(reg.installing));
       watch(reg.installing); tell(reg.waiting, 'take-over');
@@ -380,7 +380,7 @@ async function checkUpdate() {
     if (!r.ok) return;
     const { version } = await r.json();
     if (!version || version === APP_VERSION) return;
-    if (!S.pages.length && !sheetOpen() && !document.querySelector('.cam') && $('#modal').hidden && $('#busy').hidden && !cmdUI?.isOpen() && !mergeFiles.length && !Panels.photosPicked()) { // (nothing begun, 3.13.0: photos picked, a list to merge, a batch or the camera went with the reload)
+    if (!S.pages.length && !sheetOpen() && !document.querySelector('.cam') && $('#modal').hidden && $('#busy').hidden && !cmdUI?.isOpen() && !mergeFiles.length && !Panels.photosPicked()) { // (nothing begun, 3.14.0: photos picked, a list to merge, a batch or the camera went with the reload)
       const k = 'pdfstudio.reloadedFor';
       if (sessionStorage.getItem(k) !== version) { sessionStorage.setItem(k, version); location.reload(); }
       else showUpdateToast(version);

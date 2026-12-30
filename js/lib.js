@@ -277,10 +277,10 @@ export function isWinAnsi(str) {
   }
   return true;
 }
-// a font file of the app: not on this device yet and no connection → said in plain words (“Failed to fetch” before, 3.13.0)
+// a font file of the app: not on this device yet and no connection → said in plain words (“Failed to fetch” before, 3.14.0)
 export class FontAway extends Error { constructor(m) { super(m || 'A font needed here is not on this device yet. Go online once, then try again.'); this.name = 'FontAway'; } }
 export async function appFont(name, ext = '.ttf') { let r = null; try { r = await fetch(new URL(`../fonts/${name}${ext}`, import.meta.url)); } catch { } if (!r?.ok) throw new FontAway(); return r.arrayBuffer(); }
-// a setting kept on this device; null where the browser keeps nothing (Safari with all cookies blocked refuses even the question, 3.13.0)
+// a setting kept on this device; null where the browser keeps nothing (Safari with all cookies blocked refuses even the question, 3.14.0)
 export const setting = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 export const sleep = (ms) => new Promise(r => setTimeout(r, ms));

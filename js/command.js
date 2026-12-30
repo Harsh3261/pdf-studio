@@ -114,7 +114,7 @@ export function initCommandUI(ctx) {
         'aria-selected': String(i === idx),
         html: icon(it.ic),
         onclick: () => { closePalette(); it.run(); },
-      }, el('span', { class: 'cmd-t' }, it.label, el('span', { class: 'cmd-sub', text: it.sub })), el('span', { class: 'cmd-tag', text: it.tag })); // (as text, 3.13.0: “sub” can be the file’s name, and a name with a tag in it was run)
+      }, el('span', { class: 'cmd-t' }, it.label, el('span', { class: 'cmd-sub', text: it.sub })), el('span', { class: 'cmd-tag', text: it.tag })); // (as text, 3.14.0: “sub” can be the file’s name, and a name with a tag in it was run)
       b.addEventListener('pointerenter', () => { idx = i; markActive(); });
       return b;
     }));

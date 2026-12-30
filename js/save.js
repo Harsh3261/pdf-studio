@@ -162,7 +162,7 @@ async function fontRuns(doc, cache, o, text) {
   if (!fam.woff && isWinAnsi(text)) { const k = 'std:' + fam.std[idx]; if (!cache.has(k)) cache.set(k, doc.embedFont(fam.std[idx])); return [{ text, font: await cache.get(k) }]; }
   { const nr = fam.doc && FAMILIES[fam.near]; if (nr?.woff) chain.push({ file: (nr.woff[fam.fbIdx] || nr.woff[0]) + '.woff' }); } // (3.9.0: a letter the PDF's font lacks is saved in the look-alike seen on screen)
   chain.push({ file: base.ttf[fam.fbIdx ?? idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
-  const fonts = [], std = chain.length + 1; let away = false; // (std: Helvetica, Times or Courier, which need no file – for a font not on this device yet, 3.13.0)
+  const fonts = [], std = chain.length + 1; let away = false; // (std: Helvetica, Times or Courier, which need no file – for a font not on this device yet, 3.14.0)
   const got = async (k) => { if (fonts[k] === undefined) fonts[k] = await embedFile(doc, cache, chain[k].file).catch(e => { if (e?.name !== 'FontAway') throw e; away = true; return null; }); return fonts[k]; };
   // the drawing symbols (3.0.0): from their own font in every family, as on screen – but a PDF's own font that has one keeps it
   const symAt = chain.length; chain.push({ file: 'VistaSymbols.ttf' });

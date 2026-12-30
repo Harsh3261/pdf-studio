@@ -129,7 +129,7 @@ export async function scriptFont(doc, cache, cp, text, bold) {
     if (!cache.has(key)) { const f = PDFFont.of(doc.context.nextRef(), doc, new ScriptEmbedder(F, key)); f.scriptBold = !!bold; doc.fonts.push(f); cache.set(key, f); }
     return { key, font: cache.get(key), has: (c) => hasGlyph(F, c) };
   }
-  if (away) throw new FontAway(`“${String.fromCodePoint(cp)}” needs a font that is not on this device yet. Go online once, then save again.`); // (it was saved as an empty box, 3.13.0)
+  if (away) throw new FontAway(`“${String.fromCodePoint(cp)}” needs a font that is not on this device yet. Go online once, then save again.`); // (it was saved as an empty box, 3.14.0)
   return null;
 }
 
