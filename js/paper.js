@@ -47,7 +47,7 @@ export function paperOf(img, side = SIDE) {
   // parted at sudden steps: a shadow's edge, a picture's edge, a shaded box's edge (looked at two pixels wide – at the corner of a box the blur between two let it slip in)
   const own = new Int32Array(N), parts = [], stack = new Int32Array(N); let id = 0;
   const cast = new Float32Array(N), ok = new Uint8Array(N), up = reach(L, w, h, 2, true), low = reach(L, w, h, 2, false);
-  const hue = new Float32Array(N); for (let i = 0; i < N; i++) hue[i] = tr[i] - tb[i]; const hUp = reach(hue, w, h, 2, true), hLow = reach(hue, w, h, 2, false); // (light leans warmer or bluer slowly; a pale blue or yellow box begins at once, 3.13.0)
+  const hue = new Float32Array(N); for (let i = 0; i < N; i++) hue[i] = tr[i] - tb[i]; const hUp = reach(hue, w, h, 2, true), hLow = reach(hue, w, h, 2, false); // (light leans warmer or bluer slowly; a pale blue or yellow box begins at once, 3.14.0)
   for (let i = 0; i < N; i++) { cast[i] = off(i); ok[i] = cast[i] < 1.7 && S[i] > 14 && up[i] - low[i] < 0.1 * up[i] + 1 && hUp[i] - hLow[i] < (S[i] < 60 ? 0.2 : 0.1) ? 1 : 0; }
   for (let i0 = 0; i0 < N; i0++) { if (!ok[i0] || own[i0]) continue; id++; let z = 0, n = 0, sum = 0, tx = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, rim = 0, sr = 0, sb = 0; stack[z++] = i0; own[i0] = id;
     while (z) { const i = stack[--z], x = i % w, y = (i - x) / w; n++; sum += S[i]; tx += tex[i]; sr += tr[i]; sb += tb[i]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (!x || !y || x === w - 1 || y === h - 1) rim++;
@@ -61,7 +61,7 @@ export function paperOf(img, side = SIDE) {
     const a = p.r - Pr, c = p.b - Pb, tone = Math.max(Math.abs((a - c) / 2) / (p.L < 60 ? 0.2 : 0.13), Math.abs((a + c) / 2) / 0.075), alike = tone < 0.8;
     if (!alike || p.tex > 0.055 || p.L < main.L * 0.22) continue; // (another colour, a picture's detail, black)
     if (p.n > N * 0.2 || p.rim > edge) { good.add(p.id); continue; }
-    // (as light as the paper right round it – not as the page's middle light: under a lamp a shaded box can be lighter than that, 3.13.0)
+    // (as light as the paper right round it – not as the page's middle light: under a lamp a shaded box can be lighter than that, 3.14.0)
     let q = 0, z = 0; for (let y = Math.max(0, p.y0 - 10); y <= Math.min(h - 1, p.y1 + 10); y++) for (let x = Math.max(0, p.x0 - 10); x <= Math.min(w - 1, p.x1 + 10); x++) { const i = y * w + x; if (own[i] === main.id) { q += L[i]; z++; } } if (p.L > (z > 40 ? q / z : main.L) * 0.97) good.add(p.id); }
   // (the steps themselves: paper too, unless something that is not paper lies right beside them – the edge of a shadow is, the edge of a box is not)
   const other = new Float32Array(N), badId = new Set(parts.filter(p => p.n >= N * 0.0008 && !good.has(p.id)).map(p => p.id)); for (let i = 0; i < N; i++) other[i] = cast[i] >= 1 && !good.has(own[i]) || S[i] <= 14 || badId.has(own[i]) ? 1 : 0; const beside = reach(other, w, h, 5, true);
@@ -81,9 +81,9 @@ export function paperOf(img, side = SIDE) {
   // (a picture is broad: a word, a stamp's ring, a thick line is not) – opened, then filled
   const pr_ = Math.max(4, Math.round(side / 80)); let P = reach(reach(box(pic, w, h, 2).map(v => (v > 0.35 ? 1 : 0)), w, h, pr_, true), w, h, pr_, false); P = reach(reach(P, w, h, pr_ * 2, false), w, h, pr_ * 2 + 1, true); P = box(P, w, h, 2);
   // is it a page at all? Paper is plain where nothing is printed, runs along most of the picture's edge, and is not strongly coloured
-  let plain = 0, all = 0, rim = 0, rn = 0; const fine = box(Y, w, h, 1), gr = []; for (let i = 0; i < N; i += 5) if (isPaper[i]) gr.push(Math.abs(Y[i] - fine[i]) / Math.max(12, L[i])); gr.sort((a, b) => a - b); const grain = gr.length ? 1.4826 * gr[gr.length >> 1] : 0, flatTo = 1 - clamp(0.02 + 2.6 * grain, 0.045, 0.16); // (a photo in poor light is grainy: its paper is still plain, 3.13.0)
+  let plain = 0, all = 0, rim = 0, rn = 0; const fine = box(Y, w, h, 1), gr = []; for (let i = 0; i < N; i += 5) if (isPaper[i]) gr.push(Math.abs(Y[i] - fine[i]) / Math.max(12, L[i])); gr.sort((a, b) => a - b); const grain = gr.length ? 1.4826 * gr[gr.length >> 1] : 0, flatTo = 1 - clamp(0.02 + 2.6 * grain, 0.045, 0.16); // (a photo in poor light is grainy: its paper is still plain, 3.14.0)
   const e = Math.max(4, Math.round(w / 50)); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (isPaper[i]) { const q = Y[i] / Math.max(12, 0.299 * out[0][i] + 0.587 * out[1][i] + 0.114 * out[2][i]); all++; if (q > flatTo) plain++; } if (x < e * 2 && x >= e || x >= w - 2 * e && x < w - e || y < 2 * e && y >= e || y >= h - 2 * e && y < h - e) { rn++; if (isPaper[i]) rim++; } }
-  let boxes = 0; for (const p of parts) if (!good.has(p.id) && p.n >= N * 0.004 && p.tex <= 0.055 && p.L > main.L * 0.6) boxes += p.n; // (plain shaded boxes are printed on the page: they speak for a page, 3.13.0)
+  let boxes = 0; for (const p of parts) if (!good.has(p.id) && p.n >= N * 0.004 && p.tex <= 0.055 && p.L > main.L * 0.6) boxes += p.n; // (plain shaded boxes are printed on the page: they speak for a page, 3.14.0)
   const dark = darkGround(img), pap = (pn + boxes) / N, pl_ = all ? plain / all : 0, ri = rn ? rim / rn : 0, white = Pr > 0.9 && Pr < 1.16 && Pb > 0.8 && Pb < 1.16;
   // (white or cream paper, most of the picture or of its edge – or paper of any colour, if nearly all of the picture is that, and plain)
   const page = !dark && mid(pl) > 36 && pap >= 0.5 && (white && (pap >= 0.7 && pl_ > 0.52 || pap >= 0.55 && ri >= 0.7 && pl_ > 0.7) || pap > 0.8 && ri > 0.85 && pl_ > 0.72);
@@ -128,7 +128,7 @@ export function cleanPage(img, P, { contrast = 0.5, sharpen = 0.5, white = 0.8, 
 export function turnRound(img) { const n = new ImageData(img.width, img.height), a = img.data, b = n.data; for (let i = 0; i < a.length; i += 4) { b[i] = 255 - a[i]; b[i + 1] = 255 - a[i + 1]; b[i + 2] = 255 - a[i + 2]; b[i + 3] = 255; } return n; }
 // is the ground dark, with light marks on it? (dark most of the way, and the marks lighter than what is round them)
 export function darkGround(img) { const W = img.width, H = img.height, d = img.data, all = [], C = 8; let up = 0, down = 0; const q = (v, t) => v[Math.floor(t * (v.length - 1))];
-  // (place by place: a page more than half in shadow has a dark middle and a light part too, but its marks are darker than the paper beside them; on a blackboard they are lighter, 3.13.0)
+  // (place by place: a page more than half in shadow has a dark middle and a light part too, but its marks are darker than the paper beside them; on a blackboard they are lighter, 3.14.0)
   for (let cy = 0; cy < C; cy++) for (let cx = 0; cx < C; cx++) { const v = [], x1 = (cx + 1) * W / C, y1 = (cy + 1) * H / C, st = Math.max(1, Math.floor(Math.sqrt(W * H / 40000))); for (let y = Math.floor(cy * H / C); y < y1; y += st) for (let x = Math.floor(cx * W / C); x < x1; x += st) { const o = (y * W + x) * 4; v.push(0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]); }
     if (!v.length) continue; for (const x of v) all.push(x); v.sort((a, b) => a - b); const m = q(v, 0.5), hi = q(v, 0.98) - m, lo = m - q(v, 0.02); if (Math.max(hi, lo) < 14 + m * 0.1) continue; if (hi > lo) up++; else down++; }
   all.sort((a, b) => a - b); return q(all, 0.5) < 120 && q(all, 0.985) - q(all, 0.5) > 60 && up > down; }

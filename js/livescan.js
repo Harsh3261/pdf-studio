@@ -112,7 +112,7 @@ export async function openLive(opts = {}) {
   autoB.onclick = () => { c.auto = !c.auto; autoB.setAttribute('aria-pressed', String(c.auto)); autoB.querySelector('span:last-child').textContent = c.auto ? 'Auto' : 'Manual'; c.hist = []; c.hintHold = 0; c.hint(c.auto ? 'Auto capture on — hold over a page' : 'Manual capture — tap the shutter', 1600); };
   retake.onclick = () => retakeLast();
   reviewB.onclick = () => { c.review = !c.review; try { localStorage.setItem('pdfstudio.camReview', c.review ? '1' : '0'); } catch { } reviewB.setAttribute('aria-pressed', String(c.review)); reviewB.textContent = c.review ? 'Review' : 'Quick'; c.hint(c.review ? 'Review on — check each page after capture' : 'Quick scan — pages added automatically', 1600); };
-  // (Done, or the cross, while a page was still being straightened: that page was lost, and nothing said so, 3.13.0. With Review on, its check opens instead)
+  // (Done, or the cross, while a page was still being straightened: that page was lost, and nothing said so, 3.14.0. With Review on, its check opens instead)
   const finishing = () => c.busy && c.taking && (c.hint('Finishing this page…', 6000), c.taking.catch(() => { })), leave = async () => { const f = finishing(); if (f) { await f; if (cam !== c || c.pending) return; } closeLive(); };
   doneB.onclick = leave; thumb.onclick = () => { if (c.pages.length) openView(c.pages.length - 1); };
   c.zoom = 1;
@@ -153,13 +153,13 @@ export async function openLive(opts = {}) {
 }
 
 async function startStream() {
-  const c = cam; if (!c) return; const me = c.start = (c.start || 0) + 1, old = () => cam !== c || c.start !== me || document.hidden; // (one start at a time: put aside, closed or begun again meanwhile, its camera is let go – it stayed on for ever, 3.13.0)
+  const c = cam; if (!c) return; const me = c.start = (c.start || 0) + 1, old = () => cam !== c || c.start !== me || document.hidden; // (one start at a time: put aside, closed or begun again meanwhile, its camera is let go – it stayed on for ever, 3.14.0)
   c.error = null; c.errBox.hidden = true; delete c.root.dataset.mode; c.hint('Starting the camera…');
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if (old()) { stream.getTracks().forEach(t => t.stop()); return; }
     c.stream = stream; c.video.srcObject = stream;
-    const from = Date.now(); stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (cam !== c || c.stream !== stream) return; stopStream(); if (document.hidden) return; if (Date.now() - from > 1500) startStream(); else showError({ name: 'NotReadableError' }); }); // (a call or another app took the camera: begun again, or said so – the picture stood black, 3.13.0)
+    const from = Date.now(); stream.getVideoTracks()[0]?.addEventListener('ended', () => { if (cam !== c || c.stream !== stream) return; stopStream(); if (document.hidden) return; if (Date.now() - from > 1500) startStream(); else showError({ name: 'NotReadableError' }); }); // (a call or another app took the camera: begun again, or said so – the picture stood black, 3.14.0)
     try { const zc = stream.getVideoTracks()[0].getCapabilities?.().zoom; c.zoomHw = zc && zc.max > (zc.min || 1) ? { min: Math.max(1, zc.min || 1), max: Math.min(zc.max, 10) } : null; } catch { c.zoomHw = null; }
     c.zoom = 1; applyZoomView(1);
     try { c.torchOk = !!stream.getVideoTracks()[0].getCapabilities?.().torch; } catch { c.torchOk = false; }
@@ -202,7 +202,7 @@ export function closeLive(goOn) { // goOn: the next photo comes from Photos or t
   if (c.pending?.url) URL.revokeObjectURL(c.pending.url); dropSrc(c.pending); c.pending = null;
   document.removeEventListener('keydown', c.onKey); document.removeEventListener('visibilitychange', c.onVis);
   freeCanvas(c.det); freeCanvas(c.seen); freeCanvas(c.big); freeCanvas(c.shc);
-  c.root.querySelector('[data-act="cam-adjust-cancel"]')?.click(); // (the corner editor puts away its magnifier and keys itself, 3.13.0)
+  c.root.querySelector('[data-act="cam-adjust-cancel"]')?.click(); // (the corner editor puts away its magnifier and keys itself, 3.14.0)
   c.root.remove();
   // an ID card's front with no back taken: added on its own, and said so (not lost)
   if (scanKind.front && !c.photo && goOn !== true) { const f = scanKind.front, frame = scanKind.frame; scanKind.front = scanKind.frame = null; pushScanPage(f, prefs.mode, prefs.contrast, prefs.sharpen, { scroll: false, frame }).then(() => toast('The card’s front was added as a page on its own – no back was taken.')).catch(e => toast('The card’s front could not be added: ' + (e.message || e), true)); }
@@ -260,7 +260,7 @@ function frameTo(canvas, max) { // current video frame → canvas (long side ≤
   return [g.getImageData(0, 0, w, h), k];
 }
 function tick() {
-  const c = cam; if (!c || !c.stream || c.pending || c.viewBox || c.trayBox) return; // (nothing is taken behind the pages being looked at, 3.13.0)
+  const c = cam; if (!c || !c.stream || c.pending || c.viewBox || c.trayBox) return; // (nothing is taken behind the pages being looked at, 3.14.0)
   if (c.photo) { const vw = c.video.videoWidth, vh = c.video.videoHeight; if (vw !== c.vw || vh !== c.vh) { c.vw = vw; c.vh = vh; } c.hint(c.pages.length ? `${c.pages.length} photo${c.pages.length > 1 ? 's' : ''} added – take the next one` : 'Tap the button to take the photo'); return schedule(400); }
   if (c.busy || c.video.readyState < 2) return schedule(100);
   const vw = c.video.videoWidth, vh = c.video.videoHeight;
@@ -598,7 +598,7 @@ function retakeLast() {
   const shot = c.pages.at(-1).shot;
   do {
     const r = c.pages.pop(), i = S.pages.findIndex(e => e.key === r.key);
-    if (i >= 0) { const [e] = S.pages.splice(i, 1), kept = historyAssets(); for (const id of [r.asset, e.look?.src, e.look?.frame?.id]) { const a = id && !kept.has(id) && S.assets.get(id); if (a) { if (a.url) URL.revokeObjectURL(a.url); S.assets.delete(id); } } } // (its picture as taken and the whole one too, 3.13.0)
+    if (i >= 0) { const [e] = S.pages.splice(i, 1), kept = historyAssets(); for (const id of [r.asset, e.look?.src, e.look?.frame?.id]) { const a = id && !kept.has(id) && S.assets.get(id); if (a) { if (a.url) URL.revokeObjectURL(a.url); S.assets.delete(id); } } } // (its picture as taken and the whole one too, 3.14.0)
   } while (shot && c.pages.length && c.pages.at(-1).shot === shot);
   if (!S.pages.length) { showEmpty(true); S.dirty = false; } else S.dirty = true;
   emit('pages'); updateChrome();

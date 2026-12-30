@@ -284,10 +284,10 @@ export function checkpoint() {
 export function forgetStep() { const s = undoStack.pop(); if (!s) return false; const b = before.get(s); if (b) { redoStack.push(...b.redo); if (!b.dirty) S.dirty = false; } return true; }
 // what a scanned page is read from: its picture and where it lies on the page
 export const pictureOf = (e) => { const o = e.objs?.find(x => x.base && x.type === 'image'); return [e.src, e.idx, e.blank?.w, e.blank?.h, o?.asset, o?.rect].join('|'); };
-// the pictures that only Undo or Redo still know of (3.13.0: they stayed in memory after the document was closed)
+// the pictures that only Undo or Redo still know of (3.14.0: they stayed in memory after the document was closed)
 export function historyAssets() { const ids = new Set(); for (const s of [...undoStack, ...redoStack]) for (const e of s.pages) { for (const o of e.objs || []) if (o.asset) ids.add(o.asset); if (e.look?.src) ids.add(e.look.src); if (e.look?.frame) ids.add(e.look.frame.id); } return ids; }
 function restore(s) {
-  // words read by the app itself are no step of the user's: they stay with their page (3.13.0: any Undo took them away, and the saved scan could not be searched)
+  // words read by the app itself are no step of the user's: they stay with their page (3.14.0: any Undo took them away, and the saved scan could not be searched)
   const had = new Map(S.pages.filter(e => e.ocr?.auto).map(e => [e.key, e])); for (const e of s.pages) { const w = had.get(e.key); if (w && !e.ocr && pictureOf(w) === pictureOf(e)) { e.ocr = structuredClone(w.ocr); e.ocrTried = true; } }
   S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null; emit('all'); }
 // Every Undo / Redo must visibly do something: steps recorded by an action that then changed nothing (a tap that drew

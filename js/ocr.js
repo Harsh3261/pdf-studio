@@ -393,7 +393,7 @@ export async function openOcr({ pages: only, auto = false } = {}) {
         show(0);
         try {
           let at = pictureOf(e), r = await Promise.race([readPage(e, show), stopped]);
-          const now = S.pages.find(p => p.key === e.key) || e; if (pictureOf(now) !== at) r = await Promise.race([readPage(now, show), stopped]); // (its size or corners were changed meanwhile, 3.13.0)
+          const now = S.pages.find(p => p.key === e.key) || e; if (pictureOf(now) !== at) r = await Promise.race([readPage(now, show), stopped]); // (its size or corners were changed meanwhile, 3.14.0)
           results.set(e, r);
         }
         catch (err) { if (!st.stop) { failed = err; console.warn(err); } break; }
@@ -490,7 +490,7 @@ export async function autoRead(isOn, onPage) {
     toast(many ? `${pics.length} picture pages: the text of this one and the next few is read now, the others’ when you turn to them. To read them all: Export → Searchable (OCR).` : `Reading the text on ${pics.length === 1 ? 'this page' : pics.length + ' picture pages'} so it can be edited and searched (on this device)…`);
     for (let e; (e = await next());) {
       S.reading = many ? 0 : pics.length + 1; // (pages whose words are still to come: the Save panel says so)
-      e = S.pages.find(p => p.key === e.key); // (after an Undo the pages are other objects, 3.13.0: none of them was read any more)
+      e = S.pages.find(p => p.key === e.key); // (after an Undo the pages are other objects, 3.14.0: none of them was read any more)
       if (!isOn() || !e || e.ocr) continue;
       if (many && await looksBlank(e)) { e.ocrTried = true; continue; }
       const was = pictureOf(e); let r; try { r = await readPage(e, () => { }); } catch (err) { console.warn(err); e.ocrTried = true; continue; }

@@ -1209,7 +1209,7 @@ export async function insertFiles(files, at, fresh) {
   try {
     const entries = [];
     for (const f of files) {
-      if (isPicture(f)) { busy('Adding images…'); const e = await imageEntry(f); if (gone()) return; if (e) { entries.push(e); pics++; } continue; } // (at its place in the list, 3.13.0: pictures all went to the end)
+      if (isPicture(f)) { busy('Adding images…'); const e = await imageEntry(f); if (gone()) return; if (e) { entries.push(e); pics++; } continue; } // (at its place in the list, 3.14.0: pictures all went to the end)
       try {
         const bytes = await readFile(f), again = fresh && files.length === 1 ? await Marks.takeOut(bytes) : null; if (gone()) return;
         let src;
@@ -1267,9 +1267,9 @@ export async function insertFiles(files, at, fresh) {
   } finally { opening--; if (!gone() || !opening) busy(null); updateChrome(); } // (another file being opened meanwhile keeps its message)
 }
 
-// what a picture really is, whatever its name says (a JPEG saved as “.png” could be shown, but then the document could not be saved any more, 3.13.0)
+// what a picture really is, whatever its name says (a JPEG saved as “.png” could be shown, but then the document could not be saved any more, 3.14.0)
 const realKind = async (f) => { const u = new Uint8Array(await f.slice(0, 12).arrayBuffer()), s = String.fromCharCode(...u); return s.startsWith('\x89PNG') ? 'image/png' : s.startsWith('\xff\xd8') ? 'image/jpeg' : s.startsWith('GIF8') ? 'image/gif' : s.startsWith('RIFF') && s.slice(8) === 'WEBP' ? 'image/webp' : f.type; };
-// a PNG's picture alone: what else it carries (where and by whom it was taken, comments, the editor's history) stays behind – it went into the saved PDF, 3.13.0.
+// a PNG's picture alone: what else it carries (where and by whom it was taken, comments, the editor's history) stays behind – it went into the saved PDF, 3.14.0.
 // null: it says it is to be turned (it is drawn again, upright), or it is not whole
 function plainPng(u) {
   const v = new DataView(u.buffer, u.byteOffset, u.byteLength), keep = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT']), parts = [u.subarray(0, 8)];
@@ -1281,7 +1281,7 @@ export async function fileToAsset(file, maxDim = 3000, { thumb = 0 } = {}) {
   try {
     const img = await loadImage(url);
     let w = img.naturalWidth || 512, h = img.naturalHeight || 512;
-    // (as many dots as a photo of that size has, not a long side of 3000: a long screenshot or a panorama shrank until it could not be read. A drawing – SVG – is drawn large, 3.13.0)
+    // (as many dots as a photo of that size has, not a long side of 3000: a long screenshot or a panorama shrank until it could not be read. A drawing – SVG – is drawn large, 3.14.0)
     const long = Math.max(w, h), k = type === 'image/svg+xml' ? Math.min(2400, maxDim) / long : Math.min(1, Math.max(maxDim / long, Math.sqrt(0.75 * maxDim * maxDim / (w * h))), 16000 / long);
     let mime, blob, small = null;
     // (its small picture is made from the same opening of the photo, 3.12.0: every photo was opened twice, and a big batch ran an iPhone out of memory)
@@ -1292,7 +1292,7 @@ export async function fileToAsset(file, maxDim = 3000, { thumb = 0 } = {}) {
       const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
       const g = c.getContext('2d');
       let png = type === 'image/png' || type === 'image/svg+xml' || type === 'image/gif' || type === 'image/webp';
-      if (type === 'image/webp') { const t = document.createElement('canvas'); t.width = t.height = 64; const q = t.getContext('2d', { willReadFrequently: true }); q.drawImage(img, 0, 0, 64, 64); const d = q.getImageData(0, 0, 64, 64).data; let clear = false; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { clear = true; break; } t.width = t.height = 0; png = clear; } // (a photograph: as a PNG it became 15 times as large, 3.13.0)
+      if (type === 'image/webp') { const t = document.createElement('canvas'); t.width = t.height = 64; const q = t.getContext('2d', { willReadFrequently: true }); q.drawImage(img, 0, 0, 64, 64); const d = q.getImageData(0, 0, 64, 64).data; let clear = false; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { clear = true; break; } t.width = t.height = 0; png = clear; } // (a photograph: as a PNG it became 15 times as large, 3.14.0)
       if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
       g.drawImage(img, 0, 0, c.width, c.height); img.src = ''; // let the full-size decode go before the next photo (iPhone)
       mime = png ? 'image/png' : 'image/jpeg';

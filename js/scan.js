@@ -40,7 +40,7 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
 export function detectQuad(img, faint = true, min = 0.12) {
   const q = quadStraight(img, faint, min); if (min < 0.12) return q; const b = quadBent(img); // (3.8.0) a curled sheet: no four straight lines – a line of its print was taken for a side, or nothing was found
   if (b && q && area(q) > area(b) * 0.95 && spineOf(img, q, b)) return q;
-  // (a heading or foot in a colour, right to the edge: the light part alone was taken for the page. Four straight sides, three of them the light part's own, the fourth further out: they are the page, 3.13.0)
+  // (a heading or foot in a colour, right to the edge: the light part alone was taken for the page. Four straight sides, three of them the light part's own, the fourth further out: they are the page, 3.14.0)
   if (b && q && !q.faint && area(q) > area(b) * 1.03) { const o = orderQuad(q.map(p => [...p])), far = Math.hypot(img.width, img.height) * 0.02; let same = 0, out = 0; for (let i = 0; i < 4; i++) { const p = o[i], c = o[(i + 1) % 4], L = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, d = [b[i], b[(i + 1) % 4]].map(z => cross(p, c, z) / L); if (d.every(v => Math.abs(v) < far)) same++; else if (d.every(v => v > 0)) out++; } if (same >= 2 && same + out === 4) return q; }
   return b && (!q || b.bent > 0.011 || q.faint && area(q) < area(b) * 1.25) ? b : q; // (four straight sides found, and the outline straight as well: the lines know a notebook's facing page from the page)
 }
@@ -102,7 +102,7 @@ function paperInside(img, q) {
   const w = img.width, h = img.height, r = [], u = [], l = []; for (let i = 2; i <= 8; i++) for (let j = 2; j <= 8; j++) { const a = [q[0][0] + (q[1][0] - q[0][0]) * i / 10, q[0][1] + (q[1][1] - q[0][1]) * i / 10], b = [q[3][0] + (q[2][0] - q[3][0]) * i / 10, q[3][1] + (q[2][1] - q[3][1]) * i / 10], x = clamp(Math.round(a[0] + (b[0] - a[0]) * j / 10), 0, w - 1), y = clamp(Math.round(a[1] + (b[1] - a[1]) * j / 10), 0, h - 1), c = tone(img.data, (y * w + x) * 4); r.push(c[0]); u.push(c[1]); l.push(c[2]); }
   const m = (v) => v.sort((p, s) => p - s)[v.length >> 1], mid = [m(r), m(u), m(l)]; if (mid[2] < 60) return true; // (a dark page: no tint to go by)
   let other = 0; for (let i = 0; i < 4; i++) { const s = besideOf(img, q, i, -5); if (!s || sameTint(s, mid) && s[2] > mid[2] * 0.45) continue;
-    // (a printed heading or foot in a colour, right to the edge: not the paper's tint, but not what the page lies on either, 3.13.0)
+    // (a printed heading or foot in a colour, right to the edge: not the paper's tint, but not what the page lies on either, 3.14.0)
     const o = besideOf(img, q, i, 7); if (!o || ++other > 2 || Math.abs(s[2] - o[2]) < 14 && Math.hypot(s[0] - o[0], s[1] - o[1]) < 0.045) return false; }
   return true;
 }
@@ -172,7 +172,7 @@ export function refineCard(img, q0) {
 // the four that meet as a page, are there along most of their length and stop at the corners are taken.
 export function quadByEdges(img, any) { // any: not only paper (a card)
   const w = img.width, h = img.height, g = boxBlur(boxBlur(gray(img), w, h, 1), w, h, 1), n = w * h, gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n), some = [];
-  const hue = new Float32Array(n); for (let i = 0, o = 0; i < n; i++, o += 4) hue[i] = (img.data[o] - img.data[o + 2]) * 0.7; const c2 = boxBlur(boxBlur(hue, w, h, 1), w, h, 1); // (red against blue: a teal heading on a grey table is as light as the table, 3.13.0)
+  const hue = new Float32Array(n); for (let i = 0, o = 0; i < n; i++, o += 4) hue[i] = (img.data[o] - img.data[o + 2]) * 0.7; const c2 = boxBlur(boxBlur(hue, w, h, 1), w, h, 1); // (red against blue: a teal heading on a grey table is as light as the table, 3.14.0)
   for (const g1 of [g, c2]) for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g1[i + 1] - g1[i - 1]) * 2 + g1[i + 1 - w] - g1[i - 1 - w] + g1[i + 1 + w] - g1[i - 1 + w], b = (g1[i + w] - g1[i - w]) * 2 + g1[i + w - 1] - g1[i - w - 1] + g1[i + w + 1] - g1[i - w + 1], m = Math.hypot(a, b) / 4; if (m > mag[i]) { gx[i] = a / 4; gy[i] = b / 4; mag[i] = m; } if (g1 === c2 && !(i % 7)) some.push(mag[i]); }
   some.sort((a, b) => a - b); const t = Math.max(0.9, some[some.length >> 1] * 2.2);
   const NT = 120, off = Math.ceil(Math.hypot(w, h)), NR = off + 1, acc = new Float32Array(NT * NR), cs = [], sn = [], ori = new Int16Array(n).fill(-1); // (rho in steps of 2 px, −off…off)
@@ -211,7 +211,7 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
     const ar = area(P) / (w * h); if (ar < 0.14 || ar > 0.97) continue; if (best && ar * 1.0 <= best.score) continue;
     const S = [side(L[a], a, P[0], P[1]), side(L[d], d, P[1], P[2]), side(L[b], b, P[2], P[3]), side(L[c], c, P[3], P[0])];
     const lo = Math.min(...S.map(x => x.s)), mean = S.reduce((x, y) => x + y.s, 0) / 4, ex = S.reduce((x, y) => x + y.ex, 0) / 4; if (lo < 0.5 || mean < 0.66 || Math.min(...S.map(x => x.low)) < 0.25 || ex > 0.45) continue;
-    const thro = S.filter((x, i) => S[(i + 3) % 4].past[1] > 0.6 && S[(i + 1) % 4].past[0] > 0.6).length; // (both sides beside it run on past it: a line of print or the edge of a marker across the page, not its end, 3.13.0)
+    const thro = S.filter((x, i) => S[(i + 3) % 4].past[1] > 0.6 && S[(i + 1) % 4].past[0] > 0.6).length; // (both sides beside it run on past it: a line of print or the edge of a marker across the page, not its end, 3.14.0)
     const score = ar * mean * (1 - 0.6 * ex) * 0.6 ** thro; if (best && score <= best.score) continue; const o = orderQuad(P), sc = any ? score : score * 0.92 ** paperRound(img, o); // (a side with more of the same paper right outside it is a line printed on the page)
     if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex };
   }
@@ -569,14 +569,14 @@ function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   if (mode === 'autocolor') { if (P.page) return cleanPage(img, P, { contrast, sharpen }); }
   let L = gray(img);
   // the paper's brightness at every place (3.12.0: from paper.js; a page with too little paper on it to follow, as before: block by block)
-  const plainGround = P.page || mode !== 'autocolor' && !P.dark && P.paper > 0.6 && P.rim > 0.7 && P.plain > 0.6; // (a brown envelope with a white label: block by block, a dark halo grew round the label, 3.13.0)
+  const plainGround = P.page || mode !== 'autocolor' && !P.dark && P.paper > 0.6 && P.rim > 0.7 && P.plain > 0.6; // (a brown envelope with a white label: block by block, a dark halo grew round the label, 3.14.0)
   const bg = plainGround ? paperLight(P, w, h) : blockLight(L, w, h, mode);
   if (mode === 'autocolor') return autoColor(img, d, out, w, h, bg, contrast, sharpen, opts);
   if (mode === 'auto') {
     const bp = 0.06 + 0.34 * contrast, wp = 0.95 - 0.12 * contrast; // levels: below bp → black, above wp → white
     const lev = (x) => clamp((x - bp) / (wp - bp), 0, 1);
     const N = new Float32Array(w * h);
-    const tint = P.page ? P.bg.map(m => rowsOf(m, P.w, P.h, w, h)) : null, row = [0, 1, 2].map(() => new Float32Array(w)); // (the paper's own colour divided out too: under a warm lamp the page came out yellow, 3.13.0)
+    const tint = P.page ? P.bg.map(m => rowsOf(m, P.w, P.h, w, h)) : null, row = [0, 1, 2].map(() => new Float32Array(w)); // (the paper's own colour divided out too: under a warm lamp the page came out yellow, 3.14.0)
     for (let y = 0; y < h; y++) { if (tint) tint.forEach((f, k) => f(y, row[k])); for (let x = 0; x < w; x++) { const i = y * w + x, o = i * 4, B = tint ? 0 : bg(x, y); for (let k = 0; k < 3; k++) d[o + k] = 255 * lev(Math.min(1.2, img.data[o + k] / (tint ? Math.max(20, row[k][x]) : B))); N[i] = (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]) / 255; } }
     if (sharpen > 0) { const bl = boxBlur(N, w, h, 1), amt = sharpen * 1.6; for (let i = 0, o = 0; i < N.length; i++, o += 4) { const k = amt * (N[i] - bl[i]); for (let c = 0; c < 3; c++) d[o + c] = d[o + c] + 255 * k; } }
     return out;
@@ -643,7 +643,7 @@ function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   // the camera's own noise, measured on this page (fine ups and downs of the smoothed copy), sets how big a
   // difference has to be before it counts: a noisy photo needs more, a clean one keeps the faintest marks
   // (in brightness units: the same noise counts for more where the paper is in shadow)
-  const sigA = (() => { const v = [], near = boxBlur(Sb, w, h, 3); for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - near[i]) * B[i]); v.sort((a, b) => a - b); return 2.2 * v[Math.floor(v.length * 0.35)]; })(); // (against its close neighbours and at the quiet end: measured against the wide mean, a page full of print counted as noise, and thin rules and pencil were dropped, 3.13.0)
+  const sigA = (() => { const v = [], near = boxBlur(Sb, w, h, 3); for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - near[i]) * B[i]); v.sort((a, b) => a - b); return 2.2 * v[Math.floor(v.length * 0.35)]; })(); // (against its close neighbours and at the quiet end: measured against the wide mean, a page full of print counted as noise, and thin rules and pencil were dropped, 3.14.0)
   let mn = slide(Sb, r3, false), mx = slide(Sb, r3, true); const MINC0 = 0.07 + 0.05 * (1 - contrast);
   // each pixel's cut-off: ink where the smoothed brightness is below it
   let T = mn; mn = null; // (written over the minimum, element by element)
@@ -741,7 +741,7 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   else if (mode === 'blueprint') { const t = turnRound(img); out = finish(cleanPage(t, paperOf(t), { contrast: Math.min(1, contrast + 0.3), sharpen, white: 1 }), { saturation: -1 }); }
   else if (mode === 'color') out = P.page ? cleanPage(img, P, { contrast: Math.min(1, contrast + 0.15), sharpen, white: 0.9, vivid: 1.45 }) : finish(enhance0(img, 'auto', contrast, sharpen, opts), { saturation: 0.45, contrast: 0.1 });
   else if (mode === 'whiteboard') out = P.page ? cleanPage(img, P, { contrast: Math.max(contrast, 0.9), sharpen, white: 1, vivid: 1.8 }) : finish(enhance0(img, 'auto', Math.max(contrast, 0.85), sharpen, opts), { saturation: 0.7, highlights: 0.4, shadows: -0.2 });
-  else if (mode === 'lighttext') { out = enhance0(img, 'gray', contrast, Math.max(sharpen, 0.6), opts); const d = out.data; for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 * Math.pow(d[i] / 255, 2.4); } // (faint grey made darker, white paper left white: more contrast alone sent faint pencil up to white, 3.13.0)
+  else if (mode === 'lighttext') { out = enhance0(img, 'gray', contrast, Math.max(sharpen, 0.6), opts); const d = out.data; for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 * Math.pow(d[i] / 255, 2.4); } // (faint grey made darker, white paper left white: more contrast alone sent faint pencil up to white, 3.14.0)
   else out = enhance0(img, mode, contrast, sharpen, opts);
   if (out && mode !== 'bw' && !neutralAdj(adj)) out = finish(out, adj);
   return out;
@@ -1118,7 +1118,7 @@ export async function applyEdges(e, r, look = null) {
     const B = e.blank, whole = B && bo.rect[0] < 2 && bo.rect[1] < 2 && bo.rect[2] > B.w - 2 && bo.rect[3] > B.h - 2;
     if (whole) {
       const [pw, ph] = pageFor(r.flat.width, r.flat.height), f0 = e.look?.frame, f1 = r.frame;
-      // (marks stay on the words they were put on: page as it was → the whole picture → the page as it is cut now. Without the whole picture: moved in proportion, 3.13.0)
+      // (marks stay on the words they were put on: page as it was → the whole picture → the page as it is cut now. Without the whole picture: moved in proportion, 3.14.0)
       let to = (x, y) => [x * pw / B.w, y * ph / B.h];
       if (f0 && f1?.id === f0.id && !(f0.turn || f1.turn)) { const M = homography(f0.quad, B.w, B.h), [a, b, c, d, e2, f, g, h] = homography(f1.quad, pw, ph);
         to = (x, y) => { const Y = B.h - y, w = M[6] * x + M[7] * Y + 1, u = (M[0] * x + M[1] * Y + M[2]) / w, v = (M[3] * x + M[4] * Y + M[5]) / w, A = a - g * u, B1 = b - h * u, C = u - c, D = d - g * v, E = e2 - h * v, F = v - f, q = A * E - B1 * D; return [(C * E - B1 * F) / q, ph - (A * F - C * D) / q]; }; }
@@ -1219,7 +1219,7 @@ export async function restoreLooks(bytes, entries) {
       const sid = uid('a'), pid = uid('a'), pm = look.bw ? 'image/png' : (look.pic || 'image/jpeg');
       if (sb) { const sd = await dims(sb, 'image/jpeg'); if (!sd) continue; const blob = new Blob([sb], { type: 'image/jpeg' }); S.assets.set(sid, { id: sid, blob, mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(blob), source: true }); }
       else if (!(await dims(pb, pm))) continue;
-      // (a PNG kept by a version before 3.13.0 still has its notes in it – where and by whom it was taken: read like a new one)
+      // (a PNG kept by a version before 3.14.0 still has its notes in it – where and by whom it was taken: read like a new one)
       if (pm === 'image/png' && !look.bw) { const a = await fileToAsset(new File([pb], 'page.png', { type: pm })); S.assets.delete(a.id); S.assets.set(pid, { ...a, id: pid }); } else { const pblob = new Blob([pb], { type: pm }); S.assets.set(pid, { id: pid, blob: pblob, mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(pblob), ...(look.bw ? { bw: true } : {}) }); }
       const { width: w, height: h } = pg.getMediaBox(), e = entries[i];
       Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: look.photo ? !!look.scan : true, rot: (pg.getRotation().angle || 0) % 360,
