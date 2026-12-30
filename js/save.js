@@ -841,10 +841,10 @@ export async function buildPdf(opts = {}) {
   }
   // bookmarks: written fresh, pointing at each page's place in this file (yours once you changed them, else the files')
   try {
-    const bm = S.bmEdited ? S.bookmarks : await DocInfo.deriveBookmarks();
+    const bm = S.bmEdited ? S.bookmarks : usedSrc.length === 1 ? null : await DocInfo.deriveBookmarks();
     const refOf = (key) => final.find(x => x.e.key === key)?.page.ref || null;
-    const same = !S.bmEdited && usedSrc.length === 1 && final.filter(f => f.e.src).length === origPages.length && !final.some(f => f.copied);
-    if (!same && (bm?.length || base.catalog.get(N('Outlines')))) DocInfo.writeOutline(base, bm || [], refOf, PL);
+    if (!S.bmEdited && usedSrc.length === 1) DocInfo.keepOutline(base, new Set(final.map(f => f.page.ref.tag)), destOf(base), PL);
+    else if (bm?.length || base.catalog.get(N('Outlines'))) { DocInfo.writeOutline(base, bm || [], refOf, PL); const other = (l) => l.reduce((n, b) => n + (b.other ? 1 : 0) + other(b.children || []), 0), n = other(bm || []); if (n) warn(`${n} bookmark${n > 1 ? 's' : ''} that open${n > 1 ? '' : 's'} another file or a layer could not be carried over.`); }
   } catch (err) { warn('Bookmarks could not be written: ' + err.message); }
   // links you drew (2.48.0): real Link annotations, no border; a page link points at that page's place in this file
   for (const { page, o } of links) {

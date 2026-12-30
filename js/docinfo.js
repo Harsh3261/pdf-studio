@@ -73,11 +73,11 @@ export async function deriveBookmarks() {
     if (!ol?.length) continue;
     const conv = async (items, depth) => {
       const list = [];
-      for (const it of items.slice(0, 2000)) {
+      for (const it of items.slice(0, 50000)) {
         const target = it.dest != null ? await resolveDest(e.src, it.dest) : null;
-        const children = depth < 12 && it.items?.length ? await conv(it.items, depth + 1) : [];
+        const children = depth < 40 && it.items?.length ? await conv(it.items, depth + 1) : [];
         if (target && !target.key && !children.length) continue; // its page was taken out
-        list.push({ id: bid(), title: String(it.title || '').trim() || 'Untitled', bold: !!it.bold, italic: !!it.italic, open: depth === 0 && (it.count ?? 0) >= 0, target: target?.key ? target : null, url: it.url || null, children });
+        list.push({ id: bid(), title: String(it.title || '').trim() || 'Untitled', bold: !!it.bold, italic: !!it.italic, open: depth === 0 && (it.count ?? 0) >= 0, target: target?.key ? target : null, url: it.url || null, ...(it.dest == null && !it.url ? it.action ? { action: it.action } : it.unsafeUrl || it.setOCGState || it.attachment ? { other: true } : { plain: true } : {}), children }); // (plain: a heading; other: opens a file or a layer)
       }
       return list;
     };
@@ -148,9 +148,23 @@ export async function openBookmarks() {
 }
 
 // written on save: the bookmark tree with each page's place in the saved file. `refOf(key)` → that page's ref.
+// the first file's own bookmarks, not touched by anybody: left as they are – colours, zoomed places, those that open a file or a layer – but
+// for the ones whose page is not in the file any more (3.13.0: every save wrote them afresh, and dropped what this list cannot hold)
+export function keepOutline(doc, pageTags, destOf, PL) {
+  const { PDFName, PDFDict, PDFRef, PDFNumber } = PL, N = (s) => PDFName.of(s), ctx = doc.context, look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v, root = look(doc.catalog.get(N('Outlines'))); if (!(root instanceof PDFDict)) return;
+  const dead = (d) => { const a = look(d.get(N('A'))), v = d.get(N('Dest')) || (a instanceof PDFDict && a.get(N('S'))?.toString() === '/GoTo' ? a.get(N('D')) : null), t = v && destOf(v, true), p = t?.get(0); return p instanceof PDFRef && !pageTags.has(p.tag); };
+  const seen = new Set(), go = (parent, pref, depth) => {
+    const L = []; for (let r = parent.get(N('First')); r && !seen.has(r.tag ?? r);) { seen.add(r.tag ?? r); const d = look(r); if (!(d instanceof PDFDict)) break; L.push([r, d]); r = d.get(N('Next')); }
+    const live = []; let shown = 0;
+    for (const [r, d] of L) { const open = (look(d.get(N('Count')))?.asNumber?.() ?? 0) > 0, n = d.get(N('First')) && depth < 60 ? go(d, r, depth + 1) : { list: 0, shown: 0 }; const gone = dead(d); if (gone && !n.list) continue; if (gone) { d.delete(N('Dest')); d.delete(N('A')); } if (n.list) d.set(N('Count'), PDFNumber.of(open ? n.shown : -n.shown)); else for (const k of ['First', 'Last', 'Count']) d.delete(N(k)); live.push([r, d]); shown += 1 + (open ? n.shown : 0); }
+    live.forEach(([, d], i) => { if (i) d.set(N('Prev'), live[i - 1][0]); else d.delete(N('Prev')); if (i < live.length - 1) d.set(N('Next'), live[i + 1][0]); else d.delete(N('Next')); d.set(N('Parent'), pref); });
+    if (live.length) { parent.set(N('First'), live[0][0]); parent.set(N('Last'), live[live.length - 1][0]); } return { list: live.length, shown };
+  };
+  const n = go(root, doc.catalog.get(N('Outlines')), 0); if (n.list) root.set(N('Count'), PDFNumber.of(n.shown)); else doc.catalog.delete(N('Outlines'));
+}
 export function writeOutline(doc, items, refOf, PL) {
   const { PDFName, PDFHexString, PDFNumber, PDFNull } = PL, N = (s) => PDFName.of(s), ctx = doc.context;
-  const live = (list) => list.map(b => ({ ...b, children: live(b.children || []) })).filter(b => (b.target && refOf(b.target.key)) || b.url || b.children.length);
+  const live = (list) => list.map(b => ({ ...b, children: live(b.children || []) })).filter(b => (b.target && refOf(b.target.key)) || b.url || b.plain || b.action || b.children.length);
   const tree = live(items || []);
   if (!tree.length) { doc.catalog.delete(N('Outlines')); return 0; }
   let total = 0;
@@ -162,6 +176,7 @@ export function writeOutline(doc, items, refOf, PL) {
       const pr = b.target && refOf(b.target.key);
       if (pr) d.set(N('Dest'), ctx.obj([pr, N('XYZ'), PDFNull, b.target.top == null ? PDFNull : PDFNumber.of(b.target.top), PDFNull]));
       else if (b.url) d.set(N('A'), ctx.obj({ S: 'URI', URI: PL.PDFString.of(b.url.replace(/[\\()]/g, '\\$&')) }));
+      else if (b.action) d.set(N('A'), ctx.obj({ S: 'Named', N: b.action }));
       if (b.bold || b.italic) d.set(N('F'), PDFNumber.of((b.italic ? 1 : 0) | (b.bold ? 2 : 0)));
       if (b.children.length) {
         const sub = mk(b.children, refs[i]);
