@@ -476,13 +476,7 @@ export function openText(o, pv, isNew) {
     t.text = ta.value; prev = ta.value;
     // (2.45.7) one line grown past its column or the page's edge: wrap at its column width so two-column
     // headings never collide into the adjacent column and nothing is lost past the page edge when saved
-    if (t.type === 'textedit' && !t.wrapW && !t.cell && !t.onScan && Flow.editBy() !== 'line') {
-      const pv0 = viewFor(key), room = roomRight(pv0, t);
-      const maxW = Math.max(...t.text.split('\n').map(s => measure(s, t)));
-      if (room && (t.rect[0] + maxW > Math.min(pv0.vp.viewBox[2] - 4, t.rect[0] + room + 1))) {
-        t.wrapW = +room.toFixed(2); t.lead ??= +((t.size || 10) * 1.2).toFixed(3); t.para ??= { n: 1 };
-      }
-    }
+    wrapGrown(viewFor(key), t);
     fitText(t); place(); emit('objs', key);
     clearTimeout(ta.__kv); ta.__kv = setTimeout(keepEditedVisible, 160); // (a new line typed: kept in view, 2.43.5)
   });
@@ -678,6 +672,8 @@ export function lineObject(pv, L) {
   if (rot === 0) { // remember the old line's ends: the new text lines up on it (a centred title stays centred as it grows)
     o.line = [L.x, L.x + L.w];
     let mid = null; try { const v = effView(e, pv.meta); mid = (v[0] + v[2]) / 2; if (Math.abs((L.x + L.x + L.w) / 2 - mid) > (v[2] - v[0]) * 0.02 || L.x - v[0] < (v[2] - v[0]) * 0.12) mid = null; } catch { }
+    // (a full line of a paragraph with wide margins stands in the middle too: a line beside it that starts at the same place and ends elsewhere, or a third such line, says it is not centred, 3.14.0)
+    if (mid != null) { const z = L.size, by = (pv.lines || []).filter(q => q !== L && !(q.angle || 0) && Math.abs(q.size - z) < z * 0.1 && Math.abs(q.y - L.y) > z * 0.7 && Math.abs(q.y - L.y) < z * 4.5 && Math.abs(q.x - L.x) < z * 0.35); if (by.length > 1 || by.some(q => Math.abs(q.x + q.w - L.x - L.w) > z * 0.35)) mid = null; }
     o.place = mid != null ? 'center' : 'start';
     // lines above or below that end where this one ends and begin somewhere else: set to the right – it grows to the left (3.4.0)
     if (o.place === 'start' && pv.lines?.length) {
@@ -768,7 +764,7 @@ function roomRight(pv, t) {
   let colEdge = Infinity;
   for (const l of rightSide) {
     const sameRow = l.rect[1] < t.rect[3] + s * 0.5 && l.rect[3] > t.rect[1] - s * 0.5;
-    const stacked = rightSide.filter(m => Math.abs(m.x - l.x) < Math.max(8, l.size * 0.8)).length >= 2;
+    const stacked = l.w > l.size * 12 && rightSide.filter(m => m.w > m.size * 12 && Math.abs(m.x - l.x) < Math.max(8, l.size * 0.8)).length >= 2; // (lines of text: the cells of a table further down are no edge for a title over it, 3.14.0)
     if (sameRow || stacked) colEdge = Math.min(colEdge, l.x - Math.max(8, s * 0.7));
   }
   const marginR = vb[2] - Math.max(24, Math.min(x - vb[0], pw * 0.12));
@@ -782,6 +778,11 @@ function roomRight(pv, t) {
   const ends = col.sort((a, b) => b - a), colR = ends.length > 1 && ends[0] - ends[1] < s * 3 && ends[0] - x > s * 15 ? ends[0] : 0;
   const r = colR > x + s * 8 && colR <= marginR + s ? colR : marginR;
   return Math.max(w0, r - x);
+}
+function wrapGrown(pv, t) {
+  if (t.type !== 'textedit' || t.wrapW || t.cell || t.onScan || Flow.editBy() === 'line') return;
+  const room = roomRight(pv, t), maxW = Math.max(...t.text.split('\n').map(s => measure(s, t)));
+  if (room && (t.rect[0] + maxW > Math.min(pv.vp.viewBox[2] - 4, t.rect[0] + room + 1))) { t.wrapW = +room.toFixed(2); t.lead ??= +((t.size || 10) * 1.2).toFixed(3); t.para ??= { n: 1 }; }
 }
 function fitParaWrap(pv, o, targetLines) {
   if (!o.wrapW || !targetLines || targetLines < 2) return;
@@ -801,7 +802,8 @@ function fitParaWrap(pv, o, targetLines) {
   }
   o.wrapW = +Math.min(cap, hi + 0.4).toFixed(2);
 }
-function editParagraph(pv, P, d = 0) {
+// the paragraph as a text of its own, not yet on the page
+function paraObject(pv, P, d = 0) {
   const e = pv.entry, L0 = P.lines[0];
   const made = lineObject(pv, { ...L0, str: P.text }); const o = made.o;
   Object.assign(o, { text: P.text, orig: P.text, lineIds: P.lines.map(l => l.id), para: { n: P.lines.length }, lead: +P.lead.toFixed(3), align: P.align, wrapW: +P.width.toFixed(2), place: null });
@@ -833,6 +835,10 @@ function editParagraph(pv, P, d = 0) {
   o.look0 = lookOf(o);
   if (d) { o.rect = [o.rect[0], o.rect[1] + d, o.rect[2], o.rect[3] + d]; o.flowDy = d; }
   o.srcFont = { ...o.srcFont, note: `Paragraph of ${P.lines.length} lines (${o.srcFont.short}) – type freely: it rewraps, and the text below moves with it.` };
+  return { o, made, loaded, fspec };
+}
+function editParagraph(pv, P, d = 0) {
+  const e = pv.entry, { o, made } = paraObject(pv, P, d);
   addObj(e, o);
   openText(o, pv, true);
   matchScan(pv, o, P.lines);
@@ -924,6 +930,8 @@ export function editBoxesAt(pv, x, y) {
   if (opened()) return true;
   if (inl) { const o = findObj(inl.key, inl.o.id), q = o?.rect; if (inl.key === pv.entry.key && q && x > q[0] - 1 && x < q[2] + 1 && y > q[1] - 1 && y < q[3] + 1) return; commitInline(); } // (the one open now is finished first)
   if (!readable(pv)) { whenReadable(pv, x, y); return; }
+  // (text at an angle has no box to tap: said, not left without an answer, 3.14.0)
+  if ((pv.lines || []).some(l => { if (l.angle % 90 === 0 || !l.str.trim()) return false; const t = l.angle * Math.PI / 180, dx = x - l.x, dy = y - l.y, u = dx * Math.cos(t) + dy * Math.sin(t), v = dy * Math.cos(t) - dx * Math.sin(t); return u > -2 && u < l.w + 2 && v > -l.size * 0.35 && v < l.size * 1.1; })) { toast('Text at an angle can’t be edited. Cover it with Whiteout, then type over it with Add text.'); return; }
   if (!pv.entry.hiddenText && !pv.entry.ocr && pv.entry.src) return;
   const had = pv.entry.objs.find(z => z.comb && x > z.rect[0] && x < z.rect[2] && y > z.rect[1] && y < z.rect[3]); if (had) { openText(had, pv); return true; }
   const L = { id: 'B' + Math.round(x * 10) + '_' + Math.round(y * 10), str: '', x: x - 3, y: y - 3, w: 6, size: 10, angle: 0, rect: [x - 3, y - 4, x + 3, y + 4] }, c = combAt(pv, L); if (!(c && y > c.bars[0][1] - 2 && y < c.bars[0][2] + 2)) return false; { const l = (pv.lines || []).find(l => !(l.angle || 0) && Math.abs((l.rect[1] + l.rect[3]) / 2 - y) < 8 && l.x + l.w / 2 > c.bars[0][0] && l.x + l.w / 2 < c.bars.at(-1)[0]); editComb(pv, l || L, c); return true; }
@@ -1160,7 +1168,7 @@ function hasUnderline(pv, L) {
     for (let y = 0; y < h; y++) {
       let hits = 0;
       for (let x = lx0; x < lx1; x++) if (isStroke(x, y)) hits++;
-      if (hits / w >= 0.72) {
+      if (hits / w >= (y0 + y < band[1] ? 0.93 : 0.72)) { // (the row of dots the letters stand on: the feet of “Load” alone fill three quarters of it, 3.14.0)
         // Make sure it's a thin rule (clean background below it within 4 px)
         let cleanBelow = false;
         for (let by = y + 1; by < Math.min(hh, y + 5); by++) {
@@ -1573,26 +1581,28 @@ function openFindRedact() {
     b.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn', 'data-act': 'fr-find', html: icon('search') + '<span>Find</span>', onclick: find }),
       el('button', { type: 'button', class: 'btn small', text: 'Tick all', onclick: () => { FR.hits.forEach(h => h.on = true); draw(); } }),
       el('button', { type: 'button', class: 'btn small', text: 'Untick all', onclick: () => { FR.hits.forEach(h => h.on = false); draw(); } })), status, list, el('div', { class: 'save-actions' }, go));
-    if (FR.hits.length) draw();
+    FR.hits = FR.hits.filter(h => entryByKey(h.key)); if (FR.hits.length) draw();
   }, { kind: 'findredact', compact: false, onClose: () => { V.hits = []; V.hitIndex = -1; redrawAll(); } });
 }
 let REP = { find: '', with: '', cs: false, hits: [] };
 function openFindReplace() {
   if (!S.pages.length) { toast('Open a PDF first.'); return; }
   openSheet('Find & replace', (b) => {
-    b.append(el('p', { class: 'hint', text: 'Find words across the whole PDF and replace them as real text. Untick any line you want to leave as it is.' }));
+    b.append(el('p', { class: 'hint', text: 'Find words across the whole PDF, also in text you added, and replace them as real text. Untick any place you want to leave as it is.' }));
     const fIn = el('input', { class: 'field', type: 'search', placeholder: 'Find…', 'aria-label': 'Find text', 'data-rep': 'find', value: REP.find });
     const rIn = el('input', { class: 'field', type: 'text', placeholder: 'Replace with…', 'aria-label': 'Replace with', 'data-rep': 'with', value: REP.with });
     const csChk = check('Match case', REP.cs, (v) => { REP.cs = v; });
     const status = el('div', { class: 'result', 'data-rep': 'status' }), list = el('div', { class: 'list', 'data-rep': 'list' });
     const go = el('button', { type: 'button', class: 'btn primary big wide', 'data-act': 'rep-apply', disabled: '', html: icon('edit') + '<span>Replace</span>' });
-    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // (a space also finds the end of a line: a paragraph is looked through, and set, as one text, 3.14.0)
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ \\n]'), said = (l) => (l.some(h => h.P || h.id) ? 'place' : 'line') + (l.length > 1 ? 's' : '');
+    REP.hits = REP.hits.filter(h => entryByKey(h.key)); // (of this document, not of one closed since)
     const count = () => {
       const sel = REP.hits.filter(h => h.on);
       const occ = sel.reduce((t, h) => t + h.n, 0);
       go.disabled = !sel.length;
-      go.querySelector('span').textContent = sel.length ? `Replace ${occ} in ${sel.length} line${sel.length > 1 ? 's' : ''}` : 'Replace';
-      V.hits = sel.map(h => ({ pi: h.pi, key: h.key, rects: [h.L.rect] }));
+      go.querySelector('span').textContent = sel.length ? `Replace ${occ} in ${sel.length} ${said(sel)}` : 'Replace';
+      V.hits = sel.map(h => ({ pi: h.pi, key: h.key, rects: h.rects }));
       redrawAll();
     };
     const draw = () => {
@@ -1602,10 +1612,10 @@ function openFindReplace() {
         cb.checked = h.on; cb.onchange = () => { h.on = cb.checked; count(); };
         const t2 = el('div', { class: 't2' }); t2.append(h.pre, el('mark', { text: h.match }), h.post);
         list.append(el('div', { class: 'item fr-item', 'data-rep-hit': String(k) }, cb,
-          el('button', { type: 'button', class: 'fr-go', onclick: () => { V.hits = [{ pi: h.pi, key: h.key, rects: [h.L.rect] }]; V.hitIndex = 0; redrawAll(); scrollToPage(h.pi, h.L.rect); } },
+          el('button', { type: 'button', class: 'fr-go', onclick: () => { V.hits = [{ pi: h.pi, key: h.key, rects: h.rects }]; V.hitIndex = 0; redrawAll(); scrollToPage(h.pi, h.rects[0]); } },
             el('span', { class: 'pg', text: 'p.' + (h.pi + 1) }), el('div', { class: 'meta' }, t2))));
       });
-      if (REP.hits.length > 400) list.append(el('p', { class: 'hint', text: `Showing first 400 of ${REP.hits.length} matching lines; all ${REP.hits.length} ticked lines will be replaced.` }));
+      if (REP.hits.length > 400) list.append(el('p', { class: 'hint', text: `The first 400 of ${REP.hits.length} are listed; all that are ticked will be replaced.` }));
       count();
     };
     const find = async () => {
@@ -1613,25 +1623,26 @@ function openFindReplace() {
       const q = fIn.value;
       if (!q) { status.textContent = 'Type text to find first.'; return; }
       status.textContent = 'Searching…'; REP.hits = []; draw();
-      const re = new RegExp(escRe(q), REP.cs ? 'g' : 'gi');
+      const re = REP.re = new RegExp(escRe(q), REP.cs ? 'g' : 'gi');
       for (let pi = 0; pi < S.pages.length; pi++) {
         const e = S.pages[pi];
-        await hiddenKnown(e); const lines = await linesOn(e);
+        await hiddenKnown(e); const lines = await linesOn(e), look = { entry: e, lines }, taken = new Set();
+        if (lines.length && e.src && !e.hiddenText) await Flow.pageCtx(e).catch(() => null);
+        const add = (cur, more) => { const ms = [...cur.matchAll(re)]; if (!ms.length) return; const m0 = ms[0], a = Math.max(0, m0.index - 24), z = Math.min(cur.length, m0.index + m0[0].length + 28), one = (t) => t.replace(/\n/g, ' ');
+          REP.hits.push({ pi, key: e.key, n: ms.length, pre: (a ? '…' : '') + one(cur.slice(a, m0.index)), match: one(m0[0]), post: one(cur.slice(m0.index + m0[0].length, z)) + (z < cur.length ? '…' : ''), on: true, ...more }); };
+        for (const o of e.objs) { // what was typed or changed here, once each
+          if (o.type === 'textedit' && !o.moved) for (const id of o.lineIds || [o.lineId]) taken.add(id);
+          if (o.text && (o.type === 'textedit' && !o.moved && !o.pulledCover || o.type === 'text' && !o.carried && !o.description)) add(o.text, { id: o.id, rects: [o.rect] });
+        }
         for (const L of lines) {
-          if (!L.str || L.angle % 90 !== 0) continue;
-          const existing = e.objs.find(o => o.type === 'textedit' && !o.moved && o.lineId === L.id);
-          const cur = existing ? existing.text : L.str;
-          re.lastIndex = 0;
-          const ms = [...cur.matchAll(re)];
-          if (!ms.length) continue;
-          const m0 = ms[0];
-          const a = Math.max(0, m0.index - 24), z = Math.min(cur.length, m0.index + m0[0].length + 28);
-          REP.hits.push({ pi, key: e.key, L, n: ms.length, pre: (a ? '…' : '') + cur.slice(a, m0.index), match: m0[0], post: cur.slice(m0.index + m0[0].length, z) + (z < cur.length ? '…' : ''), on: true });
+          if (!L.str || L.angle % 90 !== 0 || taken.has(L.id)) continue;
+          const P = e.hiddenText || L.ocr ? null : Flow.paragraphFor(look, L);
+          if (P && !P.lines.some(l => taken.has(l.id))) { for (const l of P.lines) taken.add(l.id); add(P.text, { P, L, rects: P.lines.map(l => l.rect) }); } else add(L.str, { L, rects: [L.rect] });
         }
       }
       const pages = new Set(REP.hits.map(h => h.pi)).size;
       const occ = REP.hits.reduce((t, h) => t + h.n, 0);
-      status.textContent = REP.hits.length ? `${occ} match${occ > 1 ? 'es' : ''} in ${REP.hits.length} line${REP.hits.length > 1 ? 's' : ''} across ${pages} page${pages > 1 ? 's' : ''}.` : 'Nothing found.';
+      status.textContent = REP.hits.length ? `${occ} match${occ > 1 ? 'es' : ''} in ${REP.hits.length} ${said(REP.hits)} across ${pages} page${pages > 1 ? 's' : ''}.` : 'Nothing found.';
       draw();
     };
     fIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } });
@@ -1639,29 +1650,32 @@ function openFindReplace() {
     go.onclick = async () => {
       REP.with = rIn.value;
       const sel = REP.hits.filter(h => h.on); if (!sel.length) return;
-      const re = new RegExp(escRe(REP.find), REP.cs ? 'g' : 'gi');
+      const re = REP.re;
       checkpoint();
       const keys = new Set();
       let total = 0, done = 0; const aside = new Map(); go.disabled = true;
       try { for (const h of sel) {
         const e = entryByKey(h.key); if (!e) continue;
-        if (sel.length > 3 || !e.src || e.hiddenText) busy(`Replacing… ${++done} of ${sel.length}`);
-        let o = e.objs.find(x => x.type === 'textedit' && !x.moved && x.lineId === h.L.id), fresh = null;
-        if (!o) {
-          const pv = await viewOrDrawn(e, aside).catch(() => null) || { entry: e, key: e.key }; await fontsOf(pv, h.L);
-          const made = lineObject(pv, h.L);
+        re.lastIndex = 0; if (sel.length > 3 || !e.src || e.hiddenText) busy(`Replacing… ${++done} of ${sel.length}`);
+        const ids = h.P ? h.P.lines.map(l => l.id) : h.L ? [h.L.id] : []; let o = h.id ? findObj(h.key, h.id) : e.objs.find(x => x.type === 'textedit' && !x.moved && (x.lineIds || [x.lineId]).some(i => ids.includes(i))), fresh = null, para = null, gone = null;
+        if (!o && h.L) {
+          const pv = await viewOrDrawn(e, aside).catch(() => null) || { entry: e, key: e.key }; for (const l of h.P ? h.P.lines : [h.L]) await fontsOf(pv, l);
+          const mv = e.objs.filter(x => x.moved && ids.includes(x.lineId)), d = mv[0]?.flowDy || 0; // (moved by an edit above: set where it now is)
+          let made; if (h.P) { made = paraObject(pv, h.P, d); if (!made.loaded) { await Promise.race([document.fonts.load(made.fspec, made.o.text).then(() => document.fonts.ready), new Promise(r => setTimeout(r, 4000))]).catch(() => { }); made = paraObject(pv, h.P, d); } para = true; }
+          else { made = lineObject(pv, h.L); if (made?.o && d) { made.o.rect = made.o.rect.map((v, i) => i % 2 ? v + d : v); made.o.flowDy = d; } const cw = made?.o && !made.o.onScan && !(made.o.rot || 0) && Flow.cellOf(e, h.L); if (cw) { made.o.wrapW = +cw.toFixed(2); made.o.cell = true; } }
           if (!made?.o) continue;
-          o = made.o; o.id = o.id || uid();
-          e.objs.push(o); fresh = pv;
+          o = made.o; o.id = o.id || uid(); fresh = pv; gone = mv;
         }
+        if (!o) continue;
         const nextTxt = o.text.replace(re, () => REP.with);
         if (nextTxt !== o.text) {
           if (o.spans?.length) { re.lastIndex = 0; let t = o.text, sp = o.spans; for (const m of [...t.matchAll(re)].reverse()) sp = spansReplaced(sp, m.index, m.index + m[0].length, REP.with); o.spans = sp; } // (each word keeps its look, 3.3.0)
-          o.text = nextTxt;
-          fitText(o);
+          o.text = nextTxt; if (fresh) e.objs = [...e.objs.filter(x => !gone.includes(x)), o];
+          const pv0 = fresh || viewFor(h.key); if (pv0?.vp && !para) wrapGrown(pv0, o);
+          if (o.type === 'text' && !nextTxt.trim() && !o.keepEmpty) e.objs = e.objs.filter(x => x !== o); else fitText(o);
           keys.add(h.key);
           total += h.n;
-          if (fresh && pictureWords(fresh, h.L)) await matchScan(fresh, o, [h.L]).catch(() => { }); // (on a scan: in its own look, the other words left as they are, 3.4.0)
+          if (fresh && !para && pictureWords(fresh, h.L)) await matchScan(fresh, o, [h.L]).catch(() => { }); // (on a scan: in its own look, the other words left as they are, 3.4.0)
         }
       } } finally { busy(null); for (const q of aside.values()) freeCanvas(q.canvas); go.disabled = false; }
       if (keys.size) { S.dirty = true; for (const k of keys) emit('objs', k); updateChrome(); }

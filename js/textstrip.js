@@ -5,7 +5,7 @@
 // else on the page changes (drawings, pictures, other text, the text state). A removed operator's own advance does not
 // matter when the next text kept in the same text object is placed from the line start again (Td, TD, T*, Tm, ', ");
 // when it is not (the next words run on from the removed ones), the operator is kept, and the cover hides it as before.
-// Text inside form XObjects is left alone (covered). Any surprise: the page is left exactly as it was.
+// Text inside embedded drawings (form XObjects) is taken out of a copy of them made for this page (3.14.0). Any surprise: the page is left exactly as it was.
 import { PL } from './lib.js?v=3.13.0';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]), DELIM = new Set([...'()<>[]{}/%'].map(c => c.charCodeAt(0)));
@@ -45,11 +45,11 @@ export function ops(s) {
 const mul = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 const SHOW = new Set(['Tj', 'TJ', "'", '"']), PLACE = new Set(['Td', 'TD', 'T*', 'Tm', "'", '"']);
 // which show operators to drop: those starting inside one of the rects (page user space)
-export function plan(list, rects) {
-  let ctm = [1, 0, 0, 1, 0, 0]; const st = [];
+export function plan(list, rects, ctm = [1, 0, 0, 1, 0, 0]) { // (a rect with .shared: something else stands further on in its row, 3.14.0 – a show whose reach is not known is kept there, and covered)
+  const st = [];
   let tm = null, tlm = null, TL = 0, rise = 0, bt = -1, known = true;
   const drop = new Set(), shows = [];
-  const inside = (x, y) => rects.some(r => x >= r[0] - 0.5 && x <= r[2] + 0.5 && y >= r[1] - 0.5 && y <= r[3] + 0.5);
+  const inside = (x, y) => rects.some(r => !r.shared && x >= r[0] - 0.5 && x <= r[2] + 0.5 && y >= r[1] - 0.5 && y <= r[3] + 0.5);
   for (let k = 0; k < list.length; k++) {
     const { op, args: a } = list[k];
     switch (op) {
@@ -124,36 +124,52 @@ export function stripPage(doc, page, rects) {
 //   embedded drawings (boxDy of their box: drawn inside q … cm … Q).
 // → { removed, moved, keptIn: Set of drop indexes where some letters stayed (those still need their cover) }
 export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = () => 0, boxDy = () => 0, warpOf = () => null }) {
-  const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict, PDFRef, PDFNumber } = PL;
+  const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict } = PL;
   const ctx = doc.context, N = (k) => PDFName.of(k);
   const c = page.node.get(N('Contents')), refs = c instanceof PDFArray ? c.asArray() : c ? [c] : [];
   const parts = [];
-  for (const r of refs) {
-    const st = ctx.lookup(r); if (!(st instanceof PDFStream)) return null;
-    const b = st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getContents();
-    let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-    parts.push(t);
-  }
-  const src = parts.join('\n'), list = ops(src);
-  const dropSet = plan(list, drop);
+  for (const r of refs) { const st = ctx.lookup(r); if (!(st instanceof PDFStream)) return null; parts.push(latin(st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getContents())); }
+  const said = { keptIn: new Set(), removedIn: new Set(), invisIn: new Set(), fillIn: new Map() }, res = page.node.Resources?.();
+  const r = rewrite(doc, parts.join('\n'), res instanceof PDFDict ? res : null, [1, 0, 0, 1, 0, 0], { drop, textDy, textDx, boxDy, warpOf }, said, { g: [0] }, 0);
+  if (r) { page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytesOf(r.text)))); if (r.forms.size) page.node.set(N('Resources'), withForms(doc, res, r.forms)); }
+  return { removed: r?.removed || 0, moved: r?.moved || 0, ...said };
+}
+const latin = (b) => { let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return t; };
+const bytesOf = (t) => { const b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i) & 255; return b; };
+// a copy of a list of resources with drawings added to it (other pages may use the same list)
+function withForms(doc, res, forms) {
+  const { PDFName, PDFDict } = PL, ctx = doc.context, N = (k) => PDFName.of(k), R = res ? res.clone(ctx) : ctx.obj({}), had = R.get(N('XObject')), X0 = had && ctx.lookup(had), X = X0 instanceof PDFDict ? X0.clone(ctx) : ctx.obj({});
+  for (const [k, ref] of forms) X.set(N(k), ref); R.set(N('XObject'), X); return R;
+}
+// one content stream (the page's, or a drawing's in it) → { text, removed, moved, forms: name → drawing } | null: nothing to change
+// said: which edited places lost letters or kept some; ctm0, fill0: where it is drawn, and in which colour
+function rewrite(doc, src, res, ctm0, moves, said, fill0, depth) {
+  const { PDFArray, PDFRawStream, PDFStream, PDFName, PDFDict, PDFRef, PDFNumber } = PL, ctx = doc.context, N = (k) => PDFName.of(k), { drop, textDy, textDx, boxDy, warpOf } = moves, forms = new Map();
+  const list = ops(src), dropSet = plan(list, drop, ctm0);
   // which drop places kept some letters (their show started inside but was kept)
-  const keptIn = new Set(), removedIn = new Set();
+  const { keptIn, removedIn, invisIn, fillIn } = said;
   // places whose letters taken out were invisible (render mode 3/7: a scan's searchable text layer – the words seen are
   // in the picture under it, so the place still needs its cover, 2.46.4)
-  const invisIn = new Set();
   // the fill colour each removed line was written in, as the PDF has it (2.46.9: CMYK stays CMYK – a print colour turned
   // into screen RGB came out a different blue in every viewer)
-  const fillIn = new Map();
   // the page's XObjects: images (unit square) and forms (BBox, Matrix)
   const look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v;
-  const resX = (() => { try { const res = look(page.node.get(N('Resources'))); return res instanceof PDFDict ? look(res.get(N('XObject'))) : null; } catch { return null; } })();
+  const resX = res ? look(res.get(N('XObject'))) : null;
   const xBox = (name) => {
     const x = resX instanceof PDFDict ? look(resX.get(N(name))) : null; if (!(x instanceof PDFStream)) return null;
     const sub = x.dict.get(N('Subtype'))?.decodeText?.();
     if (sub === 'Image') return { box: [0, 0, 1, 1], m: [1, 0, 0, 1, 0, 0] };
     const bb = look(x.dict.get(N('BBox'))), mt = look(x.dict.get(N('Matrix')));
     const nums = (a) => a instanceof PDFArray ? a.asArray().map(v => { v = look(v); return v instanceof PDFNumber ? v.asNumber() : 0; }) : null;
-    return { box: nums(bb) || [0, 0, 0, 0], m: nums(mt) || [1, 0, 0, 1, 0, 0] };
+    return { box: nums(bb) || [0, 0, 0, 0], m: nums(mt) || [1, 0, 0, 1, 0, 0], form: x };
+  };
+  // the words of a drawing: the edited ones taken out of a copy of it → the copy's name. A page of some programs is one such drawing, all its text in it
+  const inForm = (x, fm, moves) => {
+    if (depth > 6) return null; const t = latin(x instanceof PDFRawStream ? PL.decodePDFRawStream(x).decode() : x.getContents()), own = look(x.dict.get(N('Resources'))), R = own instanceof PDFDict ? own : res;
+    const r = rewrite(doc, t, R, fm, moves, said, fill, depth + 1); if (!r) return null; const st = ctx.flateStream(bytesOf(r.text)); for (const [k, v] of x.dict.entries()) if (!/^\/(Length|Filter|DecodeParms|DL|F|FFilter|FDecodeParms)$/.test(k.toString())) st.dict.set(k, v);
+    if (r.forms.size) st.dict.set(N('Resources'), withForms(doc, R, r.forms));
+    if (r.reach) { grow(...r.reach); const bb = look(x.dict.get(N('BBox'))), q = bb instanceof PDFArray ? bb.asArray().map(v => look(v)?.asNumber?.() ?? 0) : null, u = local2(fm, r.reach[0], r.reach[1]), v = local2(fm, r.reach[2], r.reach[3]); if (q && u && v) st.dict.set(N('BBox'), ctx.obj([0, 1].map(z => Math.min(q[z], q[z + 2]) + Math.min(0, u[z], v[z])).concat([0, 1].map(z => Math.max(q[z], q[z + 2]) + Math.max(0, u[z], v[z]))))); } // (its box cuts off what is outside it)
+    let n = 1; while (forms.has('Ed' + n) || resX?.get(N('Ed' + n))) n++; forms.set('Ed' + n, ctx.register(st)); removed += r.removed; moved += r.moved; return 'Ed' + n;
   };
   const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   const bboxOf = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
@@ -162,17 +178,21 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
   const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
   const CONS = new Set(['m', 'l', 'c', 'v', 'y', 're', 'h']), PAINT = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'n']);
   const edits = []; // { start, end, text }
-  let ctm = [1, 0, 0, 1, 0, 0]; const st = [];
+  let ctm = ctm0; const st = [];
   let tm = null, tlm = null, TL = 0, rise = 0, moved = 0, removed = 0;
-  let font = null, fs = 0, Tc = 0, Tw = 0, Tr = 0, fill = { g: [0] }, fcs = '';
-  const fontW = fontWidths(doc, page);
+  let font = null, fs = 0, Tc = 0, Tw = 0, Th = 1, Tr = 0, lost = false, fill = fill0, fcs = '';
+  const fontW = fontWidths(doc, res);
+  // a clip around what is moved reaches as far as it goes (3.14.0): each line of a report set in a box of its own was moved out of that box – gone from the saved page
+  let clips = [], clipW = false; const grown = new Map(), wider = (g = [0, 0, 0, 0], d) => [Math.min(g[0], d[0]), Math.min(g[1], d[1]), Math.max(g[2], d[2] ?? d[0]), Math.max(g[3], d[3] ?? d[1])];
+  let reach = null; const grow = (...d) => { if (!d.some(Boolean) || d.some(v => Math.abs(v) > 5e4)) return; reach = wider(reach || undefined, d); for (const c of clips) grown.set(c, wider(grown.get(c), d)); };
   let path = []; // indexes of the current path's construction operators
+  const props = res ? look(res.get(N('Properties'))) : null, tags = markedParts(src, props instanceof PDFDict ? props : null, look, edits);
   const inside = (x, y, r) => x >= r[0] - 0.5 && x <= r[2] + 0.5 && y >= r[1] - 0.5 && y <= r[3] + 0.5;
   for (let k = 0; k < list.length; k++) {
     const o = list[k], a = o.args, op = o.op;
     switch (op) {
-      case 'q': st.push([ctm, rise, font, fs, Tc, Tw, Tr, fill, fcs]); break;
-      case 'Q': { const p0 = st.pop(); if (p0) [ctm, , font, fs, Tc, Tw, Tr, fill, fcs] = p0; break; }
+      case 'q': st.push([ctm, rise, font, fs, Tc, Tw, Tr, fill, fcs, TL, Th, clips]); break;
+      case 'Q': { const p0 = st.pop(); if (p0) [ctm, rise, font, fs, Tc, Tw, Tr, fill, fcs, TL, Th, clips] = p0; break; }
       case 'g': fill = { g: a.map(Number) }; break;
       case 'rg': fill = { rg: a.map(Number) }; break;
       case 'k': fill = { k: a.map(Number) }; break;
@@ -182,35 +202,48 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
       case 'Tf': font = a[0]?.name || null; fs = +a[1] || 0; break;
       case 'Tc': Tc = +a[0] || 0; break;
       case 'Tw': Tw = +a[0] || 0; break;
+      case 'Tz': Th = (+a[0] || 100) / 100; break;
       case 'cm': if (a.length === 6) ctm = mul(a.map(Number), ctm); break;
-      case 'BT': tm = [1, 0, 0, 1, 0, 0]; tlm = tm.slice(); break;
+      case 'BT': tm = [1, 0, 0, 1, 0, 0]; tlm = tm.slice(); lost = false; break;
       case 'ET': tm = tlm = null; break;
+      case 'BDC': case 'BMC': tags.open(o); break;
+      case 'EMC': tags.close(); break;
       case 'TL': TL = +a[0] || 0; break;
       case 'Ts': rise = +a[0] || 0; break;
-      case 'Td': case 'TD': if (tlm) { if (op === 'TD') TL = -(+a[1] || 0); tlm = mul([1, 0, 0, 1, +a[0] || 0, +a[1] || 0], tlm); tm = tlm.slice(); } break;
-      case 'Tm': if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } break;
-      case 'T*': case "'": case '"': if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } break;
+      case 'Td': case 'TD': lost = false; if (tlm) { if (op === 'TD') TL = -(+a[1] || 0); tlm = mul([1, 0, 0, 1, +a[0] || 0, +a[1] || 0], tlm); tm = tlm.slice(); } break;
+      case 'Tm': lost = false; if (a.length === 6) { tlm = a.map(Number); tm = tlm.slice(); } break;
+      case 'T*': case "'": case '"': lost = false; if (op === '"') { Tw = +a[0] || 0; Tc = +a[1] || 0; } if (tlm) { tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); } break;
     }
     if (SHOW.has(op) && tm) {
       const M = mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), x = M[4], y = M[5];
       const hidden = Tr === 3 || Tr === 7;
+      // letter by letter where the widths are known (3.14.0): only those whose middle lies in an edited place go. A row is often written as one string, or runs on from the
+      // edited words: taken out whole, the rest of the row was gone from the file; left whole, the old words stayed in it
+      const F = fontW(font), all = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : null) : [op === '"' ? a[2] : a[0]], hit = new Set();
+      const flat = Math.abs(M[1]) < 1e-6 && Math.abs(M[3]) > 1e-6 && Math.abs(M[0]) > 1e-6, steps = [];
+      const to = flat ? (at, w) => { const X = M[0] * (at + w / 2) + M[4], d = textDy(X, y), s = textDx(X, y); if (d == null) return null; const z = steps[steps.length - 1]; if ((d || s) && !(z && z[0] === (s || 0) && z[1] === d)) steps.push([s || 0, d]); return [((s || 0) - M[2] * d / M[3]) / M[0], d / M[3]]; } : null; // (raised or lowered by Ts; in slanted letters that moves them sideways too: a kern takes it back)
+      const by = F && fs && !lost && all ? letters(all, F, fs, Tc, Tw, Th, (at, w) => { const px = at + w / 2, py = fs * 0.2, X = M[0] * px + M[2] * py + M[4], Y = M[1] * px + M[3] * py + M[5]; let is = false; drop.forEach((r, i) => { if (X >= r[0] && X <= r[2] && Y >= r[1] && Y <= r[3]) { hit.add(i); is = true; } }); return is; }, to) : null;
+      if (by) {
+        dropSet.delete(k); tm = mul([1, 0, 0, 1, by.adv, 0], tm);
+        if (hit.size) { removed++; tags.touch(); for (const i of hit) { removedIn.add(i); if (hidden) invisIn.add(i); if (!fillIn.has(i)) fillIn.set(i, fill); } }
+        if (!hit.size && !by.moves) continue; steps.forEach(d => grow(...d)); if (by.moves) moved++;
+        if (!hit.size && by.runs.length === 1 && by.runs[0].up && !steps.some(d => d[0]) && !M[2]) { edits.push({ start: o.start, end: o.start, text: ` ${fmt(rise + by.runs[0].up)} Ts ` }, { start: o.end, end: o.end, text: ` ${fmt(rise)} Ts ` }); continue; } // (all of it, as it is)
+        let now = 0; edits.push({ start: o.start, end: o.end, text: before(o) + by.runs.map(q => { const t = q.up === now ? '' : `${fmt(rise + q.up)} Ts `; now = q.up; return t + q.text; }).join(' ') + (now ? ` ${fmt(rise)} Ts` : '') }); continue;
+      }
+      lost = true;
       if (dropSet.has(k)) { removed++; drop.forEach((r, i) => { if (inside(x, y, r)) { removedIn.add(i); if (hidden) invisIn.add(i); if (!fillIn.has(i)) fillIn.set(i, fill); } }); continue; } // (taken out below)
-      // a row set as one TJ (cells apart by large kerns): the cells starting inside an edited place are taken out,
-      // each replaced by a kern of its own width, so what follows stays where it was (needs the font's widths)
-      // moved right or left (a widened column, 2.42.0): a kern before the letters, and one back after them, so what
-      // follows in the line keeps its own place; a row in one TJ moves cell by cell (needs the font's widths)
+      // letters of unknown width: moved whole, by where they start. Right or left (a widened column, 2.42.0): a kern before the letters, and one back after them, so what
+      // follows in the line keeps its own place
       const dxAt = (cx, cy) => textDx(cx, cy) || 0;
       let kerned = null;
       if (fs && (op === 'Tj' || op === 'TJ')) {
-        const T0 = mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), upright = Math.abs(T0[1]) < 1e-6 && Math.abs(T0[2]) < 1e-6 && Math.abs(T0[0]) > 1e-6;
+        const T0 = M, upright = Math.abs(T0[1]) < 1e-6 && Math.abs(T0[2]) < 1e-6 && Math.abs(T0[0]) > 1e-6;
         const arr = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : null) : [a[0]];
         if (upright && arr) kerned = kernCells(arr, fontW(font), fs, Tc, Tw, T0, dxAt);
       }
-      const cut = op === 'TJ' && Array.isArray(a[0]) && fs && drop.length ? cutCells(a[0], fontW(font), fs, Tc, Tw, mul(mul([1, 0, 0, 1, 0, rise], tm), ctm), (cx, cy) => drop.map((r, i) => inside(cx, cy, r) ? i : -1).filter(i => i >= 0)) : null;
-      if (cut) { edits.push({ start: o.start, end: o.end, text: kerned ? kernText(cut.text, kerned) : cut.text }); removed++; cut.hit.forEach(i => { removedIn.add(i); if (hidden) invisIn.add(i); if (!fillIn.has(i)) fillIn.set(i, fill); }); }
-      else { drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); }); if (kerned) { edits.push({ start: o.start, end: o.end, text: kerned.text }); moved++; } }
-      const d = textDy(x, y);
-      const T = mul(tm, ctm); // (the rise is in text space: a page move of d is a rise of d / T[3] for upright text)
+      drop.forEach((r, i) => { if (inside(x, y, r)) keptIn.add(i); }); if (kerned) { edits.push({ start: o.start, end: o.end, text: kerned.text }); moved++; }
+      const d = textDy(x, y) || 0; grow(dxAt(x, y), d);
+      const T = [M[0], M[1], M[2], M[3]]; // (the rise is in text space: a page move of d is a rise of d / T[3] for upright text)
       if (d && Math.abs(T[1]) < 1e-6 && Math.abs(T[3]) > 1e-6) {
         if (Math.abs(T[2]) < 1e-6) {
           edits.push({ start: o.start, end: o.start, text: ` ${fmt(rise + d / T[3])} Ts ` }, { start: o.end, end: o.end, text: ` ${fmt(rise)} Ts ` });
@@ -230,7 +263,8 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
     }
     if (CONS.has(op)) { path.push(k); continue; }
     if (PAINT.has(op) || op === 'W' || op === 'W*') {
-      if (op === 'W' || op === 'W*') continue; // (the clip is set by the n/paint that follows)
+      if (op === 'W' || op === 'W*') { clipW = true; continue; } // (the clip is set by the n/paint that follows)
+      const clip = clipW && path.length ? { path, ctm } : null; clipW = false;
       if (path.length) {
         const pts = [];
         for (const j of path) { const pa = list[j].args.map(Number), pp = list[j].op; if (pp === 're') { const [x, y, w, h] = pa; pts.push(ap(ctm, x, y), ap(ctm, x + w, y), ap(ctm, x, y + h), ap(ctm, x + w, y + h)); } else for (let q2 = 0; q2 + 1 < pa.length; q2 += 2) pts.push(ap(ctm, pa[q2], pa[q2 + 1])); }
@@ -254,10 +288,10 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
             }
             edits.push({ start: pj.start, end: pj.end, text: `${na.map(fmt).join(' ')} ${pj.op}` }); any = true;
           }
-          if (any) moved++;
+          if (any) moved++; else if (clip) clips = [...clips, clip];
           path = []; continue;
         }
-        const d = pts.length ? boxDy(bboxOf(pts)) : 0, v = d ? local(ctm, d) : null;
+        const d = pts.length ? boxDy(bboxOf(pts)) : 0, v = d ? local(ctm, d) : null; if (clip) { if (!v) clips = [...clips, clip]; } else grow(0, d);
         if (v) {
           for (const j of path) {
             const pj = list[j], pa = pj.args.map(Number);
@@ -275,33 +309,74 @@ export function rewritePage(doc, page, { drop = [], textDy = () => 0, textDx = (
       const fm = mul(xb.m, ctm), b = xb.box, bb = bboxOf([ap(fm, b[0], b[1]), ap(fm, b[2], b[1]), ap(fm, b[0], b[3]), ap(fm, b[2], b[3])]);
       // a picture in a stretched table (2.42.1): moved whole by where its middle is – the row's and column's move
       const W = warpOf(bb), wd = W ? W((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2) : null;
-      const d = W ? 0 : boxDy(bb), v = wd ? ((wd[0] || wd[1]) ? local2(ctm, wd[0], wd[1]) : null) : d ? local(ctm, d) : null;
+      const d = W ? 0 : boxDy(bb); grow(wd?.[0] || 0, d || wd?.[1] || 0); const v = wd ? ((wd[0] || wd[1]) ? local2(ctm, wd[0], wd[1]) : null) : d ? local(ctm, d) : null;
       if (v) { edits.push({ start: o.start, end: o.start, text: ` q 1 0 0 1 ${fmt(v[0])} ${fmt(v[1])} cm ` }, { start: o.end, end: o.end, text: ' Q ' }); moved++; }
+      if (xb.form && (!v || drop.length)) { const n = inForm(xb.form, fm, v ? { drop, ...STILL } : moves); if (n) edits.push({ start: o.start, end: o.end, text: `/${n} Do` }); } // (moved whole: its words go with it)
       continue;
     }
     if (op === 'BI') {
-      const d = boxDy(bboxOf([ap(ctm, 0, 0), ap(ctm, 1, 0), ap(ctm, 0, 1), ap(ctm, 1, 1)])), v = d ? local(ctm, d) : null;
+      const d = boxDy(bboxOf([ap(ctm, 0, 0), ap(ctm, 1, 0), ap(ctm, 0, 1), ap(ctm, 1, 1)])), v = d ? local(ctm, d) : null; grow(0, d);
       if (v) { edits.push({ start: o.start, end: o.start, text: ` q 1 0 0 1 ${fmt(v[0])} ${fmt(v[1])} cm ` }, { start: o.end, end: o.end, text: ' Q ' }); moved++; }
     }
   }
-  for (const k of dropSet) { const o = list[k]; edits.push({ start: o.start, end: o.end, text: o.op === "'" ? ' T* ' : o.op === '"' ? ` ${o.args[0]} Tw ${o.args[1]} Tc T* ` : ' ' }); }
-  if (!edits.length) return { removed: 0, moved: 0, keptIn, removedIn, invisIn, fillIn };
+  for (const [c, g] of grown) for (const j of c.path) { // (a rectangle is made longer; a clip of another shape goes along)
+    const { op, start, end, args } = list[j], n = args.map(Number); if (op === 'h') continue; const u = local2(c.ctm, g[0], g[1]) || [0, 0], v = local2(c.ctm, g[2], g[3]) || [0, 0];
+    if (op !== 're') { const w = g[0] || g[1] ? u : v; edits.push({ start, end, text: `${n.map((q, z) => fmt(q + w[z % 2])).join(' ')} ${op}` }); continue; }
+    const E = [0, 1].map(z => { const p = [n[z], n[z] + n[z + 2]]; return [Math.min(...p) + Math.min(0, u[z], v[z]), Math.max(...p) + Math.max(0, u[z], v[z])]; });
+    edits.push({ start, end, text: `${[E[0][0], E[1][0], E[0][1] - E[0][0], E[1][1] - E[1][0]].map(fmt).join(' ')} re` });
+  }
+  for (const k of dropSet) { const o = list[k]; edits.push({ start: o.start, end: o.end, text: before(o) || ' ' }); }
+  tags.end(); if (!edits.length) return null;
   edits.sort((x, y) => x.start - y.start || x.end - y.end);
   let out = '', at = 0;
   for (const e of edits) { if (e.start < at) continue; out += src.slice(at, e.start) + e.text; at = e.end; }
   out += src.slice(at);
-  const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
-  page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)));
-  return { removed, moved, keptIn, removedIn, invisIn, fillIn };
+  return { text: out, removed, moved, forms, reach };
+}
+const STILL = { textDy: () => 0, textDx: () => 0, boxDy: () => 0, warpOf: () => null };
+
+// ' and " also move to the next line (and " sets the spacing): that part stays
+const before = (o) => o.op === "'" ? ' T* ' : o.op === '"' ? ` ${o.args[0]} Tw ${o.args[1]} Tc T* ` : '';
+// a show gone through letter by letter (edited, moved and redacted words alike). gone(x, w): is the letter at x (text space), w wide, taken out? – a kern of its own width takes
+// its place, so what follows keeps its own. to(x, w): [right, up], how far it moves (text space; a row in one string holds cells that move each by their own way); null: as the letter before it
+// → { runs: [{ up, text }], adv: how far the show goes, cut: letters taken out, any, left: letters that stay, moves }
+function letters(arr, F, fs, Tc, Tw, Th, gone, to) {
+  const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); }, runs = []; let out = [], kept = '', x = 0, cut = 0, any = false, left = 0, dx = 0, up = null, moves = false;
+  const put = () => { if (kept) out.push(`<${kept}>`); kept = ''; }, kern = (v) => { put(); if (typeof out[out.length - 1] === 'number') out[out.length - 1] += v; else out.push(v); }, on = (d) => kern(-d * 1000 / (fs * Th || 1));
+  const end = () => { put(); if (out.length) runs.push({ up: up || 0, text: '[' + out.map(v => typeof v === 'number' ? fmt(v) : v).join(' ') + '] TJ' }); out = []; };
+  for (const e of arr) {
+    if (typeof e === 'number') { kern(e); x -= e / 1000 * fs * Th; continue; } if (!e || e.str == null) continue;
+    for (const c of codesOf(e, F.two)) {
+      const w = F.w(c) / 1000 * fs * Th, adv = w + (Tc + (!F.two && c === 32 ? Tw : 0)) * Th, ink = c !== 32 || F.two;
+      if (gone(x, w)) { on(adv); any = true; if (ink) cut++; }
+      else {
+        const t = ink && to ? to(x, w) : null;
+        if (t) { if (t[0] || t[1]) moves = true; if (up != null && Math.abs(t[1] - up) > 1e-6) end(); up = t[1]; if (Math.abs(t[0] - dx) > 1e-6) { on(t[0] - dx); dx = t[0]; } }
+        kept += c.toString(16).padStart(F.two ? 4 : 2, '0'); if (ink) left++;
+      }
+      x += adv;
+    }
+  }
+  if (dx) on(-dx); end(); // (the place after the show as before)
+  return { runs, adv: x, cut, any, left, moves };
+}
+// marked parts of a page (BDC … EMC, 3.11.0): one with something cut out of it loses its hidden words (ActualText, Alt), only its number stays
+function markedParts(src, props, look, edits) {
+  const N = (k) => PL.PDFName.of(k), open = [], SAID = /\/(ActualText|Alt|E|Contents|T)\b/, nameOf = (x) => (x?.name || '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  const bare = (o) => { const tag = o.args[0]?.name || 'Span', p = o.args[1]; if (tag === 'OC') return; let id = null, said = false;
+    if (p?.name != null) { const d = look(props?.get(N(nameOf(p)))); if (!(d instanceof PL.PDFDict)) return; id = look(d.get(N('MCID')))?.toString(); said = ['ActualText', 'Alt', 'E', 'Contents', 'T'].some(k => d.get(N(k))); }
+    else { const t = src.slice(o.start, o.end); said = SAID.test(t); id = /\/MCID\s+(\d+)/.exec(t)?.[1]; }
+    if (said) edits.push({ start: o.start, end: o.end, text: o.op === 'DP' ? `/${tag} MP` : id != null ? `/${tag} <</MCID ${id}>> BDC` : `/${tag} BMC` }); };
+  return { open: (o) => open.push({ o, hit: false }), close: () => { const m = open.pop(); if (m?.hit && m.o.op === 'BDC') bare(m.o); }, bare, touch: () => { for (const m of open) m.hit = true; }, end: () => { for (const m of open) if (m.hit && m.o.op === 'BDC') bare(m.o); } }; // (end: never closed)
 }
 
-// ---------- cells inside one TJ (2.41.1) ----------
+// ---------- the letters of a show ----------
 // the glyph widths of the page's fonts (simple fonts: /Widths; Type0: /W of the descendant, 2-byte codes): name → fn(codes) | null
-function fontWidths(doc, page) {
+function fontWidths(doc, res) {
   const { PDFName, PDFDict, PDFArray, PDFNumber, PDFRef } = PL, N = (k) => PDFName.of(k), ctx = doc.context;
   const look = (v) => v instanceof PDFRef ? ctx.lookup(v) : v, num = (v) => { v = look(v); return v instanceof PDFNumber ? v.asNumber() : null; };
   const cache = new Map();
-  let fonts = null; try { const res = look(page.node.get(N('Resources'))); fonts = res instanceof PDFDict ? look(res.get(N('Font'))) : null; } catch { }
+  const fonts = res instanceof PDFDict ? look(res.get(N('Font'))) : null;
   return (name) => {
     if (!name || !(fonts instanceof PDFDict)) return null;
     if (cache.has(name)) return cache.get(name);
@@ -311,7 +386,7 @@ function fontWidths(doc, page) {
       const sub = f?.get(N('Subtype'))?.decodeText?.();
       if (f instanceof PDFDict && sub === 'Type0') {
         const d = look(look(f.get(N('DescendantFonts')))?.asArray?.()[0]); const enc = f.get(N('Encoding'))?.decodeText?.();
-        if (d instanceof PDFDict && /^Identity-[HV]$/.test(enc || '')) {
+        if (d instanceof PDFDict && enc === 'Identity-H') {
           const dw = num(d.get(N('DW'))) ?? 1000, W = look(d.get(N('W'))), map = new Map();
           const arr = W instanceof PDFArray ? W.asArray().map(look) : [];
           for (let i = 0; i < arr.length;) {
@@ -326,6 +401,9 @@ function fontWidths(doc, page) {
         const fd = look(f.get(N('FontDescriptor'))), miss = fd instanceof PDFDict ? num(fd.get(N('MissingWidth'))) ?? 0 : 0;
         if (W instanceof PDFArray) { const ws = W.asArray().map(num); fn = { two: false, w: (c) => ws[c - fc] ?? miss }; }
         else fn = standardWidths(f, look); // (one of the 14 standard fonts, not embedded: no /Widths – their widths are known, 2.47.0)
+      } else if (f instanceof PDFDict && sub === 'Type3') { // (its widths are in units of its own)
+        const W = look(f.get(N('Widths'))), m = look(f.get(N('FontMatrix'))), k = m instanceof PDFArray ? num(m.asArray()[0]) : 0, fc = num(f.get(N('FirstChar'))) ?? 0;
+        if (W instanceof PDFArray && k) { const ws = W.asArray().map(num); fn = { two: false, t3: true, w: (c) => (ws[c - fc] ?? 0) * k * 1000 }; }
       }
     } catch { fn = null; }
     cache.set(name, fn); return fn;
@@ -355,32 +433,6 @@ function codesOf(e, two) {
     b.push(({ n: 10, r: 13, t: 9, b: 8, f: 12 })[c] ?? (c.charCodeAt(0) & 255)); } }
   if (!two) return b; const out = []; for (let i = 0; i + 1 < b.length; i += 2) out.push(b[i] * 256 + b[i + 1]); return out;
 }
-// the TJ array with the cells starting inside the places taken out → { text, hit: places hit } | null (nothing to cut / widths unknown)
-// Cells: the strings between kerns larger than a word space (−1500, as the planner's "jumps"); only upright text.
-export function cutCells(arr, F, fs, Tc, Tw, M, at) {
-  if (!F || Math.abs(M[1]) > 1e-6 || Math.abs(M[2]) > 1e-6 || !arr.some(v => typeof v === 'number' && v < -1500)) return null;
-  const Th = 1; // (Tz: applies to every advance alike and to the kerns: the replacement kern does not depend on it, the x does – ignored: 100%)
-  let x = 0; const cells = []; let cur = null;
-  arr.forEach((e, j) => {
-    if (typeof e === 'number') { x -= e / 1000 * fs * Th; if (e < -1500) cur = null; return; }
-    if (!e || e.str == null) { cur = null; return; }
-    if (!cur) { cur = { j: [], x0: x }; cells.push(cur); }
-    let adv = 0; for (const c of codesOf(e, F.two)) adv += (F.w(c) / 1000 * fs + Tc + (!F.two && c === 32 ? Tw : 0)) * Th;
-    cur.j.push([j, adv]); x += adv;
-  });
-  const out = arr.slice(), hit = new Set(); let any = false;
-  for (const c of cells) {
-    const px = M[0] * c.x0 + M[4], py = M[5], h = at(px + Math.sign(M[0]) * 0.6, py);
-    if (!h.length) continue;
-    for (const [j, adv] of c.j) out[j] = -adv * 1000 / fs;
-    h.forEach(i => hit.add(i)); any = true;
-  }
-  if (!any) return null;
-  const fmt = (v) => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? '0' : String(r); };
-  const parts = []; for (const e of out) { if (typeof e === 'number') { if (typeof parts[parts.length - 1] === 'number') parts[parts.length - 1] += e; else parts.push(e); } else parts.push(e); }
-  return { text: '[' + parts.map(e => typeof e === 'number' ? fmt(e) : e.hex ? `<${e.str}>` : `(${e.str})`).join(' ') + '] TJ', hit: [...hit] };
-}
-
 // ---------- cells moved sideways (2.42.0: a widened column) ----------
 // the show as a TJ with kerns that move each cell (string run between large kerns) by dxAt(its start) and put the
 // position back after it → { text, ks: [[index, kern]] } | null when nothing moves. Without the font's widths a show
@@ -405,8 +457,6 @@ export function kernCells(arr, F, fs, Tc, Tw, M, dxAt) {
   const parts = []; for (const e of out) { if (typeof e === 'number') { if (typeof parts[parts.length - 1] === 'number') parts[parts.length - 1] += e; else parts.push(e); } else parts.push(e); }
   return { text: '[' + parts.map(e => typeof e === 'number' ? fmt(e) : e.hex ? `<${e.str}>` : `(${e.str})`).join(' ') + '] TJ', lead: parts[0], tail: cur };
 }
-// a show cut by cutCells and moved too: the whole show moved by its first cell's move (as rows are cut, cell by cell)
-function kernText(cutText, k) { return typeof k.lead === 'number' ? cutText.replace(/^\[/, `[${Math.round(k.lead * 10000) / 10000} `).replace(/\] TJ$/, ` ${Math.round(-k.lead * 10000) / 10000}] TJ`) : cutText; }
 
 // ---------- redaction that keeps the page as text (2.46.9) ----------
 // Every letter whose box touches a mark is taken out of the page itself – replaced by a kern of its own advance, so
@@ -468,7 +518,7 @@ export function redactPage(doc, page, rects) {
     let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
     parts.push(t);
   }
-  const src = parts.join('\n'), list = ops(src), fontW = fontWidths(doc, page);
+  const src = parts.join('\n'), list = ops(src), fontW = fontWidths(doc, page.node.Resources?.());
   const resX = (() => { try { const res = look(page.node.get(N('Resources'))); return res instanceof PDFDict ? look(res.get(N('XObject'))) : null; } catch { return null; } })();
   const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   const boxOf = (m, b) => { const p = [ap(m, b[0], b[1]), ap(m, b[2], b[1]), ap(m, b[0], b[3]), ap(m, b[2], b[3])]; const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
@@ -477,14 +527,9 @@ export function redactPage(doc, page, rects) {
   const hex = (codes, two) => '<' + codes.map(c => c.toString(16).padStart(two ? 4 : 2, '0')).join('') + '>';
   let ctm = [1, 0, 0, 1, 0, 0], tm = null, tlm = null, TL = 0, Tc = 0, Tw = 0, Th = 1, rise = 0, font = null, fs = 0;
   const st = [], edits = []; let cut = 0, gone = 0, clipped = 0;
-  // (3.11.0) marked parts of the page (BDC … EMC): one with something cut out of it loses its hidden words (ActualText, Alt), only its number stays
   const res0 = look(page.node.get(N('Resources'))), group = (k) => { const d = res0 instanceof PDFDict ? look(res0.get(N(k))) : null; return d instanceof PDFDict ? d : null; };
   const props = group('Properties'), states = group('ExtGState'), fontsD = group('Font'), nameOf = (x) => (x?.name || '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-  const open = [], touch = () => { for (const m of open) m.hit = true; }, SAID = /\/(ActualText|Alt|E|Contents|T)\b/;
-  const bare = (m) => { const o = m.o, tag = o.args[0]?.name || 'Span', p = o.args[1]; if (tag === 'OC') return; let id = null, said = false;
-    if (p?.name != null) { const d = look(props?.get(N(nameOf(p)))); if (!(d instanceof PDFDict)) return; id = look(d.get(N('MCID')))?.toString(); said = ['ActualText', 'Alt', 'E', 'Contents', 'T'].some(k => d.get(N(k))); }
-    else { const t = src.slice(o.start, o.end); said = SAID.test(t); id = /\/MCID\s+(\d+)/.exec(t)?.[1]; }
-    if (said) edits.push({ start: o.start, end: o.end, text: o.op === 'DP' ? `/${tag} MP` : id != null ? `/${tag} <</MCID ${id}>> BDC` : `/${tag} BMC` }); };
+  const marks = markedParts(src, props, look, edits), touch = marks.touch;
   let patF = false, patS = false, lost = false; // painting with a pattern (it can hold words of its own); a place on the line no longer known
   const vertical = (n) => { const f = look(fontsD?.get(N(n || ''))); return /-?V$/.test(f?.get?.(N('Encoding'))?.toString?.() || ''); };
   // drawings (2.47.1): the path being built – its sub-paths, each with its operators and its points on the page
@@ -542,9 +587,9 @@ export function redactPage(doc, page, rects) {
     switch (op) {
       case 'q': st.push([ctm, TL, Tc, Tw, Th, rise, font, fs, patF, patS]); continue;
       case 'Q': { const p = st.pop(); if (p) [ctm, TL, Tc, Tw, Th, rise, font, fs, patF, patS] = p; continue; }
-      case 'BDC': case 'BMC': open.push({ o, hit: false }); continue;
-      case 'EMC': { const m = open.pop(); if (m?.hit && m.o.op === 'BDC') bare(m); continue; }
-      case 'DP': bare({ o }); continue;
+      case 'BDC': case 'BMC': marks.open(o); continue;
+      case 'EMC': marks.close(); continue;
+      case 'DP': marks.bare(o); continue;
       case 'scn': patF = a[a.length - 1]?.name != null; continue;
       case 'SCN': patS = a[a.length - 1]?.name != null; continue;
       case 'g': case 'rg': case 'k': case 'cs': case 'sc': patF = false; continue;
@@ -579,11 +624,10 @@ export function redactPage(doc, page, rects) {
     let pre = '';
     if (op === "'" || op === '"') { lost = false; if (op === '"') { Tw = +a[0] || 0; Tc = +a[1] || 0; pre = `${fmt(Tw)} Tw ${fmt(Tc)} Tc `; } tlm = mul([1, 0, 0, 1, 0, -TL], tlm); tm = tlm.slice(); pre += 'T* '; }
     const arr = op === 'TJ' ? (Array.isArray(a[0]) ? a[0] : []) : [op === '"' ? a[2] : a[0]];
-    const F = fontW(font), M = mul([1, 0, 0, 1, 0, rise], mul(tm, ctm));
+    const F0 = fontW(font), F = F0?.t3 ? null : F0, M = mul([1, 0, 0, 1, 0, rise], mul(tm, ctm)); // (the letters of a Type 3 font are drawings of any height: not to be told by their widths)
     if (vertical(font)) return { ok: false, why: 'font' };
     const upright = Math.abs(M[1]) < 1e-6 && Math.abs(M[2]) < 1e-6;
     // letters of this show: their boxes (from the font's widths); without widths, a generous box for the whole show
-    let x = 0; const out = []; let any = false;
     if (!F || lost) {
       // (where the letters after it on the line fall is not known either: any mark across the line's height counts)
       const b = boxOf(M, [0, -0.25 * fs, 1, 0.9 * fs]), band = upright ? [-1e6, b[1], 1e6, b[3]] : [-1e6, -1e6, 1e6, 1e6];
@@ -591,32 +635,14 @@ export function redactPage(doc, page, rects) {
       lost = true; // (what follows on this line starts where these letters end: not known)
       continue; // (untouched: its advance does not matter, nothing of it changes)
     }
-    for (const e of arr) {
-      if (typeof e === 'number') { out.push(e); x -= e / 1000 * fs * Th; continue; }
-      if (!e || e.str == null) { out.push(e); continue; }
-      let kept = [];
-      for (const code of codesOf(e, F.two)) {
-        const w = F.w(code) / 1000 * fs, adv = (w + Tc + (!F.two && code === 32 ? Tw : 0)) * Th;
-        // the letter's box: any letter the mark touches goes (a letter half under the box would still be read out of the
-        // file – the safe side is to take a neighbour too); a hair's breadth trimmed so a box drawn exactly to a word's
-        // edge does not take the space-less letter next to it
-        const inset = Math.min(w * Th * 0.04, 0.25), b = boxOf(M, [x + inset, -0.2 * fs, x + Math.max(inset * 2, w * Th) - inset, 0.85 * fs]);
-        if (hits(b)) { // (a space too, and a letter without a width: in some fonts code 32 is a letter, 3.11.0)
-          if (kept.length) { out.push({ codes: kept }); kept = []; }
-          out.push(-adv * 1000 / (fs * Th || 1)); any = true; if (code !== 32 || F.two) cut++;
-        } else kept.push(code);
-        x += adv;
-      }
-      if (kept.length) out.push({ codes: kept });
-    }
-    // the text position after the show, as before
-    tm = mul([1, 0, 0, 1, x, 0], tm);
-    if (!any) continue;
-    touch();
-    const merged = []; for (const e of out) { if (typeof e === 'number') { if (typeof merged[merged.length - 1] === 'number') merged[merged.length - 1] += e; else merged.push(e); } else if (e?.codes) merged.push(hex(e.codes, F.two)); else if (e?.str != null) merged.push(e.hex ? `<${e.str}>` : `(${e.str})`); }
-    edits.push({ start: o.start, end: o.end, text: pre + '[' + merged.map(e => typeof e === 'number' ? fmt(e) : e).join(' ') + '] TJ' });
+    // the letter's box: any letter the mark touches goes (a letter half under the box would still be read out of the file – the safe side is to take a neighbour too); a hair's
+    // breadth trimmed so a box drawn exactly to a word's edge does not take the space-less letter next to it. (A space too, and a letter without a width: in some fonts code 32 is a letter, 3.11.0)
+    const r = letters(arr, F, fs, Tc, Tw, Th, (at, w) => { const inset = Math.min(w * 0.04, 0.25); return hits(boxOf(M, [at + inset, -0.2 * fs, at + Math.max(inset * 2, w) - inset, 0.85 * fs])); });
+    tm = mul([1, 0, 0, 1, r.adv, 0], tm); // (the text position after the show, as before)
+    if (!r.any) continue;
+    touch(); cut += r.cut; edits.push({ start: o.start, end: o.end, text: pre + r.runs[0].text });
   }
-  for (const m of open) if (m.hit && m.o.op === 'BDC') bare(m); // (never closed)
+  marks.end();
   if (!edits.length) return { ok: true, cut: 0, gone: 0, clipped: 0 };
   edits.sort((p, q) => p.start - q.start);
   let s2 = '', at = 0; for (const e of edits) { if (e.start < at) continue; s2 += src.slice(at, e.start) + e.text; at = e.end; } s2 += src.slice(at);
