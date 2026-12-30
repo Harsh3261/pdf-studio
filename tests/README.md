@@ -116,3 +116,4 @@ Release: `python3 release.py X.Y.Z` stamps every code/CSS URL with the version a
 - `audit-pages.mjs` (3.13.0) – merge, split, comments, forms, signing, measuring, page marks: every fault of the pages audit, checked on the saved file; needs qpdf, mutool and python3 with pikepdf (`audit-pages-fixture.py` makes its files).
 - `audit-convert.mjs` (3.13.0) – conversions, Compare, Batch, copied text, page ranges, links: 85 checks (`audit-convert-fixture.py` makes its files).
 - `audit-stamps.mjs` (3.13.0) – stamps are saved with a name of their own.
+- `exportnotes.mjs` (3.13.1) – Word, Excel and copied text of PDFs with links, highlights and other notes.
