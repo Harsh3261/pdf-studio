@@ -10,7 +10,7 @@ fs.mkdirSync(IN, { recursive: true }); const results = []; const ok = (c, m, got
 const sh = (c, ...a) => { const r = spawnSync(c, a, { encoding: 'utf8', maxBuffer: 1e8 }); return r.stdout || ''; };
 { const r = spawnSync('python3', [new URL('./audit-convert-fixture.py', import.meta.url).pathname, IN], { encoding: 'utf8' }); if (r.status) { console.log(r.stderr); process.exit(1); } }
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' }); const errs = [];
+const ctx = await b.newContext({ bypassCSP: true, viewport: { width: 1280, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' }); const errs = [];
 await ctx.addInitScript(() => { try { sessionStorage.clear(); } catch { } });
 const newPage = async () => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE); await p.waitForFunction(() => window.__pdfstudio?.S); await p.evaluate(() => { window.__t = []; const t = document.querySelector('#toast'); new MutationObserver(() => { const s = t.textContent; if (s && window.__t.at(-1) !== s) window.__t.push(s); }).observe(t, { childList: true, characterData: true, subtree: true }); }); return p; };
 let p = await newPage();
