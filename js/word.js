@@ -569,7 +569,7 @@ async function imageOf(page, id) {
 // text comments written on the page (FreeText, made in other programs) as words of the page
 export async function withComments(tc, page) {
   const items = []; for (const a of await page.getAnnotations().catch(() => [])) {
-    const t = a.subtype === 'FreeText' && !a.hidden && a.contentsObj?.str; if (!t?.trim() || !a.rect) continue; const s = Math.min(24, Math.max(6, a.defaultAppearanceData?.fontSize || 10));
+    const t = a.subtype === 'FreeText' && !a.hidden ? a.contentsObj?.str : ''; if (!t?.trim() || !a.rect) continue; const s = Math.min(24, Math.max(6, a.defaultAppearanceData?.fontSize || 10));
     t.split(/\r\n?|\n/).forEach((str, k) => { if (str.trim()) items.push({ str, dir: 'ltr', width: Math.min(a.rect[2] - a.rect[0], str.length * s * 0.5), height: s, transform: [s, 0, 0, s, a.rect[0] + 2, a.rect[3] - s * (1 + 1.2 * k)], fontName: '', hasEOL: true }); });
   }
   return items.length ? { ...tc, items: [...tc.items, { str: '', dir: 'ltr', width: 0, height: 0, transform: [1, 0, 0, 1, 0, 0], fontName: '', hasEOL: true }, ...items] } : tc;
