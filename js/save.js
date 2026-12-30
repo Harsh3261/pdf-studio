@@ -995,7 +995,7 @@ function flattenExistingAnnots(doc, page, fields = false) {
     if (sub === '/Link' || (sub === '/Widget') !== fields) { keep.push(ref); continue; }
     if (sub === '/Popup') continue; // the pop-up window of a note: dropped with it
     if (num(a.get(N('F'))) & (2 | 32)) continue; // hidden, or not to be shown: nothing to draw
-    const stay = () => { if (!fields) { keep.push(ref); left++; } };
+    const stay = () => { if (!fields && !a.get(N('IRT'))) { keep.push(ref); left++; } }; // (an answer goes with its note)
     let ap = a.lookup(N('AP')); let nAp = ap instanceof PDFDict ? ap.get(N('N')) : null;
     let stream = nAp ? ctx.lookup(nAp) : null;
     if (stream instanceof PDFDict && !(stream instanceof PDFRawStream) && !stream.contents) { const as = a.get(N('AS')); stream = as ? ctx.lookup(stream.get(as)) : null; nAp = as ? (ap.get(N('N'))).get?.(as) : nAp; }
