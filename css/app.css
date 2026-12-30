@@ -1127,7 +1127,7 @@ body.inl-docked .pb-rest { max-height: 156px; }
 .ctrl-status .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--raised2); box-shadow: inset 0 0 0 1px var(--accent); }
 #sheet .field + datalist + .field { margin-top: 8px; } details.more > .btn.small { margin: 0 8px 8px 0; }
 .pm-row .hint, .pm-tokens .hint { margin-top: 0 !important; } .batch-job .hint { margin-top: 0 !important; } .batch-job { gap: 0 8px; }
-.home-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 345px) { .home-hero .btn { padding: 0 6px; font-size: 14px; } .tab { min-width: 0; padding: 0; font-size: 11px; flex-shrink: 1; } }
+.home-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 345px) { .home-hero .btn { padding: 0 6px; font-size: 14px; } .tab { min-width: 44px; padding: 0; font-size: 11px; flex-shrink: 1; } }
 .section.only { border-top: 0; margin-top: 0; padding-top: 0; }
 @media (max-width: 899px) { #propbar .sel[aria-label="Stamp"] { max-width: 150px; } }
 /* a finger needs 44 px (3.14.0). Only for touch: with a mouse everything keeps its size */
@@ -1141,7 +1141,7 @@ body.inl-docked .pb-rest { max-height: 156px; }
   #sheet .sw, .modal-card .sw { width: 34px; height: 34px; position: relative; } #sheet .grp:has(> .sw) { gap: 10px; } #sheet button.sw::after, .modal-card button.sw::after { content: ''; position: absolute; inset: -7px; }
   .sheet-head .ib, .ib.sm, .modal-card .ib { width: 44px; height: 44px; }
   .sheet-head { padding: 6px 4px 2px 16px; } .sheet-head h2 { padding-top: 4px; line-height: 1.15; }
-  .bar-nav { width: 36px; height: 44px; border-radius: 8px; } .bar-nav::after { content: ''; position: absolute; inset: 0 -4px; }
+  .bar-nav { width: 36px; height: 44px; border-radius: 8px; } .bar-nav::after { content: ''; position: absolute; inset: 0 -6px; }
   #propbar .tg, #propbar .btn.small, #propbar .sel, #propbar .num, #propbar .tg.big, #propbar .tg.nud, #propbar .grp .tg { min-height: 44px; max-height: 44px; }
 }
-@media (pointer: coarse) and (min-width: 521px) { #top .ib, #top .btn, .brand, .cmd-btn { min-height: 44px; } #top .ib { min-width: 44px; } }
+@media (pointer: coarse) and (min-width: 521px) { #top .ib, #top .btn, .brand, .cmd-btn { min-height: 44px; } #top .ib, .brand { min-width: 44px; } }
