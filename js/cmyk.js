@@ -3,8 +3,9 @@
 // (pdf.js's fitted print-to-screen curve), so the archive copy looks as the document looked here.
 // Converted: colours set in CMYK (k / K, or a CMYK colour space + sc / scn), CMYK colour spaces in resources (named,
 // ICC-based with 4 components, Indexed over CMYK), Separation and DeviceN colours whose alternate is CMYK (their tint
-// transform worked out for each tint used), CMYK pictures (Flate / uncompressed, and JPEG). Anything else in CMYK is
-// left as it is – PDF/A then still says why it cannot be made.
+// transform worked out for each tint used), CMYK pictures (Flate / uncompressed, and JPEG), pictures in one spot
+// colour, colour gradients, and the colour space a transparency group names (3.13.0; Adobe programs write one on every
+// page). Anything else in CMYK is left as it is – PDF/A then still says why it cannot be made.
 import { PL } from './lib.js?v=3.12.0';
 import { ops as parseOps } from './textstrip.js?v=3.12.0';
 
@@ -116,19 +117,19 @@ export async function convertCmyk(doc) {
       const fn = pdfFunction(doc, a[3]); const n = fam === 'Separation' ? 1 : (look(a[1])?.asArray?.().length || 1);
       return fn ? { kind: 'sep', n, fn } : { kind: 'other', why: 'a spot colour whose colour formula cannot be worked out here' };
     }
-    if (fam === 'Indexed' && spaceOf(a[1]).kind === 'cmyk') return { kind: 'idx', arr: c };
+    if (fam === 'Indexed') { const base = spaceOf(a[1]); if (base.kind === 'cmyk' || base.kind === 'sep') return { kind: 'idx', arr: c, base }; }
     return { kind: 'other' };
   };
   const toRgbOf = (sp, vals) => sp.kind === 'cmyk' ? cmykToRgb(...vals) : sp.kind === 'sep' ? (() => { const out = sp.fn(vals); return cmykToRgb(out[0] || 0, out[1] || 0, out[2] || 0, out[3] || 0); })() : null;
   // Indexed over CMYK: its colour table turned into RGB
   const fixIndexed = (arr) => {
-    const a = arr.asArray(), hival = look(a[2])?.asNumber?.() ?? 255, t = look(a[3]);
+    const a = arr.asArray(), base = spaceOf(a[1]), hival = look(a[2])?.asNumber?.() ?? 255, t = look(a[3]);
     let bytes = null;
     if (t instanceof PDFStream) bytes = t instanceof PDFRawStream ? PL.decodePDFRawStream(t).decode() : t.getContents();
     else if (t instanceof PDFHexString) bytes = t.asBytes(); else if (t instanceof PDFString) bytes = t.asBytes();
     if (!bytes) return false;
     const out = new Uint8Array((hival + 1) * 3);
-    for (let i = 0; i <= hival; i++) { const [r, g, b] = cmykToRgb(bytes[4 * i] / 255, bytes[4 * i + 1] / 255, bytes[4 * i + 2] / 255, bytes[4 * i + 3] / 255); out.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)], 3 * i); }
+    for (let i = 0; i <= hival; i++) { const [r, g, b] = toRgbOf(base, Array.from({ length: base.n }, (_, j) => (bytes[base.n * i + j] || 0) / 255)); out.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)], 3 * i); }
     arr.set(1, N('DeviceRGB')); arr.set(3, PDFHexString.of([...out].map(v => v.toString(16).padStart(2, '0')).join(''))); return true;
   };
   // every resource dictionary (pages, forms, patterns, Type 3 fonts, annotation looks) and every content stream
@@ -213,11 +214,46 @@ export async function convertCmyk(doc) {
       else if (sp.why) left.add(sp.why);
     }
   }
+  // ---- colour gradients, soft masks and transparency groups (3.13.0) ----
+  const hex = (u) => { let t = ''; for (const v of u) t += v.toString(16).padStart(2, '0'); return PDFHexString.of(t); };
+  const gradient = (sh) => {
+    const sp = spaceOf(sh.get(N('ColorSpace'))); if (sp.kind !== 'cmyk' && sp.kind !== 'sep') { if (sp.kind === 'idx') left.add('a colour gradient over a colour table'); return; }
+    const f = look(sh.get(N('Function'))), fns = f ? (f instanceof PDFArray ? f.asArray() : [f]).map(x => pdfFunction(doc, x)) : [];
+    if (!fns.length || fns.some(x => !x) || look(sh.get(N('ShadingType')))?.asNumber?.() === 1) { left.add('a colour gradient in a form this conversion does not read'); return; }
+    // the gradient's own colours, at 1024 steps: between two steps the print colours are mixed, not their screen colours
+    const f0 = f instanceof PDFArray ? look(f.asArray()[0]) : f, dom = look(sh.get(N('Domain'))) || look((f0 instanceof PDFStream ? f0.dict : f0).get(N('Domain')));
+    const [d0, d1] = dom instanceof PDFArray ? dom.asArray().map(v => look(v).asNumber()) : [0, 1], n = 1024, out = new Uint8Array(n * 3);
+    for (let i = 0; i < n; i++) { const t = d0 + (d1 - d0) * i / (n - 1), v = fns.length > 1 ? fns.map(g => g([t])[0]) : fns[0]([t]); toRgbOf(sp, v).forEach((c, j) => { out[i * 3 + j] = Math.round(c * 255); }); }
+    const fs = ctx.flateStream(out, { FunctionType: 0, Domain: [d0, d1], Range: [0, 1, 0, 1, 0, 1], Size: [n], BitsPerSample: 8 });
+    sh.set(N('Function'), ctx.register(fs));
+    const bg = look(sh.get(N('Background'))); if (bg instanceof PDFArray) sh.set(N('Background'), ctx.obj(toRgbOf(sp, bg.asArray().map(v => look(v).asNumber()))));
+    sh.set(N('ColorSpace'), N('DeviceRGB')); converted++;
+  };
+  const groups = [], seenD = new Set();
+  const visit = (v) => {
+    if (v instanceof PDFArray) { for (const x of v.asArray()) visit(x); return; }
+    const d = v instanceof PDFStream ? v.dict : v instanceof PDFDict ? v : null; if (!d || seenD.has(d)) return; seenD.add(d);
+    if (d.has(N('ShadingType'))) gradient(d);
+    if (nm(d.get(N('S'))) === 'Transparency' && spaceOf(d.get(N('CS'))).kind === 'cmyk') groups.push(d);
+    const bc = nm(d.get(N('S'))) === 'Luminosity' ? look(d.get(N('BC'))) : null; if (bc instanceof PDFArray && bc.size() === 4) d.set(N('BC'), ctx.obj(cmykToRgb(...bc.asArray().map(x => look(x).asNumber()))));
+    for (const [, x] of d.entries()) visit(x);
+  };
+  for (const [, obj] of [...ctx.enumerateIndirectObjects()]) visit(obj);
+  // (the space a group is mixed in: everything drawn inside it was converted above. It colours nothing by itself, so a page
+  // with no other print colour is not told that its colours changed)
+  for (const g of groups) g.set(N('CS'), N('DeviceRGB'));
   // ---- pictures in CMYK ----
   for (const [ref, obj] of [...ctx.enumerateIndirectObjects()]) {
     if (!(obj instanceof PDFStream) || nm(obj.dict.get(N('Subtype'))) !== 'Image') continue;
     const sp = spaceOf(obj.dict.get(N('ColorSpace')));
     if (sp.kind === 'idx') { if (fixIndexed(look(obj.dict.get(N('ColorSpace'))))) converted++; continue; }
+    if (sp.kind === 'sep') {
+      // one spot colour: each of its tints becomes a line of a colour table, the picture's own data stays (3.13.0)
+      const bits = look(obj.dict.get(N('BitsPerComponent')))?.asNumber?.() || 8, dc = look(obj.dict.get(N('Decode'))), [t0, t1] = dc instanceof PDFArray ? dc.asArray().map(v => look(v).asNumber()) : [0, 1];
+      if (sp.n > 1 || bits > 8 || /JPX/.test(String(obj.dict.get(N('Filter'))))) { left.add('a picture in spot colours this conversion does not read'); continue; }
+      const m = 2 ** bits, tab = new Uint8Array(m * 3); for (let i = 0; i < m; i++) toRgbOf(sp, [t0 + (t1 - t0) * i / (m - 1)]).forEach((c, j) => { tab[i * 3 + j] = Math.round(c * 255); });
+      obj.dict.set(N('ColorSpace'), ctx.obj([N('Indexed'), N('DeviceRGB'), PDFNumber.of(m - 1), hex(tab)])); obj.dict.delete(N('Decode')); converted++; continue;
+    }
     if (sp.kind !== 'cmyk') continue;
     const d = obj.dict, w = look(d.get(N('Width')))?.asNumber?.(), h = look(d.get(N('Height')))?.asNumber?.(), bpc = look(d.get(N('BitsPerComponent')))?.asNumber?.() || 8;
     const fl = look(d.get(N('Filter'))), filters = fl instanceof PDFArray ? fl.asArray().map(nm) : fl ? [nm(fl)] : [];
