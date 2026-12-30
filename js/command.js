@@ -1,7 +1,7 @@
 // Quick Command Palette (Ctrl/⌘+K) and Keyboard Shortcuts modal (?) for PDF Studio.
-import { $, el } from './lib.js?v=3.12.0';
-import { icon } from './icons.js?v=3.12.0';
-import { modal, keepTab } from './ui.js?v=3.12.0';
+import { $, el } from './lib.js?v=3.13.0';
+import { icon } from './icons.js?v=3.13.0';
+import { modal, keepTab } from './ui.js?v=3.13.0';
 
 const SYNONYMS = {
   '@ocr': 'searchable scan text reader tesseract recognise recognize read words',

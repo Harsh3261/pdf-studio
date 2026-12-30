@@ -5,8 +5,8 @@
 // ICC-based with 4 components, Indexed over CMYK), Separation and DeviceN colours whose alternate is CMYK (their tint
 // transform worked out for each tint used), pictures in CMYK and spot colours, colour gradients, and the colour space a
 // transparency group names (3.13.0; Adobe programs write one on every page). Anything else in CMYK is left as it is – PDF/A then still says why it cannot be made.
-import { PL, pdfjsLib, PDFJS_OPTS, CANVAS_MAX, bytesOf, freeCanvas } from './lib.js?v=3.12.0';
-import { ops as parseOps } from './textstrip.js?v=3.12.0';
+import { PL, pdfjsLib, PDFJS_OPTS, CANVAS_MAX, bytesOf, freeCanvas } from './lib.js?v=3.13.0';
+import { ops as parseOps } from './textstrip.js?v=3.13.0';
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 export function cmykToRgb(c, m, y, k) {
