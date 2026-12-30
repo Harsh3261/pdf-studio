@@ -3,7 +3,7 @@ import * as ScanInk from './scanink.js?v=3.12.0';
 import * as Symbols from './symbols.js?v=3.12.0';
 import * as Flow from './flow.js?v=3.12.0';
 import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.12.0';
-import { lineFam, undoDepth, forgetStep, S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.12.0';
+import { lineFam, undoDepth, forgetStep, S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, delKey, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.12.0';
 import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.12.0';
 import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.12.0';
 import { fitText, COMMENT_TYPES, TYPE_LABEL, reflowPage, objBBox } from './objects.js?v=3.12.0';
@@ -1703,13 +1703,13 @@ async function renderComments() {
         el('button', { type: 'button', class: 'btn small', text: 'Go', onclick: () => { closeSheet(); scrollToPage(r.pi, o.rect || o.quads?.[0]?.slice(4, 8).concat([]) && null); select(r.e.key, o.id); } }),
         el('button', { type: 'button', class: 'btn small danger', text: 'Delete', onclick: () => { select(r.e.key, o.id); deleteSelected(); } })));
     } else {
-      const a = r.a, k = r.e.src + '|' + a.id, del = !!S.delAnnots[k];
+      const a = r.a, k = delKey(r.e, a.id), del = !!S.delAnnots[k];
       const txt = a.contentsObj?.str || a.richText?.str || '';
       const who = a.titleObj?.str || '';
       list.append(el('div', { class: 'item' + (del ? ' deleted' : '') }, el('span', { class: 'pg', text: 'p.' + (r.pi + 1) }),
         el('div', { class: 'meta' }, el('div', { class: 't1', text: ANNOT_LABEL[a.subtype] + (who ? ' · ' + who : '') }), txt ? el('div', { class: 't2', text: txt }) : null),
         el('button', { type: 'button', class: 'btn small', text: 'Go', onclick: () => { closeSheet(); scrollToPage(r.pi, a.rect); } }),
-        el('button', { type: 'button', class: 'btn small' + (del ? '' : ' danger'), text: del ? 'Restore' : 'Delete', onclick: () => { checkpoint(); if (del) delete S.delAnnots[k]; else S.delAnnots[k] = true; emit('annots', r.e.key); renderComments(); } })));
+        el('button', { type: 'button', class: 'btn small' + (del ? '' : ' danger'), text: del ? 'Restore' : 'Delete', onclick: () => { checkpoint(); const all = rows.filter(x => x.e === r.e && x.a).map(x => x.a), take = (q) => { const kq = delKey(r.e, q.id); if (del) delete S.delAnnots[kq]; else S.delAnnots[kq] = true; for (const z of all) if (z.inReplyTo === q.id) take(z); }; take(a); /* (with the answers to it, 3.13.0) */ emit('annots', r.e.key); renderComments(); } })));
     }
   }
 }
@@ -1731,7 +1731,9 @@ async function deletePages(keys) {
 export function duplicatePages(keys) {
   checkpoint();
   const out = [];
-  for (const p of S.pages) { out.push(p); if (keys.includes(p.key)) { const c = structuredClone(p); c.key = uid('p'); c.objs.forEach(o => o.id = uid()); out.push(c); } }
+  for (const p of S.pages) { out.push(p); if (keys.includes(p.key)) { const c = structuredClone(p); c.key = uid('p'); const ids = new Map(c.objs.map(o => [o.id, uid()])); for (const o of c.objs) { o.id = ids.get(o.id); for (const [q, k] of [[o, 'below'], [o.measure, 'img']]) if (ids.has(q?.[k])) q[k] = ids.get(q[k]); } /* (3.13.0: a measure's photo too – new ones on the copy had no scale) */
+    if (c.src) { c.copy = uid('c'); for (const k of Object.keys(S.delAnnots)) { const [id, of] = k.slice(p.src.length + 1).split('~'); if (k.startsWith(p.src + '|') && (of || '') === (p.copy || '')) S.delAnnots[delKey(c, id)] = S.delAnnots[k]; } }
+    out.push(c); } }
   S.pages = out; emit('pages');
 }
 async function insertBlank() {

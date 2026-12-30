@@ -1,7 +1,8 @@
 // Page views: layout, lazy rendering, overlays (objects, search hits, selection, form widgets, text-edit boxes), zoom.
 import { solid, easeMemory, memory, pdfjsLib, svgEl, el, clamp, debounce, frame, isIOS, isTouch, freeCanvas, isPhotoPage, accentColor } from './lib.js?v=3.12.0';
 import { drawMarks } from './marks.js?v=3.12.0';
-import { S, unlessClosed, pageMeta, viewport, pageAnnots, textLines, ocrLines, srcById, effRot } from './state.js?v=3.12.0';
+import { S, unlessClosed, pageMeta, viewport, pageAnnots, delKey, textLines, ocrLines, srcById, effRot } from './state.js?v=3.12.0';
+import * as Calc from './formcalc.js?v=3.12.0';
 import { drawObj, drawCovers, ensureDefs, objBBox, RESIZABLE, setHitPad, setPageBox, setSelectedId } from './objects.js?v=3.12.0';
 const COARSE = window.matchMedia('(pointer:coarse)').matches;
 
@@ -80,7 +81,7 @@ class PageView {
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     const key = this.renderKey();
     if (this.entry.src) {
-      await syncStorage(this.entry);
+      { const annots = await pageAnnots(this.entry), F = Object.keys(S.formValues).some(k => k.startsWith(this.entry.src + '|')) && srcById(this.entry.src) ? await Calc.formOf(srcById(this.entry.src)) : null; syncStorage(this.entry, annots, F); } // (at once before drawing: two copies of a page have the same comments, each its own deletions)
       this.task = this.meta.page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE });
       // a page still blank after a moment (a heavy scan: its picture layers take seconds to unpack) says so (2.41.4)
       const busyT = !this.renderedScale ? setTimeout(() => { if (this.renderedScale || this.el.querySelector(':scope > .page-busy')) return; this.el.append(el('div', { class: 'page-busy', role: 'status', text: 'Drawing this page… (a scanned page can take a few seconds)' })); }, 900) : 0;
@@ -204,7 +205,7 @@ class PageView {
     const covered = drawCovers(this.entry.objs, this.g, this.entry.flowBlocks?.length ? 'shifted' : 'all');
     for (const o of this.entry.objs) if (!o.base) drawObj(o, this.g, this.entry, covered);
     for (const a of this.foreign || []) {
-      if (S.delAnnots[this.entry.src + '|' + a.id]) continue;
+      if (S.delAnnots[delKey(this.entry, a.id)]) continue;
       const c = a.color && a.color.length >= 3 ? `rgb(${a.color[0]},${a.color[1]},${a.color[2]})` : (a.subtype === 'Text' ? '#ffd400' : '#000'), r = a.rect;
       if (a.subtype === 'Text') {
         // the note icon (pdf.js keeps it 22 pt square at the top-left of its box)
@@ -272,7 +273,7 @@ class PageView {
     this.forms.innerHTML = '';
     // other apps' sticky notes, boxes and ellipses saved without a look of their own: pdf.js leaves them to an HTML
     // layer (or draws nothing), so they are drawn with the page's overlay instead
-    const foreign = annots.filter(a => !a.hasAppearance && !a.hidden && !a.noView && ['Text', 'Square', 'Circle'].includes(a.subtype) && a.rect);
+    const foreign = annots.filter(a => !a.hasAppearance && !a.hidden && !a.noView && !a.inReplyTo && !((a.annotationFlags || 0) & (2 | 32)) && ['Text', 'Square', 'Circle'].includes(a.subtype) && a.rect); // (an answer to a note has no icon of its own, 3.13.0)
     if (foreign.length || this.foreign?.length) { this.foreign = foreign; this.drawOverlay(); }
     this.forms.classList.toggle('off', !['hand', 'select', 'fill'].includes(V.tool));
     this.forms.classList.toggle('hand', V.tool === 'hand' || V.tool === 'select');
@@ -293,24 +294,31 @@ class PageView {
       if (a.fieldType === 'Tx') {
         const val = key in S.formValues ? S.formValues[key] : (a.fieldValue ?? '');
         const multi = a.multiLine || h > 36 * V.zoom;
-        const inp = el(multi ? 'textarea' : 'input', { class: 'fw-in', 'aria-label': a.alternativeText || a.fieldName, maxlength: a.maxLen || undefined, spellcheck: 'false' });
+        const inp = el(multi ? 'textarea' : 'input', { class: 'fw-in', 'aria-label': a.alternativeText || a.fieldName, 'data-field': a.fieldName, maxlength: a.maxLen || undefined, spellcheck: 'false', ...(a.password && !multi ? { type: 'password', autocomplete: 'off' } : {}) });
         inp.value = val;
         inp.style.fontSize = Math.max(8, Math.min(h * (multi ? 0.35 : 0.7), (a.textSize || 11) * V.zoom * (a.textSize ? 1 : 1))) + 'px';
         inp.addEventListener('focus', () => V.hooks.fieldFocus?.(inp, key));
         inp.addEventListener('input', () => V.hooks.fieldInput?.(key, inp.value));
-        inp.addEventListener('blur', () => V.hooks.fieldBlur?.(this));
+        inp.addEventListener('blur', () => V.hooks.fieldBlur?.(this, key));
         box.append(inp);
       } else if (a.fieldType === 'Btn' && (a.checkBox || a.radioButton)) {
         const b = el('button', { class: 'fw-btn', type: 'button', 'aria-label': a.alternativeText || a.fieldName });
         b.addEventListener('click', () => V.hooks.fieldToggle?.(this, a, key));
         box.append(b);
       } else if (a.fieldType === 'Ch') {
-        const sel = el('select', { class: 'fw-sel', 'aria-label': a.fieldName });
         const cur = key in S.formValues ? S.formValues[key] : a.fieldValue;
-        const curV = Array.isArray(cur) ? cur[0] : cur;
-        if (!a.options?.some(o => o.exportValue === curV)) sel.append(el('option', { value: '', text: '' }));
-        for (const o of a.options || []) { const op = el('option', { value: o.exportValue, text: o.displayValue }); if (o.exportValue === curV) op.selected = true; sel.append(op); }
-        sel.addEventListener('change', () => V.hooks.fieldChoice?.(this, key, sel.value));
+        const curV = Array.isArray(cur) ? cur[0] : cur, O = a.options || [];
+        if (a.combo && (a.fieldFlags || 0) & (1 << 18)) { // own words allowed, the list as help (3.13.0)
+          const id = `fw-${this.key}-${a.id}`, inp = el('input', { class: 'fw-in', 'aria-label': a.alternativeText || a.fieldName, 'data-field': a.fieldName, list: id, spellcheck: 'false', autocomplete: 'off' });
+          inp.value = O.find(o => o.exportValue === curV)?.displayValue ?? curV ?? ''; inp.style.fontSize = Math.max(8, Math.min(h * 0.7, (a.textSize || 11) * V.zoom)) + 'px';
+          inp.addEventListener('focus', () => V.hooks.fieldFocus?.(inp, key)); inp.addEventListener('input', () => V.hooks.fieldInput?.(key, O.find(o => o.displayValue === inp.value)?.exportValue ?? inp.value)); inp.addEventListener('blur', () => V.hooks.fieldBlur?.(this, key));
+          box.append(inp, el('datalist', { id }, ...O.map(o => el('option', { value: o.displayValue })))); this.forms.append(box); continue;
+        }
+        const many = !!a.multiSelect, has = new Set([].concat(cur ?? []));
+        const sel = el('select', { class: 'fw-sel' + (many ? ' many' : ''), 'aria-label': a.alternativeText || a.fieldName, 'data-field': a.fieldName, ...(many ? { multiple: '' } : {}) });
+        if (!many && !O.some(o => o.exportValue === curV)) sel.append(el('option', { value: '', text: '' }));
+        for (const o of O) { const op = el('option', { value: o.exportValue, text: o.displayValue }); if (many ? has.has(o.exportValue) : o.exportValue === curV) op.selected = true; sel.append(op); }
+        sel.addEventListener('change', () => V.hooks.fieldChoice?.(this, key, many ? [...sel.selectedOptions].map(o => o.value) : sel.value));
         box.append(sel);
       } else if (a.fieldType === 'Sig') {
         const b = el('button', { class: 'fw-sig', type: 'button', text: 'Sign here' });
@@ -376,9 +384,9 @@ class PageView {
 
 // Push current form values / deleted-annotation flags into pdf.js storage so the canvas reflects them.
 const touched = new Map(); // srcId -> Set(ids)
-async function syncStorage(entry) {
+export const boxOn = (a, key) => { if (!(key in S.formValues)) return !!a.fieldValue && a.fieldValue !== 'Off' && a.fieldValue === a.exportValue; const v = S.formValues[key]; return v === true || (!!v && v === a.exportValue); };
+function syncStorage(entry, annots, F) {
   const src = srcById(entry.src); if (!src) return;
-  const annots = await pageAnnots(entry);
   const st = src.pdf.annotationStorage;
   const t = touched.get(src.id) || new Set(); touched.set(src.id, t);
   for (const a of annots) {
@@ -388,17 +396,24 @@ async function syncStorage(entry) {
       if (!has && !t.has(a.id)) continue;
       t.add(a.id);
       const v = S.formValues[key];
-      if (a.fieldType === 'Tx') st.setValue(a.id, { value: has ? v : (a.fieldValue ?? '') });
-      else if (a.checkBox) st.setValue(a.id, { value: has ? !!v : (a.fieldValue && a.fieldValue !== 'Off' && a.fieldValue === a.exportValue) });
+      if (a.fieldType === 'Tx') { const t = has ? v : (a.fieldValue ?? ''), seen = a.password ? '*'.repeat(String(t).length) : Calc.shown(F, a.fieldName, t); st.setValue(a.id, { value: t, ...(seen !== t ? { formattedValue: seen } : {}) }); }
+      else if (a.checkBox) st.setValue(a.id, { value: boxOn(a, key) });
       else if (a.radioButton) st.setValue(a.id, { value: has ? v === a.buttonValue : a.fieldValue === a.buttonValue });
       else if (a.fieldType === 'Ch') st.setValue(a.id, { value: has ? v : a.fieldValue });
     } else {
-      const del = !!S.delAnnots[src.id + '|' + a.id];
+      const del = !!S.delAnnots[delKey(entry, a.id)];
       if (del || t.has(a.id)) { t.add(a.id); st.setValue(a.id, { noView: del }); }
     }
   }
 }
 
+// the boxes to type in show what the form holds now: a field that is on two pages, a total worked out (3.13.0)
+export function showValues(srcId) {
+  for (const pv of V.views.values()) if (pv.entry.src === srcId) for (const x of pv.forms.querySelectorAll('[data-field]')) {
+    const key = srcId + '|' + x.dataset.field; if (x === document.activeElement || !(key in S.formValues)) continue; const v = S.formValues[key];
+    if (x.multiple) { const on = new Set([].concat(v ?? [])); for (const o of x.options) o.selected = on.has(o.value); } else if (!x.list) x.value = v; // (own words with a list: drawn anew with the page)
+  }
+}
 // Pages come into reach (on screen, or a screen above and below): the ones on screen are drawn first, the others one after the other
 // behind them (3.7.0: all at once, the page looked at waited for five nobody saw)
 const want = new Set(); let turns = 0, cost = 0, at = [0, 0], fastTill = 0, wake = 0; // (cost: how long a page of this file takes to draw, ms)

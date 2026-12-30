@@ -3,7 +3,8 @@ import * as Measure from './measure.js?v=3.12.0';
 import * as Flow from './flow.js?v=3.12.0';
 import { safeName, $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, fmtBytes, isTouch, isIOS, edgeFor } from './lib.js?v=3.12.0';
 import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=3.12.0';
-import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll } from './viewer.js?v=3.12.0';
+import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll, boxOn, showValues } from './viewer.js?v=3.12.0';
+import * as Calc from './formcalc.js?v=3.12.0';
 import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, selectAllOnPage, deleteSelected, alignSelected, duplicateSelected, copySelected, pasteSelected, hasClipboard, reorderSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=3.12.0';
 import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
@@ -187,16 +188,18 @@ function init() {
   V.hooks.pageChanged = () => {
     updateIndicator();
   };
-  V.hooks.fieldFocus = (inp) => { editingField = null; keepVisible(inp); };
-  V.hooks.fieldInput = (key, v) => { if (editingField !== key) { checkpoint(); editingField = key; } S.formValues[key] = v; markDirty(); };
-  V.hooks.fieldBlur = (pv) => { editingField = null; rerenderSrc(pv.entry.src); };
+  V.hooks.fieldFocus = (inp, key) => { editingField = null; const src = srcById(key.split('|')[0]); if (src) Calc.formOf(src); keepVisible(inp); };
+  // what follows from a value (3.13.0): the form's own totals, the same field elsewhere, and a word where the form does more than can be done here
+  const told = new WeakSet(), follow = (key, typing) => { const [sid] = key.split('|'), src = srcById(sid); Calc.follow(sid, typing && key.slice(sid.length + 1)).then(async (did) => { if (src !== srcById(sid)) return; showValues(sid); if (did.length && !typing) rerenderSrc(sid); const hand = typing || told.has(src) ? [] : Calc.byHand(await Calc.formOf(src)); if (hand.length) { told.add(src); toast(Calc.handNote(hand), true); } }); };
+  V.hooks.fieldInput = (key, v) => { if (editingField !== key) { checkpoint(); editingField = key; } S.formValues[key] = v; markDirty(); follow(key, true); };
+  V.hooks.fieldBlur = (pv, key) => { const was = editingField; editingField = null; rerenderSrc(pv.entry.src); if (was) follow(key); };
   V.hooks.fieldToggle = (pv, a, key) => {
     checkpoint();
-    if (a.checkBox) { const cur = key in S.formValues ? S.formValues[key] : (!!a.fieldValue && a.fieldValue !== 'Off' && a.fieldValue === a.exportValue); S.formValues[key] = !cur; }
+    if (a.checkBox) S.formValues[key] = boxOn(a, key) ? 'Off' : a.exportValue; // (its own value, 3.13.0: boxes of one name can stand for different answers)
     else { const cur = key in S.formValues ? S.formValues[key] : a.fieldValue; S.formValues[key] = (cur === a.buttonValue && !a.noToggleToOff) ? 'Off' : a.buttonValue; }
-    markDirty(); rerenderSrc(pv.entry.src);
+    markDirty(); rerenderSrc(pv.entry.src); follow(key);
   };
-  V.hooks.fieldChoice = (pv, key, v) => { checkpoint(); S.formValues[key] = v; markDirty(); rerenderSrc(pv.entry.src); };
+  V.hooks.fieldChoice = (pv, key, v) => { checkpoint(); S.formValues[key] = v; markDirty(); rerenderSrc(pv.entry.src); follow(key); };
   V.hooks.sigField = (pv, rect) => Panels.signInto(pv, rect);
   V.hooks.editLine = (pv, L) => Panels.editLine(pv, L);
   V.hooks.findBoxes = (pv) => { Panels.findBoxes(pv).catch(() => { }); };
@@ -385,7 +388,7 @@ async function checkUpdate() {
   } catch { /* offline: keep running the cached release */ }
 }
 
-function rerenderSrc(src) { for (const pv of V.views.values()) if (pv.entry.src === src && pv.visible) pv.render(true); }
+function rerenderSrc(src) { for (const pv of V.views.values()) if (pv.entry.src === src) { if (pv.visible) pv.render(true); else pv.renderedKey = ''; } } // (one drawn ahead is drawn anew when it comes on screen, 3.13.0)
 function markDirty() { S.dirty = true; updateChrome(); }
 
 async function onModelChange(kind, key) {

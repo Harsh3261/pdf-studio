@@ -628,6 +628,8 @@ export function lineSpans(L, a, b) {
   return one;
 }
 
+// a comment of the file deleted here: kept with the file, for a duplicated page with that copy (3.13.0)
+export const delKey = (e, id) => e.src + '|' + id + (e.copy ? '~' + e.copy : '');
 // Existing annotations (from the file) per page.
 const annCache = new Map();
 export function pageAnnots(entry) {
