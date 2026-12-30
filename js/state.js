@@ -317,7 +317,8 @@ export async function addSource(bytes, name, askPassword) {
   // the app stays smooth (2.46.3: this full read came first and was most of the wait – 0.9 of 1.2 s for a 9 MB manual,
   // about 4 s on a phone). What needs the answer waits for it: sourcesChecked().
   src.checked = new Promise((res) => setTimeout(res, 0)).then(() => PL.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, parseSpeed: 150 }))
-    .then((d) => { src.encrypted = d.isEncrypted; }, () => { src.encrypted = 'unparsable'; /* pdf.js may still render it; saving will say */ });
+    .then((d) => { if (!d.isEncrypted && d.getPages().length < pdf.numPages) throw new Error('page list'); src.encrypted = d.isEncrypted; }) // (3.13.0: the page list too – a file that leaves out what kind of thing its pages are was opened, edited, and could not be saved)
+    .catch(() => { src.encrypted = 'unparsable'; /* pdf.js may still render it; saving will say */ });
   S.sources.push(src);
   return src;
 }

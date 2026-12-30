@@ -550,16 +550,20 @@ async function applyFormValues(doc, srcId, warn) {
   try { if (form.hasXFA()) form.deleteXFA(); } catch { }
   await drawLooks(doc, form, warn); for (const f of after) f();
 }
-// field by field: one that Helvetica cannot write (≥, Ω, ł…) is drawn with a font that can, and never holds up the others
+// field by field (3.13.0): one that Helvetica cannot write (≥, Ω, ł…) is drawn with a font that can, and never holds up the others – they kept
+// their old words, and a flattened copy had nothing else
 async function drawLooks(doc, form, warn) {
-  let uni = null; const failed = [];
+  const kept = new Map(), failed = [], fontFor = async (text) => { // the first font that has every letter, else the one that lacks the fewest
+    let best = null; for (const name of ['LiberationSans-Regular', 'DejaVuSans']) { if (!kept.has(name)) { doc.registerFontkit(await fontkit()); kept.set(name, await doc.embedFont(await fontFile(name, '.ttf'), { subset: true })); }
+      const font = kept.get(name), fk = font.embedder?.font, miss = [...new Set(text)].filter(c => c > ' ' && fk && !fk.hasGlyphForCodePoint(c.codePointAt(0))); if (!best || miss.length < best.miss.length) best = { font, miss }; if (!miss.length) break; }
+    return best; };
   for (const f of form.getFields()) {
     if (!f.needsAppearancesUpdate?.() && !form.fieldIsDirty(f.ref)) continue;
     try { f.defaultUpdateAppearances(form.getDefaultFont()); }
-    catch { try { if (!uni) { doc.registerFontkit(await fontkit()); uni = await doc.embedFont(await fontFile('LiberationSans-Regular', '.ttf'), { subset: true }); } f.updateAppearances(uni); } catch (e) { failed.push(f.getName()); } }
+    catch { try { const t = f instanceof PL.PDFTextField ? f.getText() || '' : f instanceof PL.PDFDropdown || f instanceof PL.PDFOptionList ? [...f.getOptions(), ...f.getSelected()].join('') : '', { font, miss } = await fontFor(t); f.updateAppearances(font); if (miss.length) failed.push(`“${f.getName()}” (${miss.slice(0, 8).join(' ')})`); } catch (e) { console.warn(e); failed.push(`“${f.getName()}”`); } }
     form.dirtyFields?.delete?.(f.ref);
   }
-  if (failed.length) { form.acroForm.dict.set(N('NeedAppearances'), PL.PDFBool.True); warn(`What was typed in ${failed.slice(0, 3).map(n => `“${n}”`).join(', ')}${failed.length > 3 ? '…' : ''} holds letters that could not be drawn: a flattened copy or a PDF/A shows the old words there.`); }
+  if (failed.length) { form.acroForm.dict.set(N('NeedAppearances'), PL.PDFBool.True); warn(`Some letters typed in ${failed.slice(0, 4).join(', ')}${failed.length > 4 ? '…' : ''} are in none of the fonts for form fields. Most readers draw them themselves; a flattened copy or a PDF/A shows boxes there – use Add text for those words.`); }
 }
 // pdf-lib's getPages() is cached and goes stale after removePage(), so walk the real page tree.
 function pageLeaves(doc) {

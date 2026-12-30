@@ -19,6 +19,7 @@ let timer = 0, written = new Set(), docId = null, busyNow = false, again = false
 // how much work the copy holds: undo steps, pages not from a file (scans, photos), things placed on pages, form entries
 const work = () => baseEdits + undoDepth() + S.pages.reduce((n, e) => n + (e.objs?.length || 0) + (e.src ? 0 : 1) + (e.rot ? 1 : 0), 0) + Object.keys(S.formValues || {}).length;
 const state = () => ({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo });
+export const docKey = () => docId; // (tells one document from the next: recent.js)
 // a new document: its copy starts afresh
 export function begin() { clear(); pagesKept = 0; oldCopy = false; docId = Math.random().toString(36).slice(2); written = new Set(); baseEdits = 0; hold(docId); }
 // a change: kept a moment later (several changes in a row: once)

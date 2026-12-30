@@ -1217,6 +1217,7 @@ export async function insertFiles(files, at, fresh) {
           if (gone()) return;
           src = await openRepaired(bytes, f.name, e); // damaged: rebuilt here, then opened
         }
+        if (!src.count) { drop(src); throw new Error('it has no pages'); }
         if (gone()) { drop(src); return; }
         src.checked.then(() => { if (src.encrypted === 'unparsable') repairForSaving(src, f.name); }); // opens, but could not be written back (checked after the pages show, 2.46.3)
         if (again && !src.repaired) { S.marks = again.marks; const what = [['hf', 'header and footer'], ['wm', 'watermark'], ['ctrl', 'document control line']].filter(([k]) => again.marks[k]).map(x => x[1]); setTimeout(() => toast(`The ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0]} of this file can still be changed or removed – Pages.`), 700); }

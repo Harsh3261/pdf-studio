@@ -4,6 +4,7 @@
 import { el, $, pdfjsLib, PDFJS_OPTS, idbTx, idbReq } from './lib.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
 import { toast } from './ui.js?v=3.12.0';
+import { docKey } from './recover.js?v=3.12.0';
 
 const MAX = 8, MAX_FILE = 60e6, MAX_TOTAL = 200e6, OFF = 'pdfstudio.recent.off';
 export const recentOn = () => { try { return localStorage.getItem(OFF) !== '1'; } catch { return true; } };
@@ -16,17 +17,19 @@ export async function clear() { await tx('readwrite', st => req(st.clear())); }
 // remember a PDF (bytes) under its name; newest first, at most MAX files / MAX_TOTAL bytes
 // one at a time, and the start screen waits for the last one (else the file just opened could be missing from it)
 let chain = Promise.resolve();
-export function remember(...a) { chain = chain.then(() => rememberNow(...a)); return chain; }
-async function rememberNow(bytes, name, pages, pdf) {
+// → whether the file is really kept now (3.13.0: the panel said so without knowing); its small picture is made after that
+export function remember(bytes, name, pages, pdf, work = false) { const key = docKey(); return new Promise((res) => { chain = chain.then(() => rememberNow(res, bytes, name, pages, pdf, work && key, key)).catch(() => { }).then(() => res(false)); }); }
+const same = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };
+async function rememberNow(kept, bytes, name, pages, pdf, work, key) { // work: made here, by the document with this key – not replaced by another file of the same name (3.13.0: opening the original again put it over the edited copy)
   if (!recentOn() || !bytes || bytes.length > MAX_FILE || !/\.pdf$/i.test(name)) return;
   try {
-    const id = name.toLowerCase();
+    let id = name.toLowerCase(), prev = null; const base = name;
     // plain bytes, not a Blob: Safari cannot store Blobs in private browsing (nor do some WebKit builds)
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    const prev = await get(id).catch(() => null);
-    const entry = { id, name, size: bytes.length, pages: pages || prev?.pages || 0, when: Date.now(), data, thumb: prev?.thumb || '' };
+    for (let n = 2; ; n++) { prev = await get(id).catch(() => null); if (!prev?.work || prev.work === work) break; if (!work && same(prev.data, data)) { work = key; break; } if (n > 50) break; name = base.replace(/\.pdf$/i, ` (${n})$&`); id = name.toLowerCase(); } // (the kept copy itself, opened again: this document goes on with it)
+    const entry = { id, ...(work ? { work } : {}), name, size: bytes.length, pages: pages || prev?.pages || 0, when: Date.now(), data, thumb: prev?.thumb || '' };
     await tx('readwrite', st => req(st.put(entry)));
-    failed = false;
+    failed = false; kept(true);
     const all = await list(); let total = 0;
     for (const [i, r] of all.entries()) { total += r.size; if (i >= MAX || total > MAX_TOTAL) await remove(r.id); }
     let thumb = '';
