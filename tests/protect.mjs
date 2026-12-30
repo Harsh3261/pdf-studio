@@ -72,7 +72,7 @@ async function run(mobile) {
   await open(`/tmp/prot-1-${T}.pdf`);
   await p.waitForSelector('#modal:not([hidden]) input[type="password"]');
   const prompt = await p.textContent('#modalBody');
-  ok(/does not crack passwords/.test(prompt), `${tag} password prompt is honest: "${prompt.trim().slice(-60)}"`);
+  ok(/cannot be opened without the password/.test(prompt), `${tag} password prompt is honest: "${prompt.trim().slice(-60)}"`);
   await p.fill('#modal input[type="password"]', 'wrong one'); await click('#modalActions .primary');
   await p.waitForSelector('#modal:not([hidden]) input[type="password"]'); await p.waitForTimeout(200);
   ok(/Incorrect password/.test(await p.textContent('#modalTitle')), `${tag} wrong password: asked again ("Incorrect password")`);

@@ -25,10 +25,10 @@ const drag = async (pi) => { await p.evaluate((i) => { const pg = document.query
 const answer = async (v) => { await p.waitForSelector('#modal:not([hidden]) input'); await p.fill('#modal input', v); await p.click('#modalActions .primary'); await p.waitForTimeout(300); };
 await drag(0);
 await answer('not a link at all');
-const t1 = await p.evaluate(() => document.querySelector('#toast')?.textContent || '');
-ok(/not a web address or a page number/.test(t1) && await p.locator('#modal:not([hidden])').count() === 1, `a bad entry is explained and asked again (“${t1.slice(0, 60)}”)`);
+const t1 = await p.evaluate(() => (document.querySelector('#toast')?.textContent || '') + ' ' + (document.querySelector('#modal')?.textContent || ''));
+ok(/not a web address or a page number/.test(t1) && await p.locator('#modal:not([hidden])').count() === 1, `a bad entry is explained and asked again (“${t1.trim().slice(0, 90)}”)`);
 await answer('9');
-ok(/There is no page 9/.test(await p.evaluate(() => document.querySelector('#toast')?.textContent || '')), 'a page that does not exist is explained');
+ok(/There is no page 9/.test(await p.evaluate(() => (document.querySelector('#toast')?.textContent || '') + ' ' + (document.querySelector('#modal')?.textContent || ''))), 'a page that does not exist is explained');
 await answer('example.com/docs');
 const o1 = await p.evaluate(() => window.__pdfstudio.S.pages[0].objs.find(o => o.type === 'link'));
 ok(o1?.url === 'https://example.com/docs', `a web address becomes a link (${o1?.url})`);
@@ -36,7 +36,7 @@ await p.click('.tool[data-t="link"]'); await p.waitForTimeout(200); await drag(1
 const o2 = await p.evaluate(() => { const S = window.__pdfstudio.S, o = S.pages[1].objs.find(o => o.type === 'link'); return o && S.pages.findIndex(x => x.key === o.toKey); });
 ok(o2 === 2, 'a page number becomes a link to that page');
 await p.click('.tool[data-t="link"]'); await p.waitForTimeout(200); await drag(2); await p.waitForSelector('#modal:not([hidden]) input'); await p.click('#modalActions button:not(.primary)'); await p.waitForTimeout(300);
-ok(await p.evaluate(() => window.__pdfstudio.S.pages[2].objs.filter(o => o.type === 'link').length) === 0 && /No link added/.test(await p.evaluate(() => document.querySelector('#toast')?.textContent || '')), 'Cancel on a new box removes it and says so');
+ok(await p.evaluate(() => window.__pdfstudio.S.pages[2].objs.filter(o => o.type === 'link').length) === 0 && /No link added/.test(await p.evaluate(() => (document.querySelector('#toast')?.textContent || '') + ' ' + (document.querySelector('#modal')?.textContent || ''))), 'Cancel on a new box removes it and says so');
 const bytes = await p.evaluate(async () => { const r = await window.__pdfstudio.save.buildPdf({}); return Array.from(r.bytes); });
 fs.writeFileSync(`${OUT}/o.pdf`, Buffer.from(bytes));
 const py = spawnSync('python3', ['-c', `

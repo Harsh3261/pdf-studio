@@ -290,10 +290,11 @@ export const pictureOf = (e) => { const o = e.objs?.find(x => x.base && x.type =
 export function historyAssets() { const ids = new Set(); for (const s of [...undoStack, ...redoStack]) for (const e of s.pages) { for (const o of e.objs || []) if (o.asset) ids.add(o.asset); if (e.look?.src) ids.add(e.look.src); if (e.look?.frame) ids.add(e.look.frame.id); } return ids; }
 function restore(s) { S.pages = s.pages; S.formValues = s.formValues; S.delAnnots = s.delAnnots; S.marks = s.marks || {}; S.bookmarks = s.bookmarks; S.bmEdited = !!s.bmEdited; S.docInfo = s.docInfo || null; emit('all'); }
 // words read by the app itself are no step of the user's: they stay with their page (3.14.0: any Undo took them away, and the saved scan could not be searched)
-function withWords(s) { const had = new Map(S.pages.map(e => [e.key, e])); for (const e of s.pages) { const w = had.get(e.key); if (w && !e.ocr && (w.ocr ? w.ocr.auto : w.ocrTried) && pictureOf(w) === pictureOf(e)) { if (w.ocr) e.ocr = structuredClone(w.ocr); e.ocrTried = true; } } return s; }
+function withWords(s) { const had = new Map(S.pages.map(e => [e.key, e])); for (const e of s.pages) { const w = had.get(e.key); if (w && !e.ocr && (w.ocr ? w.ocr.auto : w.ocrTried) && pictureOf(w) === pictureOf(e)) { if (w.ocr) e.ocr = w.ocr; e.ocrTried = true; } } return s; }
 // Every Undo / Redo must visibly do something: steps recorded by an action that then changed nothing (a tap that drew
 // nothing, a value set to what it was) are skipped.
-const sameAs = (a, b) => { const k = (x) => JSON.stringify(x, (_, v) => v instanceof Map ? ['M', [...v]] : v instanceof Set ? ['S', [...v]] : ArrayBuffer.isView(v) ? ['U', v.length] : v); return k(a) === k(b); };
+// (a page's properties compared in one order: a copied step holds them in another)
+const sameAs = (a, b) => { const k = (x) => JSON.stringify(x, (_, v) => v instanceof Map ? ['M', [...v]] : v instanceof Set ? ['S', [...v]] : ArrayBuffer.isView(v) ? ['U', v.length] : v?.objs && v.key ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v); return k(a) === k(b); };
 function step(from, to) {
   const now = snap();
   while (from.length && sameAs(withWords(from.at(-1)), now)) from.pop();

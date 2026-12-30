@@ -1102,7 +1102,7 @@ body.inl-docked .pb-rest { max-height: 156px; }
 .notice { display: flex; align-items: flex-start; gap: 6px; padding: 10px 4px 10px 14px; border-radius: 10px; border: 1px solid var(--err-line); background: var(--err-bg); color: var(--err-fg); font-size: 14px; line-height: 1.4; font-weight: 500; box-shadow: 0 8px 26px rgba(0, 0, 0, .35); overflow-wrap: anywhere; }
 .notice span { flex: 1; min-width: 0; padding: 6px 0; } .notice .ib { width: 44px; height: 44px; margin: -6px 0; color: inherit; } .notice .ib:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
 .ask-wrong { margin: 0; color: var(--danger); font-size: 13.5px; } .field[aria-invalid="true"] { border-color: var(--danger); }
-#sheetTitle:focus:not(:focus-visible) { outline: none; }
+#sheetTitle:focus { outline: none; } /* (only a place for screen readers and the Tab key to start from: nothing to press) */
 .modal-card { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; } @media (max-height: 480px) { #modal { padding: 8px; } .modal-card { padding: 14px 16px; } .modal-actions { margin-top: 12px; } } /* (a phone on its side: the buttons were under the edge) */
 /* the look (3.14.0): one lacquered wine with light on it instead of a flat black; Bodoni a little heavier under 30 px, so its thin strokes do not fade; every tool on a small satin tile in the foil's own color */
 .tool-group h2, .sheet-head h2, .modal-card h3, .tray-h, .bname { font-weight: 500; font-variation-settings: 'opsz' 16; }
@@ -1117,7 +1117,7 @@ body.inl-docked .pb-rest { max-height: 156px; }
 /* the phone's top bar with a document: room for its name (another file is opened from the search or the start screen) */
 @media (max-width: 520px) { body.has-doc #btnOpen { display: none; } }
 @media (max-width: 899px) { body.has-doc .bname, body.has-doc .cmd-btn kbd { display: none; } }
-@media (min-width: 900px) and (max-width: 1499px) { body.sheet-open .tile .tl { grid-row: 1 / span 2; align-self: center; } }
+@media (min-width: 900px) and (max-width: 1499px) { body.sheet-open .tile .ti { grid-area: 1 / 1 / span 2; } body.sheet-open .tile .tl { grid-area: 1 / 2 / span 2; align-self: center; } }
 /* panels: things that lay against each other get room, sliders take the width there is, a chosen status can be seen */
 #sheet :not(.pm-grid, .row, .pm-row) > .field + .field, #sheet .btn.wide + .btn.wide, .modal-card .btn.wide + .btn.wide { margin-top: 8px; }
 #sheet .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; } #sheet .grp .grp, #sheet .row .grp { margin: 0; }
