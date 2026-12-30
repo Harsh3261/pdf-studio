@@ -71,9 +71,11 @@ addEventListener('click', (e) => {
   if (lastOnce && t - lastOnce.t < 500 && Math.hypot(x - lastOnce.x, y - lastOnce.y) < 40) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   lastOnce = { t, x, y };
 }, true);
+let toastSeen = Infinity; const hideToast = () => { const t = $('#toast'); clearTimeout(tt); toastSeen = Infinity; t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); };
+addEventListener('pointerdown', () => { if (performance.now() > toastSeen) hideToast(); }, true); // (a long message stays to be read, but gives way as soon as the work goes on, 3.14.0)
 export function toast(msg, err, small) { // (small, 3.10.0: a word in passing, one line above the bar)
   const t = $('#toast'); t.setAttribute('aria-live', err ? 'assertive' : 'polite'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.toggle('small', !!small && !err); t.classList.add('on');
-  clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); }, Math.min(16000, Math.max(err ? 5200 : 2600, 1200 + String(msg).length * 60)));
+  const least = err ? 5200 : 2600; clearTimeout(tt); tt = setTimeout(hideToast, Math.min(16000, Math.max(least, 1200 + String(msg).length * 60))); toastSeen = performance.now() + least;
 } // (once faded, its text goes too: an old message is not left on the page to be read later)
 // a message about the document just closed does not stay up over the next one
 export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) { t.classList.remove('on'); t.textContent = ''; } }
