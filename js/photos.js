@@ -1,13 +1,13 @@
 // Photos to PDF (3.12.0: its own file). Many photos at once: each is opened once, made ready with its small picture, and let go before the next, so
 // a hundred photos need little more memory than one. A count and Stop while it works; what was read when stopped is kept.
 // The pages are the photos as taken, or – Clean scan – each page found, straightened and cleaned like a page scanned with the camera.
-import { $, el, uid, fmtBytes, freeCanvas, isIOS } from './lib.js?v=3.13.0';
-import { S, emit, checkpoint } from './state.js?v=3.13.0';
-import { openSheet, closeSheet, sheetOpen, toast, busy, stoppable, isStopped, seg } from './ui.js?v=3.13.0';
-import { icon } from './icons.js?v=3.13.0';
-import { fileToAsset, startDoc, showEmpty, updateChrome } from './app.js?v=3.13.0';
-import { insertIndex } from './panels.js?v=3.13.0';
-import * as Remote from './remote.js?v=3.13.0';
+import { $, el, uid, fmtBytes, freeCanvas, isIOS } from './lib.js?v=3.13.1';
+import { S, emit, checkpoint } from './state.js?v=3.13.1';
+import { openSheet, closeSheet, sheetOpen, toast, busy, stoppable, isStopped, seg } from './ui.js?v=3.13.1';
+import { icon } from './icons.js?v=3.13.1';
+import { fileToAsset, startDoc, showEmpty, updateChrome } from './app.js?v=3.13.1';
+import { insertIndex } from './panels.js?v=3.13.1';
+import * as Remote from './remote.js?v=3.13.1';
 
 const st = { list: [], size: 'letter', margin: 'small', quality: 'high', look: 'photo', order: 'picked' };
 const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
@@ -79,7 +79,7 @@ export function openPhotos(pick) {
       if (st.look === 'scan') {
         opts.append(el('p', { class: 'hint', text: 'Each page is found in its photo, straightened and cleaned. You can change any page later with Pages, then Adjust scan.' }));
         const spot = el('div'); opts.append(spot);
-        import('./scan.js?v=3.13.0').then(async (Scan) => {
+        import('./scan.js?v=3.13.1').then(async (Scan) => {
           const look = Scan.lookControls({ change: () => { }, chip: 'tg', simple: true, tiles: true }); spot.replaceWith(look);
           let last = null; paint = async () => { const a = st.list[0]?.a; if (!a || a.id === last) return; last = a.id; try { const im = await Scan.quickFlat(a); if (im && last === a.id) look.paint(im); } catch (e) { console.warn(e); } }; paint();
         });
@@ -132,7 +132,7 @@ async function createPages() {
 
 // each photo as a scanned page: added one by one, so what is done is kept (and offered back) whatever happens
 async function createScans() {
-  const list = [...st.list], n = list.length; if (!n) return; const Scan = await import('./scan.js?v=3.13.0'); let done = 0, whole = 0, err = null, stopped = false;
+  const list = [...st.list], n = list.length; if (!n) return; const Scan = await import('./scan.js?v=3.13.1'); let done = 0, whole = 0, err = null, stopped = false;
   if (n > 1) stoppable(`Cleaning page 1 of ${n}…`); else busy('Cleaning the page…');
   try {
     for (const p of list) { busy(n > 1 ? `Cleaning page ${done + 1} of ${n}…` : 'Cleaning the page…', n > 1 ? done / n : null); await new Promise(r => setTimeout(r, isIOS ? 160 : 16)); const r = await Scan.scanPhoto(p.a, { undo: !done }); if (!r.found) whole++; letGo(p); done++; }
