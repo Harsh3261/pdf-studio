@@ -5,7 +5,7 @@ import { makeZip } from './lib.js?v=3.12.0';
 import { readZip } from './word.js?v=3.12.0';
 
 const esc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const colName = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+export const colName = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 // styles: 0 normal, 1 bold header (grey fill), 2 PASS (green text), 3 FAIL (red bold, pink fill), 4 bold, 5 wrap
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="0.000"/><numFmt numFmtId="166" formatCode="0.0000"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><color rgb="FF1A7F37"/><b/><sz val="11"/><name val="Calibri"/></font><font><color rgb="FFC62828"/><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8E8EE"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDE7E7"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFB0B0B8"/></left><right style="thin"><color rgb="FFB0B0B8"/></right><top style="thin"><color rgb="FFB0B0B8"/></top><bottom style="thin"><color rgb="FFB0B0B8"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="12"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/><xf fontId="2" borderId="1" applyFont="1" applyBorder="1"/><xf fontId="3" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/><xf fontId="1" applyFont="1"/><xf borderId="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="2" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="166" applyNumberFormat="1"/><xf numFmtId="9" applyNumberFormat="1"/><xf numFmtId="10" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
@@ -57,22 +57,22 @@ export async function readXlsx(bytes) {
   const xml = async (n) => { const g = z.get(n); return g ? dp.parseFromString(dec.decode(await g()), 'application/xml') : null; };
   const shared = [];
   const ss = await xml('xl/sharedStrings.xml');
-  if (ss) for (const si of ss.getElementsByTagName('si')) shared.push([...si.getElementsByTagName('t')].map(t => t.textContent).join(''));
+  if (ss) for (const si of ss.getElementsByTagNameNS('*', 'si')) shared.push([...si.getElementsByTagNameNS('*', 't')].filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
   // the first sheet in the workbook's order
   let path = 'xl/worksheets/sheet1.xml';
   const wb = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels');
-  const first = wb?.getElementsByTagName('sheet')[0], rid = first?.getAttribute('r:id') || first?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+  const first = wb?.getElementsByTagNameNS('*', 'sheet')[0], rid = first?.getAttribute('r:id') || first?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
   if (rid && rels) { const r = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid); if (r) path = 'xl/' + r.getAttribute('Target').replace(/^\/?xl\//, ''); }
   const sh = await xml(path); if (!sh) throw new Error('the spreadsheet has no worksheet');
   const rows = [];
-  for (const row of sh.getElementsByTagName('row')) {
+  for (const row of sh.getElementsByTagNameNS('*', 'row')) {
     const r = +row.getAttribute('r') - 1, out = [];
-    for (const c of row.getElementsByTagName('c')) {
+    for (const c of row.getElementsByTagNameNS('*', 'c')) {
       const ref = c.getAttribute('r') || '', col = ref.replace(/\d+/g, '').split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
-      const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0]?.textContent;
+      const t = c.getAttribute('t'), v = c.getElementsByTagNameNS('*', 'v')[0]?.textContent;
       let val = '';
       if (t === 's') val = shared[+v] ?? '';
-      else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
+      else if (t === 'inlineStr') val = [...c.getElementsByTagNameNS('*', 't')].map(x => x.textContent).join('');
       else if (t === 'str' || t === 'e') val = v ?? '';
       else if (t === 'b') val = v === '1' ? 'TRUE' : 'FALSE';
       else val = v == null ? '' : isFinite(+v) ? +v : v;
@@ -81,6 +81,11 @@ export async function readXlsx(bytes) {
     rows[r >= 0 ? r : rows.length] = Array.from(out, x => x ?? '');
   }
   return Array.from(rows, x => x || []);
+}
+// a .csv as text: UTF-8, or what Excel itself writes on Windows (its own code page, or “Unicode text”) – Ø ± ° came out as �
+export function csvText(u8) {
+  if (u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8); if (u8[0] === 0xFE && u8[1] === 0xFF) return new TextDecoder('utf-16be').decode(u8);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch { return new TextDecoder('windows-1252').decode(u8); }
 }
 export function readCsv(text, { raw = false } = {}) {
   text = text.replace(/^﻿/, '');
