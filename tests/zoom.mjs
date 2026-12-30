@@ -98,7 +98,7 @@ const PAGE_JS = `window.__reg = {
 async function chromeEngine(mobile) {
   const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-  const ctx = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
+  const ctx = await b.newContext({ bypassCSP: true, viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   const cdp = mobile ? await ctx.newCDPSession(p) : null;
   await p.goto(BASE); await p.waitForSelector('.tile');

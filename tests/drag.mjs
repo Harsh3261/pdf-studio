@@ -6,7 +6,7 @@ const results = []; const ok = (c, m) => { results.push(!!c); console.log((c ? '
 async function run(mobile, flow) {
   const tag = `[${mobile ? 'phone touch' : 'desktop'} · ${flow}]`;
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-  const ctx = await b.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, acceptDownloads: true, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
+  const ctx = await b.newContext({ bypassCSP: true, viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, acceptDownloads: true, ...(mobile ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : {}) });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   const cdp = mobile ? await ctx.newCDPSession(p) : null;
   await p.goto(BASE); await p.waitForSelector('.tile');

@@ -26,6 +26,7 @@ async function takenAt(f) {
 }
 const sortBy = { picked: (a, b) => a.seq - b.seq, old: (a, b) => a.taken - b.taken || a.seq - b.seq, new: (a, b) => b.taken - a.taken || b.seq - a.seq };
 
+export const photosPicked = () => st.list.length;
 export async function photosAdd(files, opts = {}) {
   const imgs = [...files].filter(isPhoto), n = imgs.length;
   if (!n) { toast('Those files are not photos.', true); return; }

@@ -268,7 +268,9 @@ export const S = {
 
 // ---------- history ----------
 const undoStack = [], redoStack = [];
-const snap = () => structuredClone({ pages: S.pages, formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo });
+// (the words read from a page are replaced as a whole, never changed in place: every step holds the same ones – copied, 150 steps of a long scan filled the memory, 3.14.0)
+const pageCopy = (e) => { if (!e.ocr) return structuredClone(e); const { ocr, ...rest } = e; return { ...structuredClone(rest), ocr }; };
+const snap = () => ({ pages: S.pages.map(pageCopy), ...structuredClone({ formValues: S.formValues, delAnnots: S.delAnnots, marks: S.marks, bookmarks: S.bookmarks, bmEdited: S.bmEdited, docInfo: S.docInfo }) });
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 export const offChange = (fn) => listeners.delete(fn);

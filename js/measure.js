@@ -4,7 +4,7 @@
 // each time it is drawn, so moving the reference ends or changing its length updates every measure on that photo.
 // The scale is kept per photo (per page for a PDF page). Values are only as good as the reference, and only true for
 // features in the same plane as it – the app says so where the scale is set.
-import { el, svgEl } from './lib.js?v=3.13.1';
+import { el, svgEl, setting } from './lib.js?v=3.13.1';
 import { S, checkpoint, emit } from './state.js?v=3.13.1';
 import { openSheet, closeSheet, toast, seg } from './ui.js?v=3.13.1';
 
@@ -73,7 +73,7 @@ export function drawSvg(o, root, entry, widthOf) {
 
 // ---------- the reference sheet: how long is that line in reality ----------
 export function openReference(o, entry, { fresh = false } = {}) {
-  let unit = o.measure.unit || localStorage.getItem('pdfstudio.measureUnit') || 'mm', done = false;
+  let unit = o.measure.unit || setting('pdfstudio.measureUnit') || 'mm', done = false;
   openSheet(fresh ? 'Set the scale' : 'Reference length', (b) => {
     b.append(el('p', { class: 'hint', text: 'The line you drew is the reference: type its real length.' }));
     const inp = el('input', { class: 'field big-in', inputmode: 'decimal', 'aria-label': 'Real length', 'data-measure': 'len', placeholder: unit === 'in' ? 'e.g. 1.000' : 'e.g. 25.0', autocomplete: 'off' });
@@ -126,7 +126,7 @@ export function finish(pv, entry, d, big) {
   const look = { color: P.line.color, edge: '#1a1a1a', width: 2, opacity: 1, arrow: false, ...(d.rot ? { rot: d.rot } : {}) };
   if (!scaleOf(entry, img)) {
     const old = refOf(entry, img); if (old) entry.objs.splice(entry.objs.indexOf(old), 1); // (one with no length yet)
-    const o = addObj(entry, { type: 'line', pts, ...look, measure: { ref: true, img, len: 0, unit: localStorage.getItem('pdfstudio.measureUnit') || 'mm' } }, true);
+    const o = addObj(entry, { type: 'line', pts, ...look, measure: { ref: true, img, len: 0, unit: setting('pdfstudio.measureUnit') || 'mm' } }, true);
     openReference(o, entry, { fresh: true });
   } else addObj(entry, { type: 'line', pts, ...look, measure: { img } }, true);
 }

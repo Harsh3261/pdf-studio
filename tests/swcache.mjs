@@ -29,7 +29,7 @@ const settle = async (want) => { for (let i = 0; i < 120; i++) { const s = await
 await p.goto(BASE); await p.waitForSelector('.tile');
 await p.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 30000 });
 await p.reload(); await p.waitForSelector('.tile'); // controlled by A's worker now; it fills the cache in the background
-const nA = (fs.readFileSync(A + '/sw.js', 'utf8').match(/const HASH = (\{.*\});/) ? Object.keys(JSON.parse(fs.readFileSync(A + '/sw.js', 'utf8').match(/const HASH = (\{.*\});/)[1])).length : 0);
+const nA = (fs.readFileSync(A + '/sw.js', 'utf8').match(/const HASH = (\{.*\});/) ? Object.keys(JSON.parse(fs.readFileSync(A + '/sw.js', 'utf8').match(/const HASH = (\{.*\});/)[1])).filter(k => !k.startsWith('fonts/script/')).length : 0);
 const sA = await settle(nA);
 ok(sA.files === nA && sA.caches.includes('pdfstudio-assets'), `release ${vA}: all ${sA.files} files kept by fingerprint in the shared cache (${sA.caches.join(', ')})`);
 const fontsA = got.filter(u => /\.woff2$/.test(u)).length; // first visit (page + worker requests)
@@ -40,7 +40,7 @@ got.length = 0; point(B);
 await p.goto(BASE + '?r=' + Date.now()); await p.waitForTimeout(1500);
 await p.waitForFunction((v) => window.__pdfstudio?.version === v, vB, { timeout: 30000 }).catch(() => { });
 const vNow = await p.evaluate(() => window.__pdfstudio?.version);
-const nB = Object.keys(JSON.parse(fs.readFileSync(B + '/sw.js', 'utf8').match(/const HASH = (\{.*\});/)[1])).length;
+const nB = Object.keys(JSON.parse(fs.readFileSync(B + '/sw.js', 'utf8').match(/const HASH = (\{.*\});/)[1])).filter(k => !k.startsWith('fonts/script/')).length;
 const sB = await settle(nB); await p.waitForTimeout(2500); const sB2 = await cacheState();
 const served = fs.readFileSync(LOG, 'utf8').slice(logAt).split('\n').map(l => (/"GET ([^ ?"]+)/.exec(l) || [])[1]).filter(Boolean);
 const fontsAgain = served.filter(u => /\.woff2$/.test(u)), engineAgain = served.filter(u => /vendor\/pdf(\.worker)?\.min\.mjs|qpdf\.wasm/.test(u)), cssAgain = served.filter(u => /css\/app\.css$/.test(u));

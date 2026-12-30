@@ -240,27 +240,26 @@ function init() {
       if (e.data?.type === 'pdfstudio-update-ready') showUpdateToast(e.data.version);
     });
     navigator.serviceWorker.startMessages?.();
-    // Ask a worker to fill its offline cache only if it is THIS release (an older worker must not touch the new cache).
-    const warmIfSame = (w) => {
+    // Ask a worker something only if it is THIS release (an older worker must not touch the new cache).
+    const tell = (w, type, other) => {
       if (!w) return;
       const ch = new MessageChannel(); const t = setTimeout(() => ch.port1.close(), 1500);
-      ch.port1.onmessage = (ev) => { clearTimeout(t); if (ev.data?.version === 'pdfstudio-' + APP_VERSION) w.postMessage({ type: 'warm' }); };
+      ch.port1.onmessage = (ev) => { clearTimeout(t); if (ev.data?.version === 'pdfstudio-' + APP_VERSION) w.postMessage({ type }); else other?.(); };
       try { w.postMessage({ type: 'sw-version?' }, [ch.port2]); } catch { }
     };
-    navigator.serviceWorker.ready.then(reg => warmIfSame(reg.active)).catch(() => { });
+    const warmIfSame = (w) => tell(w, 'warm');
+    navigator.serviceWorker.ready.then(reg => tell(reg.active, 'warm', () => reg.update().catch(() => { }))).catch(() => { }); // (an older one: Safari's engine does not look for the new one by itself, 3.14.0)
     navigator.serviceWorker.addEventListener('controllerchange', () => warmIfSame(navigator.serviceWorker.controller));
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        if (!nw) return;
-        nw.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateToast();
-        });
+      const watch = (nw) => nw?.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) tell(nw, 'take-over', () => showUpdateToast()); // (it takes over once no page of an older release is open, 3.14.0)
       });
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => { }); checkUpdate(); } });
+      reg.addEventListener('updatefound', () => watch(reg.installing));
+      watch(reg.installing); tell(reg.waiting, 'take-over');
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tell(reg.waiting, 'take-over'); reg.update().catch(() => { }); } });
     }).catch(() => { });
   }
-  checkUpdate();
+  checkUpdate(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); }); // (also where no worker is allowed, 3.14.0)
   $('#appVer').textContent = 'Version ' + APP_VERSION;
   // text boxes are measured with the web fonts; re-measure when a font finishes loading
   document.fonts?.addEventListener('loadingdone', () => {
@@ -361,15 +360,27 @@ async function openFromAddress() {
 }
 let editingField = null;
 // Safety net: if this page is older than the published release (stale cache), reload once while no document is open.
+// load the new release: first its worker is there and in charge, then the page is loaded again. A reload in the middle of either left Safari's engine
+// with an empty page, or with a worker that never got ready (3.14.0). go(): is it still wanted by then?
+let renewing = false;
+async function renew(go = () => true) {
+  if (renewing) return true; renewing = true;
+  const sw = navigator.serviceWorker, within = (ms, start) => new Promise(r => { setTimeout(r, ms); start(r); }), reg = await sw?.getRegistration?.().catch(() => null);
+  if (reg) {
+    await within(4000, (r) => reg.update().then(r, r));
+    const w = reg.installing; if (w) await within(8000, (r) => w.addEventListener('statechange', r));
+    if (reg.waiting && go() && !(S.dirty && S.pages.length)) await within(1500, (r) => { sw.addEventListener('controllerchange', r, { once: true }); reg.waiting.postMessage({ type: 'take-over', reload: true }); });
+  }
+  // (with work unsaved the browser may ask, and the page stay: it keeps its own worker then, and the new page asks for the new one)
+  renewing = go(); if (renewing) { location.reload(); setTimeout(() => { renewing = false; const b = $('[data-act="upd-reload"]'); if (b) b.disabled = false; }, 3000); } return renewing;
+}
 function showUpdateToast(version) {
+  if (renewing) return;
   let bar = $('#updateToast');
   if (!bar) {
     bar = el('div', { id: 'updateToast', class: 'upd-toast', role: 'status', 'aria-live': 'polite' },
       el('span', { class: 'upd-msg' }),
-      el('button', { type: 'button', class: 'btn small primary', 'data-act': 'upd-reload', text: 'Reload', onclick: () => {
-        navigator.serviceWorker?.getRegistration?.().then(r => r?.waiting?.postMessage({ type: 'SKIP_WAITING' })).catch(() => {});
-        location.reload();
-      } }),
+      el('button', { type: 'button', class: 'btn small primary', 'data-act': 'upd-reload', text: 'Reload', onclick: (e) => { e.currentTarget.disabled = true; renew(); } }),
       el('button', { type: 'button', class: 'ib sm', 'data-act': 'upd-dismiss', 'aria-label': 'Dismiss update notice', html: icon('close'), onclick: () => bar.remove() }));
     document.body.append(bar);
   }
@@ -382,11 +393,9 @@ async function checkUpdate() {
     if (!r.ok) return;
     const { version } = await r.json();
     if (!version || version === APP_VERSION) return;
-    if (!S.pages.length) {
-      const k = 'pdfstudio.reloadedFor';
-      if (sessionStorage.getItem(k) !== version) { sessionStorage.setItem(k, version); location.reload(); }
-      else showUpdateToast(version);
-    } else showUpdateToast(version);
+    const k = 'pdfstudio.reloadedFor', idle = () => !S.pages.length && !sheetOpen() && !document.querySelector('.cam') && $('#modal').hidden && $('#busy').hidden && !cmdUI?.isOpen() && !mergeFiles.length && !Panels.photosPicked(); // (nothing begun, 3.14.0: photos picked, a list to merge, a batch or the camera went with the reload)
+    let was = version; try { was = sessionStorage.getItem(k); } catch { } // (once by itself; where nothing can be kept, never)
+    if (was === version || !idle() || !(await renew(() => { if (!idle()) return false; sessionStorage.setItem(k, version); return true; }))) showUpdateToast(version);
   } catch { /* offline: keep running the cached release */ }
 }
 

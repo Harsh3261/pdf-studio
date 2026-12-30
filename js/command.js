@@ -113,9 +113,9 @@ export function initCommandUI(ctx) {
         class: 'cmd-item' + (i === idx ? ' on' : ''),
         role: 'option',
         'aria-selected': String(i === idx),
-        html: `${icon(it.ic)}<span class="cmd-t">${it.label}<span class="cmd-sub">${it.sub}</span></span><span class="cmd-tag">${it.tag}</span>`,
+        html: icon(it.ic),
         onclick: () => { closePalette(true); it.run(); },
-      });
+      }, el('span', { class: 'cmd-t' }, it.label, el('span', { class: 'cmd-sub', text: it.sub })), el('span', { class: 'cmd-tag', text: it.tag })); // (as text, 3.14.0: “sub” can be the file’s name, and a name with a tag in it was run)
       b.addEventListener('pointerenter', () => { idx = i; markActive(); });
       return b;
     }));

@@ -1,6 +1,6 @@
 // Output pipeline: assemble pages, write annotations/content/fields, apply redactions, compress, export.
 import { SYMBOL_CHARS } from './symchars.js?v=3.13.1';
-import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas, assetBytes, hasPicture } from './lib.js?v=3.13.1';
+import { tiltFrame, dataUrlToBytes, PL, pdfjsLib, PDFJS_OPTS, fontkit, frame, hexToRgb, isWinAnsi, canvasToBytes, padRect, bboxOfPoints, isIOS, CANVAS_MAX, capScale, freeCanvas, assetBytes, hasPicture, appFont, FontAway } from './lib.js?v=3.13.1';
 import { S, srcById, sourcesChecked, pageMeta, pageAnnots, delKey, FAMILIES, fontIndex, famOf, ASC, LINE, lineH, lineDrops, layoutLines, layoutRich, segFace, scriptShift, textLines } from './state.js?v=3.13.1';
 import { objBBox, stampTextWidth, markerFont, printObjs, paraEnds, patchOf } from './objects.js?v=3.13.1';
 import * as ScanInk from './scanink.js?v=3.13.1';
@@ -117,7 +117,7 @@ async function fontFile(name, ext) {
   if (name.startsWith('user:')) return UserFonts.fileBytes(name.slice(5)); // a font you added (kept on this device)
   if (name.startsWith('doc:')) return DocFonts.fileBytes(name.slice(4)); // the PDF's own font (this session)
   const k = name + ext;
-  if (!fileCache.has(k)) fileCache.set(k, fetch(new URL(`../fonts/${name}${ext}`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name); return r.arrayBuffer(); }));
+  if (!fileCache.has(k)) fileCache.set(k, appFont(name, ext).catch(e => { fileCache.delete(k); throw e; }));
   return fileCache.get(k);
 }
 // your fonts: PostScript-outline (CFF) fonts and fonts whose licence forbids subsetting are embedded whole
@@ -162,17 +162,20 @@ async function fontRuns(doc, cache, o, text) {
   if (!fam.woff && isWinAnsi(text)) { const k = 'std:' + fam.std[idx]; if (!cache.has(k)) cache.set(k, doc.embedFont(fam.std[idx])); return [{ text, font: await cache.get(k) }]; }
   { const nr = fam.doc && FAMILIES[fam.near]; if (nr?.woff) chain.push({ file: (nr.woff[fam.fbIdx] || nr.woff[0]) + '.woff' }); } // (3.9.0: a letter the PDF's font lacks is saved in the look-alike seen on screen)
   chain.push({ file: base.ttf[fam.fbIdx ?? idx] + '.ttf' }, { file: (idx & 1 ? 'DejaVuSans-Bold' : 'DejaVuSans') + '.ttf' });
-  const fonts = [];
+  const fonts = [], std = chain.length + 1; let away = false; // (std: Helvetica, Times or Courier, which need no file – for a font not on this device yet, 3.14.0)
+  const got = async (k) => { if (fonts[k] === undefined) fonts[k] = await embedFile(doc, cache, chain[k].file).catch(e => { if (e?.name !== 'FontAway') throw e; away = true; return null; }); return fonts[k]; };
   // the drawing symbols (3.0.0): from their own font in every family, as on screen – but a PDF's own font that has one keeps it
   const symAt = chain.length; chain.push({ file: 'VistaSymbols.ttf' });
   const pick = async (cp) => {
-    if (SYMBOL_CHARS.has(String.fromCodePoint(cp))) { if (fam.doc) { fonts[0] ??= await embedFile(doc, cache, chain[0].file); if (fonts[0].embedder?.font?.hasGlyphForCodePoint(cp)) return 0; } fonts[symAt] ??= await embedFile(doc, cache, chain[symAt].file); return symAt; }
+    if (SYMBOL_CHARS.has(String.fromCodePoint(cp))) { if (fam.doc && (await got(0))?.embedder?.font?.hasGlyphForCodePoint(cp)) return 0; if (await got(symAt)) return symAt; }
     for (let k = 0; k < symAt; k++) {
-      if (!fonts[k]) fonts[k] = await embedFile(doc, cache, chain[k].file);
-      const fk = fonts[k].embedder?.font;
+      const f = await got(k); if (!f) continue; const fk = f.embedder?.font;
       if (!fk || fk.hasGlyphForCodePoint(cp)) return k;
     }
-    return -1;
+    if (!away) return -1;
+    const c = String.fromCodePoint(cp); if (!isWinAnsi(c)) throw new FontAway(`“${c}” needs a font that is not on this device yet. Go online once, then save again.`);
+    if (!fonts[std]) { const name = base.std[fam.fbIdx ?? idx], key = 'std:' + name; if (!cache.has(key)) cache.set(key, doc.embedFont(name)); fonts[std] = await cache.get(key); cache.warn?.(`${fam.name} is not on this device yet, so its text was saved in ${name.replace(/-.*/, '')}. Go online once and save again to have it in ${fam.name}.`); }
+    return std;
   };
   let runs = []; const missing = new Set(), Sh = needsShaper(text) ? await shaper() : null; let script = null;
   for (const ch of text) {
@@ -189,7 +192,7 @@ async function fontRuns(doc, cache, o, text) {
   if (Sh && Sh.RTL.test(text)) runs = Sh.visualOrder(runs);
   if (missing.size) cache.warn?.(`No bundled font has these characters, so they may show as boxes: ${[...missing].join(' ')}`);
   // (a PDF carries only the letters it used: name the ones that were not there, as typed; spaces alone are no news)
-  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k !== symAt).map(r => [...r.text].filter(c => !missing.has(c)).join('')).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.near || fam.fallback]?.label || 'a look-alike font'} instead.`); }
+  { const miss = [...new Set(runs.filter(r => r.k > 0 && r.k < symAt).map(r => [...r.text].filter(c => !missing.has(c)).join('')).join(''))].filter(c => c.trim()); if (fam.woff && miss.length) cache.warn?.(`${fam.name}${fam.doc ? ' in this PDF has only the letters the PDF used' : ' does not have every character'} – “${miss.slice(0, 12).join(' ')}”${miss.length > 12 ? ' …' : ''} ${miss.length > 1 ? 'were' : 'was'} saved in ${FAMILIES[fam.near || fam.fallback]?.label || 'a look-alike font'} instead.`); }
   return runs.map(r => ({ text: r.text, font: r.sf || fonts[r.k] }));
 }
 async function getFont(doc, cache, family, idx, text, warn) {
@@ -197,7 +200,8 @@ async function getFont(doc, cache, family, idx, text, warn) {
   if (fam.woff) {
     const key = 'w:' + family + idx;
     if (!cache.has(key)) cache.set(key, embedOne(doc, cache, fam.woff[idx] + '.woff'));
-    const font = await cache.get(key);
+    const font = await cache.get(key).catch(e => { if (e?.name !== 'FontAway') throw e; return null; });
+    if (!font) { warn?.(`${fam.name} is not on this device yet, so its text was saved in ${FAMILIES[fam.fallback].label}. Go online once and save again to have it in ${fam.name}.`); return getFont(doc, cache, fam.fallback, idx, text, warn); }
     const fk = font.embedder?.font;
     const missing = fk && [...(text || '')].some(ch => ch !== '\n' && !fk.hasGlyphForCodePoint(ch.codePointAt(0)));
     if (!missing) return font;

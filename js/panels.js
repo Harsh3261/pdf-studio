@@ -2,7 +2,7 @@
 import * as ScanInk from './scanink.js?v=3.13.1';
 import * as Symbols from './symbols.js?v=3.13.1';
 import * as Flow from './flow.js?v=3.13.1';
-import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas } from './lib.js?v=3.13.1';
+import { pagePic, solid, inked, safeName, pdfjsLib, $, el, uid, download, baseName, fmtBytes, makeZip, dataUrlToBytes, rectFromAnchor, frame, rgbToHex, normRect, padRect, readFile, canShareFiles, shareFile, isIOS, isTouch, debounce, freeCanvas, appFont, setting } from './lib.js?v=3.13.1';
 import { lineFam, undoDepth, forgetStep, S, charOffsets, ocrLines, spansReplaced, layoutRich, lineDrops, segFace, scriptShift, unlessClosed, checkpoint, emit, replaceSourceBytes, textLines, lineSpans, pageMeta, pageAnnots, delKey, viewport, effRot, effView, fontInfo, srcById, sourcesChecked, FAMILIES, fontOptions, textBoxSize, layoutLines, ASC, LINE, lineH, lookOf, measure, cssFont, spansAfterEdit, styleRange, styleAll, styleValue, undo as undoState, redo as redoState, onChange, offChange } from './state.js?v=3.13.1';
 import { V, viewFor, redraw, redrawAll, scrollToPage, setZoom, rerender } from './viewer.js?v=3.13.1';
 import { select, findObj, addObj, placeAt, P, deleteSelected, today } from './tools.js?v=3.13.1';
@@ -974,7 +974,7 @@ export function editLine(pv, L) {
   fontNote(o, id.kind);
   // one-time tip, shown once the font message has been read (and never on top of a newer font message)
   clearTimeout(editTipTimer);
-  if (!localStorage.getItem('pdfstudio.tip.edittext')) editTipTimer = setTimeout(function tip() {
+  if (!setting('pdfstudio.tip.edittext')) editTipTimer = setTimeout(function tip() {
     // (a warning on screen – lines that no longer fit – is not covered by it: the tip waits, 3.8.0 / 1.15.0)
     const now = $('#toast'); if (now && !now.hidden && now.classList.contains('on') && now.textContent !== o.srcFont.note) { editTipTimer = setTimeout(tip, 3000); return; }
     toast('When you save, the old words are taken out of the page and your text put in their place.');
@@ -2020,7 +2020,7 @@ export async function unlockSource(src) {
   } finally { busy(null); }
 }
 // Save screen: the PDF is prepared first, then one tap hands it over (share sheet / download) — iPhone needs that tap.
-const pdfaFont = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('Font file missing: ' + name + ' (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); });
+const pdfaFont = (name) => appFont(name);
 // opts.pdfa (2.39.6): the same sheet makes the PDF/A copy, and its own Save / Download buttons deliver it – the one
 // path that reached the disk in every browser tested (a download started from a later box was dropped in one)
 // opts.file = { bytes, name, mime, note, title } (2.39.8): a finished export (comparison report, Word, Excel)
@@ -2333,5 +2333,5 @@ const one = imgs.length === 1, parts = imgs.map((bytes, k) => ({ name: nm(idx[k]
 }
 export { openExport, orgSel, readFile, normRect, frame, rerender, srcById, imagesAsPages, fileToAsset, promptText };
 
-export { photosAdd, openPhotos } from './photos.js?v=3.13.1';
+export { photosAdd, openPhotos, photosPicked } from './photos.js?v=3.13.1';
 import { photosAdd, openPhotos } from './photos.js?v=3.13.1';
