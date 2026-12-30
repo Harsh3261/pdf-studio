@@ -76,7 +76,7 @@ export function toast(msg, err, small) { // (small, 3.10.0: a word in passing, o
   clearTimeout(tt); tt = setTimeout(() => { t.classList.remove('on'); tt = setTimeout(() => { if (!t.classList.contains('on')) t.textContent = ''; }, 400); }, Math.min(16000, Math.max(err ? 5200 : 2600, 1200 + String(msg).length * 60)));
 } // (once faded, its text goes too: an old message is not left on the page to be read later)
 // a message about the document just closed does not stay up over the next one
-export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) { t.classList.remove('on'); t.textContent = ''; } $('#notices')?.remove(); }
+export function clearToast() { clearTimeout(tt); const t = $('#toast'); if (t) { t.classList.remove('on'); t.textContent = ''; } }
 // a warning that must not be missed – a broken signature, words left after a redaction – stays until it is closed (3.14.0)
 export function notice(msg) {
   let box = $('#notices'); if (!box) { box = el('div', { id: 'notices', role: 'alert' }); document.body.append(box); }
@@ -140,7 +140,7 @@ export async function promptText(title, label, value = '', type = 'text', wrong 
   const inp = el('input', { class: 'field', type, value, id: 'askText', ...(wrong ? { 'aria-invalid': 'true', 'aria-describedby': 'askWrong' } : {}) });
   const wrap = el('div', { class: 'col' }, el('label', { for: 'askText', text: label }), inp, wrong ? el('p', { class: 'ask-wrong', id: 'askWrong', role: 'alert', text: wrong }) : null);
   setTimeout(() => { inp.focus({ preventScroll: true }); if (type !== 'password') inp.select?.(); }, 30);
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#modalActions .primary')?.click(); });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#modalActions .primary')?.click(); } }); // (prevented: the same press went on to the button that gets the keyboard back, and asked again, 3.14.0)
   return modal(title, wrap, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: () => inp.value }], { role: 'dialog' });
 }
 export function ibtn(name, label, onclick, extra = {}) {

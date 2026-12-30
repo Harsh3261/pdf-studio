@@ -37,7 +37,7 @@ let Marks = null;
 
 export function openBatch(preset) {
   if (preset) files = preset;
-  openSheet('Batch – many files at once', (b) => {
+  openSheet('Batch', (b) => {
     const list = el('ul', { class: 'batch-files', 'data-batch': 'files' });
     const listFiles = () => {
       list.replaceChildren(...(files.length ? files.map((f, i) => el('li', {}, el('span', { text: f.name }), el('span', { class: 'hint', text: fmtBytes(f.size) }),
@@ -97,7 +97,7 @@ export function openBatch(preset) {
     b.append(
       el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
         el('button', { type: 'button', class: 'btn', 'data-act': 'batch-add', html: icon('insert') + '<span>Add files</span>', onclick: () => pick.click() }),
-        el('button', { type: 'button', class: 'btn', 'data-act': 'batch-link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => { const had = [...files], back = (fs) => { files = [...had, ...fs]; openBatch(); }; Remote.openRemoteSheet({ title: 'Add to Batch from a link or Google Drive', accept: 'all', multiple: true, onFiles: back, onBack: () => back([]) }); } }),
+        el('button', { type: 'button', class: 'btn', 'data-act': 'batch-link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => { const had = [...files], back = (fs) => { files = [...had, ...fs]; openBatch(); }; Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'all', multiple: true, onFiles: back, onBack: () => back([]) }); } }),
         count, pick), list,
       el('div', { class: 'lbl', text: 'What to do with them' }), jobs, ob,
       el('div', { class: 'save-actions' }, run, stop), prog,

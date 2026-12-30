@@ -1830,7 +1830,7 @@ function openOrganizer() {
       btn('rotl', 'Left', () => rotatePages(selKeys(), -90)), btn('rotr', 'Right', () => rotatePages(selKeys(), 90)),
       btn('duplicate', 'Duplicate', () => duplicatePages(selKeys())), btn('trash', 'Delete', () => deletePages(selKeys())),
       btn('blank', 'Blank page', () => insertBlank()), btn('insert', 'Insert PDF', () => $('#fileInsert').click()), btn('image', 'Images', () => $('#fileImages').click()),
-      btn('link', 'Link or Drive', () => Remote.openRemoteSheet({ title: 'Insert from a link or Google Drive', accept: 'all', multiple: true, onFiles: (fs) => {
+      btn('link', 'Link or Drive', () => Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'all', multiple: true, onFiles: (fs) => {
         const imgs = fs.filter(f => f.type.startsWith('image/'));
         const docs = fs.filter(f => !f.type.startsWith('image/'));
         if (imgs.length) photosAdd(imgs);
@@ -2157,7 +2157,7 @@ export function openSave(opts = {}) {
     more.append(check('Sanitize (strip hidden metadata)', !!opts._sanitize, (v) => { opts._sanitize = v; prepare(); }, 'Removes the author, title and all other properties, dates, private data of other programs, and what a camera noted in photos, such as the place.'));
     more.append(check('Flatten comments', saveOpts.flattenAnnots, (v) => { saveOpts.flattenAnnots = v; persistSave(); prepare(); }, 'Burn highlights, notes, drawings and stamps into the page.'));
     more.append(check('Flatten form fields', saveOpts.flattenForms, (v) => { saveOpts.flattenForms = v; persistSave(); prepare(); }, 'Make filled fields permanent (no longer editable).'));
-    more.append(el('button', { type: 'button', class: 'btn small', text: 'Compress, export images, split…', onclick: () => openExport('compress') }));
+    more.append(el('button', { type: 'button', class: 'btn small', text: 'Compress, export images, split…', onclick: () => openExport('save') }));
     more.append(el('button', { type: 'button', class: 'btn small', 'data-act': 'save-pdfa', text: 'Archive copy (PDF/A)…', onclick: () => action('pdfa') }));
     // password protection (AES-256, on the device)
     const pd = el('details', { class: 'more protect' }, el('summary', { html: icon('lock') + '<span>Password protection</span>' }));
@@ -2215,7 +2215,8 @@ function openExport(focus = 'save') {
   const n = S.pages.length;
   const selIdx = () => S.pages.map((p, i) => orgSel.has(p.key) ? i : -1).filter(i => i >= 0);
   const defRange = () => { const s = selIdx(); return s.length ? s.map(i => i + 1).join(',') : `1-${n}`; };
-  openSheet('Save & export', (b) => {
+  const one = { compress: 'Compress', images: 'Pages to images', extract: 'Extract pages', split: 'Split' }[focus]; // (one tool, one panel: each was a place in one long one, 3.14.0)
+  openSheet(one || 'Save & export', (b) => {
     const name = el('input', { class: 'field', value: S.fileName || 'document.pdf', 'aria-label': 'File name' });
     name.onchange = () => { let v = name.value.trim() || 'document.pdf'; if (!/\.pdf$/i.test(v)) v += '.pdf'; S.fileName = v; name.value = v; updateChrome(); };
     b.append(el('div', { class: 'col' }, el('label', { text: 'File name' }), name));
@@ -2223,7 +2224,7 @@ function openExport(focus = 'save') {
     const cp = el('div', { class: 'section', id: 'sec-compress' }, el('h3', { text: 'Compress' }));
     let level = 'medium';
     cp.append(el('div', { class: 'row' }, seg(Object.entries(COMPRESS).map(([k, v]) => [k, v.label]), level, (v) => { level = v; })));
-    cp.append(el('div', { class: 'note info', text: 'Balanced: re-encodes large JPEG photos (max 1800 px). Strong: max 1200 px, lower quality, and also converts large uncompressed-looking images to JPEG. Scans: a scanned page of print is taken apart into ink and paper – the smallest, with sharp letters; photos go as in Strong. Text and vector graphics are never rasterized. Results depend on the file – some PDFs are already compact.' }));
+    cp.append(el('div', { class: 'note info', text: 'Balanced: large photos become a little smaller (at most 1800 px). Strong: smaller still (at most 1200 px), with some loss. Scans: for scanned pages of print, the smallest file with sharp letters. Text and drawings always stay sharp. A PDF that is already small may not shrink.' }));
     const cres = el('div', { class: 'result' });
     cp.append(el('div', { class: 'row' }, el('button', {
       type: 'button', class: 'btn primary', html: icon('compress') + '<span>Compress & download</span>', onclick: async () => {
@@ -2300,10 +2301,11 @@ const one = imgs.length === 1, parts = imgs.map((bytes, k) => ({ name: nm(idx[k]
     const sp = el('div', { class: 'section', id: 'sec-split' }, el('h3', { text: 'Split' }));
     let how = 'every'; const every = el('input', { class: 'num', type: 'number', min: 1, max: n, value: 1, 'aria-label': 'Pages per file' });
     const ranges = el('input', { class: 'field', placeholder: 'e.g. 1-3; 4-6; 7-' + n, 'aria-label': 'Ranges' });
-    sp.append(el('div', { class: 'row' }, seg([['every', 'Every N pages'], ['ranges', 'By ranges']], how, (v) => { how = v; tell(); })));
-    sp.append(el('div', { class: 'row' }, el('span', { class: 'lbl2', text: 'N =' }), every), el('div', { class: 'col' }, el('label', { text: 'Ranges (separate files with ;)' }), ranges));
+    sp.append(el('div', { class: 'row' }, seg([['every', 'By page count'], ['ranges', 'By ranges']], how, (v) => { how = v; tell(); })));
+    const evRow = el('div', { class: 'row' }, el('span', { class: 'lbl2', text: 'Pages per file' }), every), raRow = el('div', { class: 'col' }, el('label', { text: 'Ranges (separate files with ;)' }), ranges); sp.append(evRow, raRow);
     const makes = el('p', { class: 'hint', 'data-split': 'makes', 'aria-live': 'polite' });
     const tell = () => {
+      evRow.hidden = how !== 'every'; raRow.hidden = how === 'every';
       const k = Math.max(1, Math.min(n, parseInt(every.value, 10) || 1)), gs = ranges.value.split(';').map(x => x.trim()).filter(Boolean), c = how === 'every' ? Math.ceil(n / k) : gs.length;
       const wrong = how === 'ranges' && gs.find(g => !parseRange(g, n)); makes.classList.toggle('bad', !!wrong); if (wrong) { makes.textContent = `“${wrong}” is not a range of pages here (pages 1–${n}).`; return; }
       makes.textContent = !c ? '' : `Makes ${c} PDF${c > 1 ? 's' : ''}${how === 'every' ? (k === 1 ? `: one for each of the ${n} pages` : ` of up to ${k} pages each`) + '.' : '.'}`;
@@ -2326,7 +2328,7 @@ const one = imgs.length === 1, parts = imgs.map((bytes, k) => ({ name: nm(idx[k]
       },
     })));
     b.append(sp);
-    setTimeout(() => { const s = document.getElementById('sec-' + focus); if (s && focus !== 'save') s.scrollIntoView({ block: 'start' }); }, 30);
+    if (one) { const s = b.querySelector('#sec-' + focus); s.firstChild.remove(); s.classList.add('only'); b.replaceChildren(s); }
   }, { kind: 'export' });
 }
 export { openExport, orgSel, readFile, normRect, frame, rerender, srcById, imagesAsPages, fileToAsset, promptText };

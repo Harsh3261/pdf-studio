@@ -281,7 +281,7 @@ export async function sampleFile(name) {
 }
 
 // ---------- Unified "From Link / Google Drive" Sheet ----------
-export function openRemoteSheet({ title = 'Add from a link or Google Drive', accept = 'all', multiple = true, onFiles, onBack } = {}) {
+export function openRemoteSheet({ title = 'Link or Drive', accept = 'all', multiple = true, onFiles, onBack } = {}) {
   let tab = 'link'; // 'link' | 'drive'
   openSheet(title, (b) => {
     const seg = el('div', { class: 'seg', role: 'tablist', style: 'margin-bottom:10px' },

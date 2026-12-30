@@ -140,7 +140,7 @@ export async function openCopyText(build) {
   openSheet('Copy text', (b) => {
     const ta = el('textarea', { class: 'field txt-out', readonly: '', rows: 12, 'aria-label': 'Text of the document', spellcheck: 'false' });
     const info = el('p', { class: 'hint' });
-    const text = () => (st.scope === 'all' ? all.map((t, i) => all.length > 1 ? `— Page ${i + 1} —\n${t}` : t).join('\n\n') : all[cur]).trim();
+    const text = () => (st.scope === 'all' ? all.map((t, i) => all.length > 1 ? `– Page ${i + 1} –\n${t}` : t).join('\n\n') : all[cur]).trim();
     const show = () => {
       ta.value = text();
       const idx = st.scope === 'all' ? all.map((_, i) => i) : [cur], empty = idx.filter(i => !all[i]);

@@ -135,7 +135,7 @@ function init() {
   };
   const hOpen = $('#heroOpen'), hLink = $('#heroLink'), hBlank = $('#heroBlank');
   if (hOpen) { hOpen.innerHTML = icon('open') + '<span>Open a file</span>'; hOpen.onclick = () => { pendingIntent = null; openPicker(); }; }
-  if (hLink) { hLink.innerHTML = icon('link') + '<span>Link or Drive</span>'; hLink.onclick = () => Remote.openRemoteSheet({ title: 'Open from a link or Google Drive', accept: 'all', multiple: true, onFiles: (fs) => openFiles(fs) }); }
+  if (hLink) { hLink.innerHTML = icon('link') + '<span>Link or Drive</span>'; hLink.onclick = () => Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'all', multiple: true, onFiles: (fs) => openFiles(fs) }); }
   if (hBlank) { hBlank.innerHTML = icon('blank') + '<span>Blank page</span>'; hBlank.onclick = () => newBlank(); }
   const tiles = $('#tiles');
   for (const [gid, title, ids] of TOOL_GROUPS) {
@@ -292,7 +292,7 @@ function init() {
     if (urls.length) {
       openFromUrl(urls, mode).catch(e => {
         toast(e.message, true);
-        Remote.openRemoteSheet({ title: 'Open from a link or Google Drive', accept: mode === 'photos' ? 'images' : 'all', multiple: true, onFiles: (fs) => (mode === 'photos' ? (Panels.openPhotos(), Panels.photosAdd(fs)) : openFiles(fs)) });
+        Remote.openRemoteSheet({ title: 'Link or Drive', accept: mode === 'photos' ? 'images' : 'all', multiple: true, onFiles: (fs) => (mode === 'photos' ? (Panels.openPhotos(), Panels.photosAdd(fs)) : openFiles(fs)) });
       });
     }
   })();
@@ -1091,7 +1091,7 @@ function openMerge() {
     b.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); document.body.classList.remove('dragover'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) addFiles(fs); });
     const addBtn = el('button', { type: 'button', class: 'btn', 'data-merge': 'add', html: icon('insert') + '<span>Add PDFs</span>', onclick: () => pick.click() });
-    const linkBtn = el('button', { type: 'button', class: 'btn', 'data-merge': 'link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Add to Merge from a link or Google Drive', accept: 'all', multiple: true, onFiles: (fs) => { addFiles(fs); openMerge(); }, onBack: () => openMerge() }) });
+    const linkBtn = el('button', { type: 'button', class: 'btn', 'data-merge': 'link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'all', multiple: true, onFiles: (fs) => { addFiles(fs); openMerge(); }, onBack: () => openMerge() }) });
     go.onclick = async () => {
       if (!mergeFiles.length) return;
       const chosen = [...mergeFiles];

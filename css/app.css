@@ -1115,3 +1115,33 @@ body.inl-docked .pb-rest { max-height: 156px; }
 @media (min-width: 900px) { .tab[aria-selected="true"], .tab[aria-selected="true"] svg { color: #fbf1df; } .tab[aria-selected="true"] { background: #551732 var(--satin); box-shadow: inset 0 1px 0 rgba(255, 226, 214, .25); } .tile .ti { grid-row: 1 / span 2; padding-top: 0; align-self: center; } .tile .tl { align-self: end; } .tile .ts { align-self: start; } }
 /* the phone's top bar with a document: room for its name (another file is opened from the search or the start screen) */
 @media (max-width: 520px) { body.has-doc #btnOpen { display: none; } }
+@media (max-width: 899px) { body.has-doc .bname, body.has-doc .cmd-btn kbd { display: none; } }
+@media (min-width: 900px) and (max-width: 1499px) { body.sheet-open .tile .tl { grid-row: 1 / span 2; align-self: center; } }
+#zoomPill.idle { opacity: .66; } /* (at .38 its numbers could not be read over a white page) */
+/* panels: things that lay against each other get room, sliders take the width there is, a chosen status can be seen */
+#sheet :not(.pm-grid, .row, .pm-row) > .field + .field, #sheet .btn.wide + .btn.wide, .modal-card .btn.wide + .btn.wide { margin-top: 8px; }
+#sheet .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; } #sheet .grp .grp, #sheet .row .grp { margin: 0; }
+#sheet .grp > input[type="range"] { flex: 1 1 60px; width: auto; min-width: 0; } #sheet .grp > input[type="range"] + .info { min-width: 4.2em; text-align: right; }
+.pm-bates .pm-f + .pm-f { margin-top: 0; }
+.ctrl-status { display: flex; flex-wrap: wrap; gap: 6px; } .ctrl-status .btn::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: var(--c); box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
+.ctrl-status .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--raised2); box-shadow: inset 0 0 0 1px var(--accent); }
+#sheet .field + datalist + .field { margin-top: 8px; } details.more > .btn.small { margin: 0 8px 8px 0; }
+.pm-row .hint, .pm-tokens .hint { margin-top: 0 !important; } .batch-job .hint { margin-top: 0 !important; } .batch-job { gap: 0 8px; }
+.home-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 345px) { .home-hero .btn { padding: 0 6px; font-size: 14px; } .tab { min-width: 0; padding: 0; font-size: 11px; flex-shrink: 1; } }
+.section.only { border-top: 0; margin-top: 0; padding-top: 0; }
+@media (max-width: 899px) { #propbar .sel[aria-label="Stamp"] { max-width: 150px; } }
+/* a finger needs 44 px (3.14.0). Only for touch: with a mouse everything keeps its size */
+@media (pointer: coarse) {
+  #sheetTitle:focus { outline: none; }
+  .btn, .btn.small, .tg, .sel, .linkbtn, .seg button, .field, .field.num, .num, .cat-pill, .cmp-item { min-height: 44px; }
+  .btn.small { font-size: 14px; padding: 0 12px; } .seg button { min-width: 44px; } .tg { min-width: 44px; }
+  .chk { min-height: 44px; padding: 11px 0; } .chk input { width: 22px; height: 22px; margin: 0; } .pm-row .chk { padding: 0; }
+  #sheet summary, .modal-card summary { min-height: 44px; }
+  #sheet input[type="range"] { height: 44px; }
+  #sheet .sw, .modal-card .sw { width: 34px; height: 34px; position: relative; } #sheet .grp:has(> .sw) { gap: 10px; } #sheet button.sw::after, .modal-card button.sw::after { content: ''; position: absolute; inset: -7px; }
+  .sheet-head .ib, .ib.sm, .modal-card .ib { width: 44px; height: 44px; }
+  .sheet-head { padding: 6px 4px 2px 16px; } .sheet-head h2 { padding-top: 4px; line-height: 1.15; }
+  .bar-nav { width: 36px; height: 44px; border-radius: 8px; } .bar-nav::after { content: ''; position: absolute; inset: 0 -4px; }
+  #propbar .tg, #propbar .btn.small, #propbar .sel, #propbar .num, #propbar .tg.big, #propbar .tg.nud, #propbar .grp .tg { min-height: 44px; max-height: 44px; }
+}
+@media (pointer: coarse) and (min-width: 521px) { #top .ib, #top .btn, .brand, .cmd-btn { min-height: 44px; } #top .ib { min-width: 44px; } }

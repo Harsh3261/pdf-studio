@@ -193,7 +193,7 @@ export function hfControls(b, m, preview) {
     const fields = {};
     const grid = el('div', { class: 'pm-grid' });
     for (const [k, label] of SLOTS) {
-      const f = el('input', { class: 'field', type: 'text', value: m.slots[k], placeholder: label.split(' ')[1], 'aria-label': label, 'data-slot': k, autocomplete: 'off', spellcheck: 'false' });
+      const f = el('input', { class: 'field', type: 'text', value: m.slots[k], placeholder: label.split(' ')[1].replace(/^./, c => c.toUpperCase()), 'aria-label': label, 'data-slot': k, autocomplete: 'off', spellcheck: 'false' });
       f.addEventListener('focus', () => { last = f; });
       f.addEventListener('input', () => { m.slots[k] = f.value; batesBox.hidden = !usesBates(); preview(); });
       fields[k] = f; grid.append(f);
@@ -259,7 +259,7 @@ export function ctrlControls(b, m, preview) {
     const sts = el('div', { class: 'pm-presets ctrl-status', role: 'group', 'aria-label': 'Status' });
     const custom = el('input', { class: 'field', value: CTRL_STATUS.some(([t]) => t === m.status) ? '' : m.status, placeholder: 'Or type your own status', 'aria-label': 'Custom status', 'data-ctrl': 'status', maxlength: 40 });
     const paint = () => { for (const x of sts.children) x.setAttribute('aria-pressed', String(x.dataset.status === m.status)); };
-    sts.append(...CTRL_STATUS.map(([t, col]) => el('button', { type: 'button', class: 'btn small', 'data-status': t, style: `color:${col}`, text: t, onclick: () => { m.status = t; m.color = col; custom.value = ''; paint(); sw.replaceWith(sw = swatches(COLORS.concat(['#1f5fd6', '#c46a00']), m.color, (c) => { m.color = c; preview(); })); preview(); } })));
+    sts.append(...CTRL_STATUS.map(([t, col]) => el('button', { type: 'button', class: 'btn small', 'data-status': t, style: `--c:${col}`, text: t, onclick: () => { m.status = t; m.color = col; custom.value = ''; paint(); sw.replaceWith(sw = swatches(COLORS.concat(['#1f5fd6', '#c46a00']), m.color, (c) => { m.color = c; preview(); })); preview(); } })));
     custom.addEventListener('input', () => { m.status = custom.value.toUpperCase(); custom.value = m.status; paint(); preview(); });
     let sw = swatches(COLORS.concat(['#c46a00']), m.color, (c) => { m.color = c; preview(); });
     const f = (label, key, attrs = {}) => { const i = el('input', { class: 'field', value: m[key] || '', 'aria-label': label, 'data-ctrl': key, autocomplete: 'off', ...attrs }); i.addEventListener('input', () => { m[key] = i.value; preview(); }); return el('label', { class: 'pm-f' }, el('span', { text: label }), i); };

@@ -57,7 +57,7 @@ async function run(mobile) {
   await p.evaluate(() => window.__pdfstudio.Panels.action('copytext'));
   await p.waitForSelector('#sheet .txt-out', { timeout: 15000 });
   const t1 = await p.inputValue('#sheet .txt-out');
-  ok(/Alpha line one/.test(t1) && /Second line here/.test(t1) && /Added note/.test(t1) && /Beta page two/.test(t1) && /— Page 2 —/.test(t1), `${tag} Copy text shows the whole document as it will be saved, your added text included (${t1.length} characters)`);
+  ok(/Alpha line one/.test(t1) && /Second line here/.test(t1) && /Added note/.test(t1) && /Beta page two/.test(t1) && /– Page 2 –/.test(t1), `${tag} Copy text shows the whole document as it will be saved, your added text included (${t1.length} characters)`);
   await tap('#sheet [data-v="this"]');
   const t2 = await p.inputValue('#sheet .txt-out');
   ok(/Alpha line one/.test(t2) && !/Beta page two/.test(t2), `${tag} "This page" → only page 1's text`);

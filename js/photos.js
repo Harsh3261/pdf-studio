@@ -64,7 +64,7 @@ export function openPhotos(pick) {
             el('button', { type: 'button', class: 'ib sm', 'aria-label': `Remove photo ${i + 1}`, html: icon('trash'), onclick: () => { drop(p); draw(); } })));
       }),
         el('button', { type: 'button', class: 'pcard add', html: icon('insert') + `<span>${n ? 'Add more' : 'Choose photos'}</span>`, onclick: () => $('#fileImages').click() }),
-        el('button', { type: 'button', class: 'pcard add', 'data-act': 'photos-link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Add photos from a link or Google Drive', accept: 'images', multiple: true, onFiles: (fs) => { openPhotos(); photosAdd(fs); }, onBack: () => openPhotos() }) }));
+        el('button', { type: 'button', class: 'pcard add', 'data-act': 'photos-link', html: icon('link') + '<span>Link or Drive</span>', onclick: () => Remote.openRemoteSheet({ title: 'Link or Drive', accept: 'images', multiple: true, onFiles: (fs) => { openPhotos(); photosAdd(fs); }, onBack: () => openPhotos() }) }));
       order.hidden = n < 3; create.disabled = !n;
       create.querySelector('span').textContent = !n ? 'Create PDF' : scan ? `Clean and create ${plural(n, 'page')}` : S.pages.length ? `Add ${plural(n, 'page')} to this PDF` : `Create PDF (${plural(n, 'page')})`;
       const all = bytesNow(), small = st.quality === 'small', est = small ? all * 0.24 : all;
