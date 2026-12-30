@@ -928,6 +928,8 @@ export function editBoxesAt(pv, x, y) {
   if (opened()) return true;
   if (inl) { const o = findObj(inl.key, inl.o.id), q = o?.rect; if (inl.key === pv.entry.key && q && x > q[0] - 1 && x < q[2] + 1 && y > q[1] - 1 && y < q[3] + 1) return; commitInline(); } // (the one open now is finished first)
   if (!readable(pv)) { whenReadable(pv, x, y); return; }
+  // (text at an angle has no box to tap: said, not left without an answer, 3.14.0)
+  if ((pv.lines || []).some(l => { if (l.angle % 90 === 0 || !l.str.trim()) return false; const t = l.angle * Math.PI / 180, dx = x - l.x, dy = y - l.y, u = dx * Math.cos(t) + dy * Math.sin(t), v = dy * Math.cos(t) - dx * Math.sin(t); return u > -2 && u < l.w + 2 && v > -l.size * 0.35 && v < l.size * 1.1; })) { toast('Text at an angle can’t be edited. Cover it with Whiteout, then type over it with Add text.'); return; }
   if (!pv.entry.hiddenText && !pv.entry.ocr && pv.entry.src) return;
   const had = pv.entry.objs.find(z => z.comb && x > z.rect[0] && x < z.rect[2] && y > z.rect[1] && y < z.rect[3]); if (had) { openText(had, pv); return true; }
   const L = { id: 'B' + Math.round(x * 10) + '_' + Math.round(y * 10), str: '', x: x - 3, y: y - 3, w: 6, size: 10, angle: 0, rect: [x - 3, y - 4, x + 3, y + 4] }, c = combAt(pv, L); if (!(c && y > c.bars[0][1] - 2 && y < c.bars[0][2] + 2)) return false; { const l = (pv.lines || []).find(l => !(l.angle || 0) && Math.abs((l.rect[1] + l.rect[3]) / 2 - y) < 8 && l.x + l.w / 2 > c.bars[0][0] && l.x + l.w / 2 < c.bars.at(-1)[0]); editComb(pv, l || L, c); return true; }
