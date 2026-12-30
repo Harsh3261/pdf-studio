@@ -1746,14 +1746,15 @@ async function insertBlank() {
   S.pages.splice(at, 0, { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: Math.round(w), h: Math.round(h) }, objs: [] });
   emit('pages'); toast('Blank page inserted.');
 }
-export function cropAll() {
+export async function cropAll() {
   const e = S.pages[V.current];
   if (!e?.crop) { toast('Drag a crop area on a page first.'); return; }
-  checkpoint();
-  for (const p of S.pages) if (p !== e) {
-    if (p.src === e.src || !p.src) p.crop = e.crop.slice();
-  }
-  emit('pages'); toast('Crop applied to all pages.');
+  // the same margins on every page as it is shown (3.13.0: the same place on a page of another size ran past its edge, and pages of a merged file were left out without a word)
+  const box = async (p) => viewport(p, await pageMeta(p), 1, true), v0 = await box(e), c = v0.convertToViewportRectangle(e.crop), m = [Math.min(c[0], c[2]), Math.min(c[1], c[3]), v0.width - Math.max(c[0], c[2]), v0.height - Math.max(c[1], c[3])], put = []; let small = 0;
+  for (const p of S.pages) if (p !== e) { const v = await box(p); if (v.rotation === v0.rotation && v.viewBox.every((x, i) => x === v0.viewBox[i])) { put.push([p, e.crop.slice()]); continue; }
+    const w = v.width - m[0] - m[2], h = v.height - m[1] - m[3]; if (w < 36 || h < 36) { small++; continue; } const a = v.convertToPdfPoint(m[0], m[1]), b = v.convertToPdfPoint(m[0] + w, m[1] + h); put.push([p, [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]]); }
+  checkpoint(); for (const [p, q] of put) p.crop = q;
+  emit('pages'); toast(small ? `Crop applied. ${small} page${small > 1 ? 's are' : ' is'} too small for it and stay${small > 1 ? '' : 's'} as ${small > 1 ? 'they were' : 'it was'}.` : 'Crop applied to all pages.');
 }
 export function resetCrop(all) {
   checkpoint();
