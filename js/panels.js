@@ -1166,7 +1166,7 @@ function hasUnderline(pv, L) {
     for (let y = 0; y < h; y++) {
       let hits = 0;
       for (let x = lx0; x < lx1; x++) if (isStroke(x, y)) hits++;
-      if (hits / w >= 0.72) {
+      if (hits / w >= (y0 + y < band[1] ? 0.93 : 0.72)) { // (the row of dots the letters stand on: the feet of “Load” alone fill three quarters of it, 3.14.0)
         // Make sure it's a thin rule (clean background below it within 4 px)
         let cleanBelow = false;
         for (let by = y + 1; by < Math.min(hh, y + 5); by++) {

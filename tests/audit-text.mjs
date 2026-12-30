@@ -38,6 +38,7 @@ pdf('beside.pdf', [line(60, 720, 'Short') + line(60, 700, 'A wide line under it 
 pdf('split.pdf', [line(60, 720, 'Left note') + line(60, 700, 'Left word                                                        Right word')]);
 pdf('said.pdf', ['/Span <</ActualText(Old price 45.00)>> BDC\n' + line(60, 720, 'Old price 45.00') + 'EMC\n/Span <</ActualText(Kept words)>> BDC\n' + line(60, 690, 'Kept words') + 'EMC\n']);
 pdf('grid.pdf', [[0, 1, 2, 3].map(i => `60 ${640 - i * 20} 300 20 re S ${line(66, 646 - i * 20, ['Part', 'Rod', 'Bush', 'Pin'][i], 10)}${line(216, 646 - i * 20, ['Remark', 'as drawn', 'worn', 'new'][i], 10)}`).join('') + '210 580 m 210 660 l S\n']);
+pdf('feet.pdf', [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => line(60, 740 - i * 40 - (i % 4) / 4, 'Load', 10 + Math.floor(i / 4), i % 2 ? 'F1' : 'F3') + line(300, 740 - i * 40 - (i % 4) / 4, 'Load', 10 + Math.floor(i / 4), 'F2')).join('') + line(60, 200, 'Loading', 12) + '0.6 w 60 198.4 m 103 198.4 l S\n']);
 
 // ---------- the app ----------
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }), ctx = await b.newContext({ viewport: { width: 1280, height: 1000 }, acceptDownloads: true, serviceWorkers: 'block' }), p = await ctx.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -103,6 +104,7 @@ await group('replace', async () => {
 });
 await group('small', async () => {
   await open('letter.pdf'); await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await wait(700); await lines(); await p.mouse.click(...await at(335, 345)); await wait(500); const t = await p.evaluate(() => document.querySelector('#toast')?.textContent || ''); ok(/angle/.test(t), 'text at an angle, tapped: ' + (t || 'no word'));
+  await open('feet.pdf'); await p.evaluate(() => window.__pdfstudio.setTool('edittext')); await wait(600); await wait(900); await search('Load', 'Loud'); await p.waitForFunction(() => window.__pdfstudio.S.pages[0].objs.length > 24, null, { timeout: 8000 }).catch(() => 0); const u = (await objs()).filter(o => o.type === 'textedit'); ok(u.length === 25 && u.filter(o => o.underline).map(o => o.text).join() === 'Louding', `a word whose letters stand flat on the line is not taken for an underlined one (${u.filter(o => o.underline).map(o => o.text).join() || 'none'} of ${u.length})`);
   await open('said.pdf'); await edit(/^Old price/, 'New price 39.00'); await save('o15.pdf'); const c = sh('mutool', 'show', '-b', F('o15.pdf'), 'pages/1/Contents').stdout || '', all = c + sh('mutool', 'draw', '-q', '-F', 'trace', F('o15.pdf'), '1').stdout; ok(!/45\.00/.test(all + text2('o15.pdf')) && /Kept words/.test(all), 'the old words are not left in the words set for copying (ActualText) either');
 });
 await group('letters', async () => { // nothing typed may vanish without a word
