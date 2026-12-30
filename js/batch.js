@@ -168,7 +168,7 @@ async function doOne(f, step) {
     return pdf((await buildPdf({ progress: step })).bytes, `${todo.length} page${todo.length > 1 ? 's' : ''} read, ${words} words`);
   }
   if (job === 'pdfa') {
-    const A = await import('./pdfa.js?v=3.12.0'), built = await buildPdf({ progress: step });
+    const A = await import('./pdfa.js?v=3.12.0'), built = await buildPdf({ progress: step, plainMarks: true });
     const font = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('font file missing (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); });
     let res; try { res = await A.toPdfA(built.bytes, { info: { title: base }, fontBytes: font, onProgress: step }); }
     catch (e) { throw new Error(e?.message || 'could not be made PDF/A'); }

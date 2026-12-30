@@ -5,6 +5,7 @@ import { safeName, $, $$, el, readFile, loadImage, uid, debounce, frame, rectFro
 import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=3.12.0';
 import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll, boxOn, showValues } from './viewer.js?v=3.12.0';
 import * as Calc from './formcalc.js?v=3.12.0';
+import * as Marks from './marks.js?v=3.12.0';
 import { attachPage, DRAW_TOOLS, P, saveProps, propKey, H, select, selectAllOnPage, deleteSelected, alignSelected, duplicateSelected, copySelected, pasteSelected, hasClipboard, reorderSelected, findObj, placeAt, cancelDrag, addObj } from './tools.js?v=3.12.0';
 import { fitText, TYPE_LABEL, reflowPage } from './objects.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
@@ -1208,9 +1209,9 @@ export async function insertFiles(files, at, fresh) {
     for (const f of files) {
       if (f.type.startsWith('image/')) { busy('Adding images…'); const e = await imageEntry(f); if (gone()) return; if (e) { entries.push(e); pics++; } continue; } // (at its place in the list, 3.13.0: pictures all went to the end)
       try {
-        const bytes = await readFile(f); if (gone()) return;
+        const bytes = await readFile(f), again = fresh && files.length === 1 ? await Marks.takeOut(bytes) : null; if (gone()) return;
         let src;
-        try { src = await addSource(bytes, f.name, askPassword); }
+        try { src = await addSource(again?.bytes || bytes, f.name, askPassword); }
         catch (e) {
           if (e?.name === 'PasswordException' || /password|destroy/i.test(e?.message || '')) throw e;
           if (gone()) return;
@@ -1218,6 +1219,7 @@ export async function insertFiles(files, at, fresh) {
         }
         if (gone()) { drop(src); return; }
         src.checked.then(() => { if (src.encrypted === 'unparsable') repairForSaving(src, f.name); }); // opens, but could not be written back (checked after the pages show, 2.46.3)
+        if (again && !src.repaired) { S.marks = again.marks; const what = [['hf', 'header and footer'], ['wm', 'watermark'], ['ctrl', 'document control line']].filter(([k]) => again.marks[k]).map(x => x[1]); setTimeout(() => toast(`The ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0]} of this file can still be changed or removed – Pages.`), 700); }
         const mine = []; for (let i = 0; i < src.count; i++) mine.push(newEntry(src.id, i));
         entries.push(...mine);
         // saved here with its scans' pictures as taken? those pages come back as scanned pages (their look can change)

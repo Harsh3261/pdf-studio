@@ -2,10 +2,10 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $ } from './lib.js?v=3.12.0';
-import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport } from './state.js?v=3.12.0';
+import { el, $, findBytes } from './lib.js?v=3.12.0';
+import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport, pageMeta, textLines } from './state.js?v=3.12.0';
 import { rectFromAnchor } from './lib.js?v=3.12.0';
-import { openSheet, closeSheet, toast, swatches, range, check, seg } from './ui.js?v=3.12.0';
+import { openSheet, closeSheet, toast, swatches, range, check, seg, modal, sheetOpen } from './ui.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
 
 export const HF_DEF = () => ({ slots: { hl: '', hc: '', hr: '', fl: '', fc: 'Page {page} of {pages}', fr: '' }, family: 'sans', size: 9, color: '#000000', bold: false, margin: 36, from: 1, to: 0, start: 1, bates: { prefix: '', start: 1, digits: 6, suffix: '' }, date: '' });
@@ -99,10 +99,38 @@ export function drawMarks(g, entry, i, meta, drawObj, blend) {
     const tx = document.createElementNS(SVGNS, 'text');
     for (const [k, v] of Object.entries({ x: 0, y: 0, dy: '0.36em', 'text-anchor': 'middle', 'font-size': w.size, 'font-weight': w.bold ? 700 : 400, fill: w.color, 'fill-opacity': w.opacity, transform: `translate(${w.cx} ${w.cy}) rotate(${-w.angle})` })) tx.setAttribute(k, v);
     tx.style.fontFamily = `"${FAMILIES[w.family].css}"`; tx.textContent = w.text;
-    wg.append(tx); (w.behind && blend ? blend() : mg).append(wg);
+    wg.append(tx); if (w.behind && blend) { const bg = document.createElementNS(SVGNS, 'g'); bg.setAttribute('class', 'pagemarks'); bg.append(wg); blend().append(bg); } else mg.append(wg);
   }
   for (const o of objs) drawObj(o, mg);
   g.append(mg); // (behind: blended over the page – “multiply” in app.css – so it shows on a scan's picture, and the writing stays dark over it)
+}
+
+// ---------- a file saved here with them, opened again (3.13.0) ----------
+// → { bytes, marks }: the file with the parts they are written in emptied where they stand (nothing moves, so nothing is read or written anew), and their
+// settings, to be changed or taken off. null: there are none, or it is not safe (signed, protected, or changed by another program): they stay part of the pages.
+const tidy = (def, v) => { if (!v || typeof v !== 'object') return null; const o = { ...def }; for (const k of Object.keys(def)) { const a = def[k], b = v[k]; if (a && typeof a === 'object') o[k] = tidy(a, b) || a; else if (k === 'color') { if (/^#[0-9a-f]{6}$/i.test(b)) o[k] = b; } else if (a === null ? typeof b === 'string' : typeof b === typeof a && b === b) o[k] = typeof b === 'string' ? b.slice(0, 500) : b; } return o; };
+export async function takeOut(bytes) {
+  if (findBytes(bytes, '/PDFStudioMarks') < 0 || findBytes(bytes, '/ByteRange') >= 0 || findBytes(bytes, '/Encrypt') >= 0) return null;
+  const txt = (a, z) => String.fromCharCode(...bytes.subarray(a, z)), at = (p) => { const from = Math.max(0, p - 4000), k = txt(from, p).lastIndexOf(' obj'), s = findBytes(bytes, 'stream', p); if (k < 0 || s < 0 || s - p > 20000) return null; const a = from + k + 4, head = txt(a, s), L = /\/Length\s+(\d+)(?!\d)(?!\s+\d+\s+R)/.exec(head); let b = s + 6; if (bytes[b] === 13) b++; if (bytes[b] === 10) b++; const z = b + +L?.[1]; return L && /^\s*endstream/.test(txt(z, z + 12)) ? { a, b, z, head } : null; };
+  try {
+    let set = null; const L = [];
+    for (let p = findBytes(bytes, '/PDFStudioMark'); p >= 0; p = findBytes(bytes, '/PDFStudioMark', p + 14)) { const own = bytes[p + 14] === 115, q = at(p); if (!q) { if (own) continue; return null; } if (own) set = q; else L.push(q); } // (…Marks: the settings; its name in the catalog is no stream)
+    if (!set) return null; let j = bytes.slice(set.b, set.z); if (/\/Filter/.test(set.head)) j = new Uint8Array(await new Response(new Blob([j]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const d = JSON.parse(new TextDecoder().decode(j)); if (d.v !== 1 || d.n !== L.length) return null;
+    const marks = {}; for (const [k, def] of [['hf', HF_DEF], ['wm', WM_DEF], ['ctrl', CTRL_DEF]]) { const m = tidy(def(), d.marks?.[k]); if (m) marks[k] = m; } if (!Object.keys(marks).length) return null;
+    const out = bytes.slice(); for (const q of L) { out.fill(32, q.b, q.z); const head = q.head.replace(/\/Filter\s*(?:\[[^\]]*\]|\/\w+)|\/DecodeParms\s*(?:<<[^>]*>>|\[[^\]]*\])/g, (t) => ' '.repeat(t.length)).replace('/PDFStudioMark', '/PDFStudioGone'); for (let i = 0; i < head.length; i++) out[q.a + i] = head.charCodeAt(i); }
+    return { bytes: out, marks };
+  } catch (e) { console.warn('page marks', e); return null; }
+}
+// the words are printed at this place in the file already (saved by an older version, or a part of a merged file): → them
+async function already(kind, work) {
+  const [a, z] = span(work), num = /\d+\s*(?:of|\/|von|de)\s*\d+/i, mid = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
+  for (let i = a; i <= Math.min(z, a + 2); i++) {
+    const e = S.pages[i]; if (!e?.src) continue; const meta = await pageMeta(e), L = await textLines(e).catch(() => []);
+    if (kind === 'wm') { const t = wmGeom(e, i, meta, work)?.text.trim(), hit = L.find(l => l.str.trim() === t && (l.size > 24 || l.angle)); if (hit) return t; continue; }
+    for (const o of hfObjects(e, i, meta, kind === 'hf' ? work : null, kind === 'ctrl' ? work : null)) { if (o.type !== 'text') continue; const [x, y] = mid(o.rect), hit = L.find(l => { const [p, q] = mid(l.rect), s = l.str.trim(); return Math.hypot(p - x, q - y) < 8 && (s === o.text.trim() || (num.test(s) && num.test(o.text))); }); if (hit) return hit.str.trim(); }
+  }
+  return null;
 }
 
 // ---------- the windows ----------
@@ -144,8 +172,9 @@ function editor(kind, title, build) {
   openSheet(title, (b) => {
     build(b, work, preview);
     const acts = el('div', { class: 'save-actions pm-acts' },
-      el('button', { type: 'button', class: 'btn primary big', 'data-act': `pm-apply-${kind}`, html: icon('check') + `<span>${before ? 'Update' : 'Apply'}</span>`, onclick: () => {
+      el('button', { type: 'button', class: 'btn primary big', 'data-act': `pm-apply-${kind}`, html: icon('check') + `<span>${before ? 'Update' : 'Apply'}</span>`, onclick: async () => {
         { const pr = marksProblem(kind, work); if (pr) { toast(pr, true); return; } }
+        if (!before) { const t = await already(kind, work).catch(() => null); if (applied || !sheetOpen('marks-' + kind)) return; if (t && !(await modal('Already on these pages', `“${t.slice(0, 60)}” is printed at this place already, probably from an earlier save. Added again, it is printed twice.`, [{ label: 'Cancel', value: false }, { label: 'Add anyway', value: true }]))) return; if (applied) return; }
         if (kind === 'hf' && !work.date) work.date = dateStr();
         applied = true; S.marks[kind] = before; checkpoint(); S.marks[kind] = structuredClone(work); emit('all'); closeSheet();
         const [a, z] = span(work);

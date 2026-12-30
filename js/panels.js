@@ -2030,7 +2030,7 @@ export function openSave(opts = {}) {
       }
       if (matching.size) { await looksMatched(); if (my !== building) return; }
       let sanitize = false;
-      const r = await buildPdf({ ...saveOpts, sanitize: !!opts._sanitize, ...(A ? { flattenAnnots: true, flattenForms: true } : {}), compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
+      const r = await buildPdf({ ...saveOpts, sanitize: !!opts._sanitize, ...(A ? { flattenAnnots: true, flattenForms: true, plainMarks: true } : {}), compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
       if (my !== building) return;
       let lockNote = opts._sanitize ? ' · sanitized' : '';
       if (A) { // the archive copy, made here; its buttons then deliver it

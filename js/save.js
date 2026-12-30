@@ -246,11 +246,26 @@ async function addAnnotation(doc, page, o, fonts, author) {
 }
 
 // ---------- page content ----------
+// Header, footer and watermark, after everything else on the page: in a stream of their own that says what it is, so other programs know them for what they
+// are, and opened here again they can be changed or taken off (marks.js, takeOut). → was anything written (3.13.0)
+async function writeMarks(doc, page, hf, wm, fonts, keep) {
+  if (!hf.length && !wm) return false; const names = () => ['Font', 'ExtGState'].flatMap(k => page.node.Resources()?.lookup(N(k))?.keys?.() || []);
+  wrapExisting(doc, page); const had = new Set(names()), Op = PL.PDFOperator, K = PL.PDFOperatorNames; page.contentStream = undefined;
+  const part = async (sub, fn) => { page.pushOperators(Op.of(K.BeginMarkedContentSequence, ['/Artifact', `<</Type /Pagination /Subtype /${sub}>>`])); await fn(); page.pushOperators(Op.of(K.EndMarkedContent)); };
+  for (const o of hf) await part(/^pm-h/.test(o.id) || (o.pagemark === 'ctrl' && S.marks.ctrl?.pos !== 'bottom') ? 'Header' : 'Footer', () => drawContent(doc, page, o, fonts, new Map()));
+  if (wm) await part('Watermark', () => drawWatermark(doc, page, wm, fonts, wm.behind));
+  if (keep) page.contentStream.dict.set(N('PDFStudioMark'), doc.context.obj(names().filter(x => !had.has(x)))); page.contentStream = undefined; return true;
+}
+// what an earlier save left of them: emptied when the file was opened (left out now, with its fonts), or part of a page that came from another file (stays as it is)
+function pastMarks(pages) {
+  const gone = new Set();
+  for (const page of pages) { const C = page.node.Contents(); if (C instanceof PDFArray) for (let i = C.size() - 1; i >= 0; i--) { const d = page.doc.context.lookup(C.get(i))?.dict, L = d?.lookup?.(N('PDFStudioGone')); if (L) { C.remove(i); for (const n of L.asArray?.() || []) gone.add(n); } else d?.delete?.(N('PDFStudioMark')); } }
+  if (gone.size) for (const page of pages) for (const k of ['Font', 'ExtGState']) { const R = page.node.Resources()?.lookup(N(k)); if (R instanceof PDFDict) for (const n of gone) R.delete(n); } // (pages often share one list of fonts)
+}
 // Watermark: text at an angle, centred as the page is shown, drawn last. Behind the text = blended (multiply): the paper takes its
 // colour, what is written stays dark. (3.1.9: it was laid under the page, where the picture of a scan or photo page hid all of it – and
 // “On top” was written before that picture, so it was hidden as well.)
 async function drawWatermark(doc, page, w, fonts, behind) {
-  wrapExisting(doc, page);
   const runs = await fontRuns(doc, fonts, { family: w.family, bold: w.bold, italic: false }, w.text);
   const width = runs.reduce((s, r) => s + r.font.widthOfTextAtSize(r.text, w.size), 0);
   const a = w.angle * Math.PI / 180, P = (x, y) => w.vp.convertToPdfPoint(x, y);
@@ -698,7 +713,7 @@ async function drawCover(doc, page, o, imgCache) {
   page.drawRectangle({ x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], color: rgb(...hexToRgb(o.coverColor)) });
 }
 export async function buildPdf(opts = {}) {
-  const { flattenAnnots = false, flattenForms = false, compress = null, sanitize = false, progress = () => { }, author, noScanOriginals = false } = opts;
+  const { flattenAnnots = false, flattenForms = false, compress = null, sanitize = false, progress = () => { }, author, noScanOriginals = false, plainMarks = false } = opts;
   const warnings = [];
   const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
   if (!S.pages.length) throw new SaveError('There are no pages to save.');
@@ -768,7 +783,9 @@ export async function buildPdf(opts = {}) {
 
   progress('Writing edits…');
   const fonts = new Map(), imgCache = new Map(); fonts.warn = warn;
-  const redactions = [], links = []; let strippedLines = 0;
+  const redactions = [], links = []; let strippedLines = 0, marked = 0;
+  pastMarks(final.filter(f => f.e.src).map(f => f.page));
+  const keepMarks = !sanitize && !plainMarks && !S.pages.some(e => e.objs.some(o => o.type === 'redact')); // (a redacted page is written anew: what is printed on it stays)
   for (let i = 0; i < final.length; i++) {
     const { e, page } = final[i];
     if (e.rot) page.setRotation(degrees((((page.getRotation().angle + e.rot) % 360) + 360) % 360));
@@ -820,9 +837,9 @@ export async function buildPdf(opts = {}) {
       { const sure = words.filter(w => (w.c ?? 100) >= 75); if (words.length >= 8 && sure.length < words.length * 0.45 && words.reduce((s, w) => s + (w.c ?? 100), 0) / words.length < 70) words = sure; }
       if (words.length) { wrapExisting(base, page); await drawOcrText(base, page, { ...e.ocr, words }, fonts); }
     }
-    const objs0 = (hf.length ? [...printObjs(e), ...hf] : printObjs(e)).filter(o => !(flowMoved && o.moved && !o.retype)); // (moved in the page itself; a split header's parts are retyped)
+    const objs0 = printObjs(e).filter(o => !(flowMoved && o.moved && !o.retype)); // (moved in the page itself; a split header's parts are retyped)
     const objs = objs0;
-    if (!objs.length) { if (wm) await drawWatermark(base, page, wm, fonts, wm.behind); continue; }
+    if (!objs.length) { marked += await writeMarks(base, page, hf, wm, fonts, keepMarks); continue; }
     const needContent = objs.some(o => o.measure || !['markup', 'ink', 'shape', 'line', 'note', 'stamp', 'field', 'redact', 'link'].includes(o.type) || (flattenAnnots && ['markup', 'ink', 'shape', 'line', 'note', 'stamp'].includes(o.type)));
     if (needContent) wrapExisting(base, page);
     // the covers of edited lines first, under every text: a line moved down onto the place of the next one (Flow) is not
@@ -833,7 +850,7 @@ export async function buildPdf(opts = {}) {
     // a scanned page with nothing on it but its picture: its picture as taken and its look kept in the file, so the look
     // can still be changed when the file is opened here again (2.44.8; Settings can turn this off – smaller files)
     // (a photo page – Photos to PDF – too: its picture, so Adjust still works on it when opened here again, 2.45.3)
-    if (!e.src && !e.crop && !wm && objs0.length === 1 && objs0[0].base && objs0[0].type === 'image' && keepScanOriginals() && !noScanOriginals && !sanitize) await markLook(base, page, e, objs0[0], imgCache);
+    if (!e.src && !e.crop && !wm && !hf.length && objs0.length === 1 && objs0[0].base && objs0[0].type === 'image' && keepScanOriginals() && !noScanOriginals && !sanitize) await markLook(base, page, e, objs0[0], imgCache);
     for (const o of objs) if (o.type === 'textedit' && !o.comb && o.cover && (needCover.has(o) || o.hadUnderline || !te.includes(o))) await drawCover(base, page, o, imgCache);
     for (const o of objs) {
       if (o.base) continue;
@@ -847,8 +864,10 @@ export async function buildPdf(opts = {}) {
       }
       await drawContent(base, page, o.type === 'textedit' ? { ...o, coverDone: true, srcFill: srcFill.get(o) } : o, fonts, imgCache);
     }
-    if (wm) await drawWatermark(base, page, wm, fonts, wm.behind); // (over the pictures, too)
+    marked += await writeMarks(base, page, hf, wm, fonts, keepMarks); // (over the pictures, too)
   }
+  base.catalog.delete(N('PDFStudioMarks'));
+  if (marked && keepMarks) { const b = new TextEncoder().encode(JSON.stringify({ v: 1, n: marked, marks: S.marks })); base.catalog.set(N('PDFStudioMarks'), base.context.register(PDFRawStream.of(base.context.obj({ PDFStudioMarks: true, Length: b.length }), b))); }
   // "Flatten comments" also covers comments that were already in the opened file (not only the ones added here)
   if (flattenAnnots) { const n = S.pages.reduce((k, e) => k + e.objs.filter(o => o.type === 'note' && (o.text || '').trim()).length, 0); if (n) warn(`Comments are flattened: the words inside ${n} sticky note${n > 1 ? 's are' : ' is'} not in this copy, only ${n > 1 ? 'their icons' : 'its icon'}.`); }
   if (flattenAnnots) { let left = 0; for (const { page } of final) { try { left += flattenExistingAnnots(base, page); } catch (err) { warn('Some existing comments could not be flattened: ' + err.message); } } if (left) warn(`${left} comment${left > 1 ? 's' : ''} made in another program ${left > 1 ? 'have' : 'has'} no drawing of ${left > 1 ? 'their' : 'its'} own in the file and ${left > 1 ? 'stay comments' : 'stays a comment'}.`); }
