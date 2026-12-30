@@ -83,7 +83,9 @@ export function edgesOf(img, at, ratio, hand) { // (hand: the corners were set b
     if (hand && (Math.abs(val[0]) > 0.018 || Math.abs(val[N - 1]) > 0.018 || val.reduce((p, q) => p + Math.abs(q), 0) / N > 0.03)) return null; return (u) => { const x = u * N - 0.5, i = Math.min(N - 2, Math.max(0, Math.floor(x))); return val[i] + (val[i + 1] - val[i]) * (x - i); }; // (straight on past the last point: the corner itself)
   };
   const H = Math.max(0.2, ratio), top = side((a, t) => [a, t / H], 1, 1), foot = side((a, t) => [a, 1 - t / H], 1, 1), left = side((a, t) => [t, a], 1, H), right = side((a, t) => [1 - t, a], 1, H), n = [top, foot, left, right].filter(Boolean).length; if (wrong || n < 2 || (n === 2 && !(top && foot) && !(left && right))) return null;
-  const z = () => 0, E = { top: top ? (u) => top(u) / H : z, foot: foot ? (u) => -foot(u) / H : z, left: left || z, right: right ? (u) => -right(u) : z, sides: n }; let most = 0; for (let i = 0; i <= 20; i++) { const u = i / 20; most = Math.max(most, Math.abs(E.top(u)) * H, Math.abs(E.foot(u)) * H, Math.abs(E.left(u)), Math.abs(E.right(u))); } E.most = most; return E; // (most: in parts of the width)
+  const z = () => 0, E = { top: top ? (u) => top(u) / H : z, foot: foot ? (u) => -foot(u) / H : z, left: left || z, right: right ? (u) => -right(u) : z, sides: n }; let most = 0, inner = 0; for (let i = 0; i <= 20; i++) { const u = i / 20; most = Math.max(most, Math.abs(E.top(u)) * H, Math.abs(E.foot(u)) * H, Math.abs(E.left(u)), Math.abs(E.right(u))); if (i > 1 && i < 19) inner = Math.max(inner, Math.abs(E.top(u)) * H, Math.abs(E.foot(u)) * H, Math.abs(E.left(u)), Math.abs(E.right(u))); }
+  if (inner < 0.005 && most < 0.02) return null; // (straight all along, and a little in at the very ends: a card's round corners, 3.14.0)
+  E.most = most; return E; // (most: in parts of the width)
 }
 // where a point of the flat page (0 … 1) lies on the page with bent sides: between the two sides, in proportion
 export const bentAt = (E) => (u, v) => [u + E.left(v) * (1 - u) + E.right(v) * u, v + E.top(u) * (1 - v) + E.foot(u) * v];
