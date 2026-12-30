@@ -1,6 +1,6 @@
 // Page size (A4 ↔ Letter and other sizes) and Copy text / Save as .txt.
 import { PL, pdfjsLib, PDFJS_OPTS, el, baseName, isIOS, isTouch, canShareFiles, shareFile } from './lib.js?v=3.13.1';
-import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta, readOrder, isRTL, pageAnnots } from './state.js?v=3.13.1';
+import { S, emit, checkpoint, addSource, srcById, sourcesChecked, pageMeta, pageAnnots, readOrder, isRTL } from './state.js?v=3.13.1';
 import { openSheet, closeSheet, toast, busy, modal, deliverFile } from './ui.js?v=3.13.1';
 import { icon } from './icons.js?v=3.13.1';
 import { V } from './viewer.js?v=3.13.1';

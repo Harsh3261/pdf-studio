@@ -36,7 +36,7 @@ sub("index.html", r'(src="js/app\.js)(?:\?v=[^"]*)?"', lambda m: f'{m.group(1)}{
 sub("css/app.css", r"(@import url\('fonts\.css)(?:\?v=[^']*)?'", lambda m: f"{m.group(1)}{STAMP}'")
 
 # 3) service worker precache list (stamped URLs exactly as the page requests them)
-files, late = [], [] # (late: the fonts written into saved files and drawn for PDFs without their own – 11 MB, fetched last, 3.13.0)
+files, late = [], [] # (late: the fonts written into saved files and drawn for PDFs without their own – 11 MB, fetched last, 3.14.0)
 for root, dirs, fs in os.walk("."):
     if root.startswith(("./.git", "./vendor/cmaps", "./tests")):
         continue

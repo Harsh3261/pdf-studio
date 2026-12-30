@@ -32,7 +32,7 @@ self.addEventListener('install', (e) => {
     await takeOver();
   })());
 });
-// (3.13.0) A page of an older release still open keeps its own worker and files until it is reloaded or closed: the parts it loads later (Compare,
+// (3.14.0) A page of an older release still open keeps its own worker and files until it is reloaded or closed: the parts it loads later (Compare,
 // PDF/A, Find form fields …) came from the new release, with a second, empty document of their own. but: a window that is just being reloaded.
 const NUMBER = VERSION.split('-').pop(), isApp = (u) => { const p = new URL(u).pathname; return p === SCOPE || p === SCOPE + 'index.html'; };
 async function takeOver(but) {
@@ -49,7 +49,7 @@ async function warm() {
     if (await a.match(keyOf(p))) continue;
     try { await keep(p, await fetch(fresh(u))); } catch { /* offline: try again next visit */ }
   }
-  // forget files this release no longer uses (a newer one waiting to take over has its files here already, 3.13.0)
+  // forget files this release no longer uses (a newer one waiting to take over has its files here already, 3.14.0)
   if (self.registration.installing || self.registration.waiting) return;
   const want = new Set(Object.keys(HASH).map(keyOf));
   for (const r of await a.keys()) if (!want.has(r.url)) await a.delete(r);
@@ -101,7 +101,7 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.endsWith('/version.json')) return; // always from the network
   if (url.pathname.includes('/vendor/reader/') && !url.pathname.endsWith('.mjs')) return; // (kept by js/reader.js in a store of its own)
   // The start page: fresh from the site; from this device when the site does not answer within 4 s, or with an error. './' is written by install (and
-  // warm) only (3.13.0): any page of the site looked at took its place, also that of a newer release, whose code is not here – nothing opened offline.
+  // warm) only (3.14.0): any page of the site looked at took its place, also that of a newer release, whose code is not here – nothing opened offline.
   if (req.mode === 'navigate') {
     if (!isApp(req.url)) return;
     e.respondWith((async () => {

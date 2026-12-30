@@ -1,4 +1,4 @@
-// Offline, updates, recovery, blocked storage, names with code in them, the security policy (3.13.0 / 1.19.0): what the test round of December 2026 found.
+// Offline, updates, recovery, blocked storage, names with code in them, the security policy (3.14.0 / 1.20.0): what the test round of December 2026 found.
 // node tests/audit-robust.mjs [folder of the app]   Serves two releases of it by itself, made with release.py in /tmp (sw.js as it will be published). ONLY=names,fonts runs some of it.
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { execFileSync, spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 const { chromium } = await import(process.env.PW || '/home/claude/deps/node_modules/playwright/index.mjs');
