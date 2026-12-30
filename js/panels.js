@@ -1490,16 +1490,29 @@ const PATTERNS = {
   phone: [/(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/g, 'phone'],
   money: [/[$€£]\s?\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*(?:\.\d{2})?\s?(?:USD|CAD|EUR|dollars)\b/g, 'amount'],
 };
+// an item with text (typed, or a line changed with Edit text): its words as drawn, line by line, and the places of letters i to j
+function ownText(o) {
+  const R = o.spans?.length ? layoutRich(o) : null, lines = R ? R.map(l => l.segs.map(s => s.t).join('')) : layoutLines(o), drops = R ? lineDrops(o, R) : lines.map((_, i) => i * lineH(o)), f = frame(o.rect, o.rot || 0), at = []; let str = '';
+  for (const l of lines) { at.push(str.length); str += l + '\n'; }
+  const wide = (i, n) => { if (!R) return measure(lines[i].slice(0, n), o); let w = 0; for (const s of R[i].segs) { if (n <= 0) break; w += measure(s.t.slice(0, n), segFace(o, s)); n -= s.t.length; } return w; };
+  return { str, rects: (a, b) => lines.flatMap((l, i) => {
+    const x0 = Math.max(a, at[i]) - at[i], x1 = Math.min(b, at[i] + l.length) - at[i]; if (x1 <= x0) return [];
+    const all = wide(i, l.length), k = o.align === 'justify' && i < lines.length - 1 && all ? f.W / all : 1, off = o.align === 'center' ? Math.max(0, (f.W - all) / 2) : !i && o.indent || 0, pad = o.size * 0.12, u0 = off + wide(i, x0) * k - pad, u1 = off + wide(i, x1) * k + pad;
+    const P = (u, v) => [f.ax + f.ux * u + f.dx * v, f.ay + f.uy * u + f.dy * v], p = P(u0, drops[i]), q = P(u1, drops[i] + lineH(o)); return [[Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]];
+  }) };
+}
+// words as a pattern: any space between them, also the end of a line; a word may be cut by a hyphen there (3.13.0)
+const wordsPattern = (w) => new RegExp(w.split(/\s+/).filter(Boolean).map(p => [...p].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (c === '-' ? '\\n?' : '')).join('(?:-\\n|\\u00ad\\n?)?')).join('[\\s\\u00ad]+'), 'giu');
 async function collectHits(find, status) {
   const hits = [];
   for (let pi = 0; pi < S.pages.length; pi++) {
     const e = S.pages[pi];
-    const edits = e.objs.filter(o => o.type === 'textedit' && o.text !== o.orig && o.cover);
-    if (!e.src && !e.ocr) continue;
-    status.textContent = `Looking through page ${pi + 1} of ${S.pages.length}…`;
+    const edits = e.objs.filter(o => o.type === 'textedit' && o.text !== o.orig && o.cover), own = e.objs.filter(o => o.text && (o.type === 'text' || o.type === 'textedit' && o.text !== o.orig)); // (3.13.0: your own words too)
+    if (!e.src && !e.ocr && !own.length) continue;
+    if (status) status.textContent = `Looking through page ${pi + 1} of ${S.pages.length}…`;
     const under = (r) => { const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; return edits.some(o => { const c = o.cover; return x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]; }); };
     const ocr = e.ocr?.words?.length ? Ocr.ocrText(e) : null;
-    const base = ocr ? { lines: null, str: ocr.str, seg: null } : await pageText(e);
+    const base = ocr ? { lines: null, str: ocr.str, seg: null } : e.src ? await pageText(e) : { lines: [], str: '', seg: [] };
     const str = base.str, ranges = find(str).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
     let end = -1;
     for (const [i, j, what] of ranges) {
@@ -1507,8 +1520,9 @@ async function collectHits(find, status) {
       let { rects, quads } = ocr ? Ocr.ocrRects(ocr.spans, i, j) : rectsForRange(base.lines, base.seg, i, j);
       if (rects.length && edits.length && rects.every(under)) continue; // (words already replaced with Edit text)
       if (!rects.length) continue;
-      hits.push({ key: e.key, pi, rects, quads, text: str.slice(i, j), what, pre: str.slice(Math.max(0, i - 28), i).replace(/\n/g, ' '), post: str.slice(j, j + 32).replace(/\n/g, ' '), on: true });
+      hits.push({ key: e.key, pi, rects, quads, text: str.slice(i, j).replace(/\n/g, ' '), what, pre: str.slice(Math.max(0, i - 28), i).replace(/\n/g, ' '), post: str.slice(j, j + 32).replace(/\n/g, ' '), on: true });
     }
+    for (const o of own) { const T = ownText(o); let end = -1; for (const [i, j, what] of find(T.str).sort((a, b) => a[0] - b[0] || b[1] - a[1])) { if (i < end) continue; end = j; const rects = T.rects(i, j); if (rects.length) hits.push({ key: e.key, pi, rects, quads: rects.map(r => [r[0], r[3], r[2], r[3], r[0], r[1], r[2], r[1]]), text: T.str.slice(i, j).replace(/\n/g, ' '), what, pre: T.str.slice(Math.max(0, i - 28), i).replace(/\n/g, ' '), post: T.str.slice(j, j + 32).replace(/\n/g, ' '), on: true }); } }
   }
   return hits;
 }
@@ -1537,14 +1551,14 @@ function openFindRedact() {
       if (!words.length && !FR.email && !FR.phone && !FR.money) { status.textContent = 'Type a word, or tick emails, phone numbers or amounts.'; return; }
       status.textContent = 'Looking…'; FR.hits = []; draw();
       const finder = (str) => {
-        const low = str.toLocaleLowerCase(), out = [];
-        for (const w of words) { const n = w.toLocaleLowerCase(); let i = low.indexOf(n); while (i >= 0) { out.push([i, i + n.length, w]); i = low.indexOf(n, i + n.length); } }
+        const out = [];
+        for (const w of words) for (const m of str.matchAll(wordsPattern(w))) out.push([m.index, m.index + m[0].length, w]);
         for (const k of ['email', 'phone', 'money']) if (FR[k]) { const [re, what] = PATTERNS[k]; re.lastIndex = 0; let m; while ((m = re.exec(str))) { out.push([m.index, m.index + m[0].length, what]); if (!m[0].length) re.lastIndex++; } }
         return out;
       };
       try { FR.hits = await collectHits(finder, status); } catch (err) { status.textContent = 'Could not look through the pages: ' + (err.message || err); return; }
       const pages = new Set(FR.hits.map(h => h.pi)).size;
-      status.textContent = FR.hits.length ? `${FR.hits.length} found on ${pages} page${pages > 1 ? 's' : ''} – untick any to keep.` : 'Nothing found.' + (S.pages.some(p => !p.src && !p.ocr) ? ' (Scanned pages are searched once their words are read – open Edit on them first.)' : '');
+      status.textContent = FR.hits.length ? `${FR.hits.length} found on ${pages} page${pages > 1 ? 's' : ''} – untick any to keep. Comments, form fields and bookmarks are checked when you save.` : 'Nothing found on the pages. Comments and form fields are not looked through here.' + (S.pages.some(p => !p.src && !p.ocr) ? ' (Scanned pages are searched once their words are read – open Edit on them first.)' : '');
       draw();
     };
     go.onclick = () => {
@@ -1948,7 +1962,7 @@ export async function quickSave() {
     try {
       if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' });
       const w = await S.fileHandle.createWritable(); await w.write(r.bytes); await w.close();
-      S.dirty = false; updateChrome(); toast(`Saved to ${S.fileHandle.name} (${fmtBytes(r.bytes.length)}).`); reportWarnings(r.warnings); Recent.remember(r.bytes, S.fileHandle.name, S.pages.length); return;
+      S.dirty = false; updateChrome(); toast(`Saved to ${S.fileHandle.name} (${fmtBytes(r.bytes.length)}).`); reportWarnings(r.warnings); Recent.remember(r.bytes, S.fileHandle.name, S.pages.length, null, true); return;
     } catch (e) { if (e.name === 'AbortError') return; }
   }
   openSave();
@@ -1971,8 +1985,9 @@ export async function unlockSource(src) {
   busy('Unlocking on this device…');
   try {
     const { decryptPdf } = await import('./qpdf.js?v=3.12.0');
+    let had = null; try { const P = await src.pdf.getPermissions(), F = pdfjsLib.PermissionFlag; had = { open: src.pw || '', noPrint: !!P && !P.includes(F.PRINT), noCopy: !!P && !P.includes(F.COPY), noEdit: !!P && !P.includes(F.MODIFY_CONTENTS) }; } catch { }
     const bytes = await decryptPdf(src.bytes, src.pw);
-    await replaceSourceBytes(src, bytes);
+    await replaceSourceBytes(src, bytes); src.had = had; // (kept in memory only: Save offers to protect it again as it was)
     emit('all');
     toast('Unlocked – this copy can be edited and saved. It saves without protection; add a password under Save → Password protection if needed.');
     return true;
@@ -1989,6 +2004,20 @@ const pdfaFont = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url
 // opts.file = { bytes, name, mime, note, title } (2.39.8): a finished export (comparison report, Word, Excel)
 // offered in this same sheet, with the same buttons
 export const offerFile = (bytes, name, mime, note, title) => openSave({ file: { bytes, name, mime, note, title }, over: !!document.querySelector('.cmp:not([hidden])') });
+// words that were redacted and still stand elsewhere (3.13.0): where, and one tap to mark them too
+function stillThere(c) {
+  const list = (P) => P.slice(0, 12).join(', ') + (P.length > 12 ? '…' : ''), of = (k) => [...new Set(c.places.filter(x => x.kind === k).map(x => x.page))].sort((a, b) => a - b), rows = [[c.pages, 'Page'], [of('comment'), 'Comment on page'], [of('field'), 'Form field on page']].filter(([P]) => P.length).map(([P, t]) => el('li', { text: `${t} ${list(P)}` }));
+  const mark = async () => {
+    const hits = c.pages.length ? await collectHits(c.find) : [], add = []; // (as Find & redact finds them)
+    for (const h of hits) for (const r of h.rects) add.push([S.pages[h.pi], padRect(r, 0.5)]);
+    for (const p of c.places) if (S.pages[p.page - 1] && p.rect?.length >= 4) add.push([S.pages[p.page - 1], padRect([Math.min(p.rect[0], p.rect[2]), Math.min(p.rect[1], p.rect[3]), Math.max(p.rect[0], p.rect[2]), Math.max(p.rect[1], p.rect[3])], 0.5)]);
+    const inside = (e, r) => e.objs.some(o => o.type === 'redact' && o.rect[0] <= r[0] + 1 && o.rect[1] <= r[1] + 1 && o.rect[2] >= r[2] - 1 && o.rect[3] >= r[3] - 1), fresh = add.filter(([e, r]) => !inside(e, r));
+    if (!fresh.length) { toast('These places could not be marked. Look at the pages named and mark them by hand.', true); return; }
+    checkpoint(); for (const [e, r] of fresh) e.objs.push({ id: uid(), type: 'redact', rect: r }); for (const e of new Set(fresh.map(x => x[0]))) emit('objs', e.key);
+    toast(`${fresh.length} more place${fresh.length > 1 ? 's' : ''} marked. Look at the black boxes on the pages, then save again.`);
+  };
+  return el('div', { class: 'note warn', 'data-still': '' }, el('strong', { text: 'Still in the file, not marked' }), el('ul', { class: 'still-list' }, ...rows), el('button', { type: 'button', class: 'btn small', 'data-act': 'mark-still', text: 'Mark these too', onclick: mark }));
+}
 export function openSave(opts = {}) {
   const A = !!opts.pdfa, F = opts.file || null, copy = A || !!F; // a copy: the document keeps its name and unsaved state
   const ext = F ? (/\.[a-z0-9]+$/i.exec(F.name)?.[0] || '') : '.pdf', mime = F?.mime || 'application/pdf';
@@ -2006,9 +2035,9 @@ export function openSave(opts = {}) {
   const fileName = () => { const n = safeName(nameIn.value.replace(new RegExp('\\' + ext + '$', 'i'), '')).name; return (n.toLowerCase().endsWith(ext.toLowerCase()) ? n.slice(0, n.length - ext.length) : n) + ext; };
   const nameNote = el('p', { class: 'hint', 'data-name-note': '', hidden: true }), tellName = () => { const n = safeName(nameIn.value).note; nameNote.textContent = n ? `${n} It is saved as “${fileName()}”.` : ''; nameNote.hidden = !n; }; nameIn.addEventListener('input', tellName);
   if (!copy && flatDoc !== S.pages[0]?.src + '|' + S.sources.length) { saveOpts.flattenAnnots = saveOpts.flattenForms = false; flatDoc = S.pages[0]?.src + '|' + S.sources.length; }
-  if (!copy) nameIn.addEventListener('change', () => { S.fileName = fileName(); updateChrome(); if (prepared) Recent.remember(prepared.bytes, S.fileName, S.pages.length); });
+  if (!copy) nameIn.addEventListener('change', () => { S.fileName = fileName(); updateChrome(); if (/\{file\}/.test(JSON.stringify(S.marks || {}))) prepare(); else if (prepared) Recent.remember(prepared.bytes, S.fileName, S.pages.length, null, true); }); // (a header with the file's name: written anew with the new one, 3.13.0)
   // (a PDF/A copy is a copy: the document keeps its own name and its unsaved state)
-  const done = (how) => { if (copy) { toast(prepared?.note ? how.replace(/\.$/, '') + ' · ' + prepared.note : how); return; } S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); if (prepared) Recent.remember(prepared.bytes, fileName(), S.pages.length); };
+  const done = (how) => { if (copy) { toast(prepared?.note ? how.replace(/\.$/, '') + ' · ' + prepared.note : how); return; } S.fileName = fileName(); S.dirty = false; updateChrome(); if (how) toast(how); if (prepared) Recent.remember(prepared.bytes, fileName(), S.pages.length, null, true); };
   shareBtn.onclick = () => { if (!prepared) return; if (!copy) S.fileName = fileName(); shareFile(prepared.bytes, fileName(), mime).then(() => { done('Saved.'); closeSheet(); }).catch(e => { if (e.name !== 'AbortError') toast('Sharing failed – try Download.', true); }); };
   dlBtn.onclick = () => { if (!prepared) return; download(prepared.bytes, fileName(), mime); done(sentMsg(fileName(), prepared.bytes.length)); };
   if (handleBtn) handleBtn.onclick = async () => { if (!prepared) return; try { if ((await S.fileHandle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') await S.fileHandle.requestPermission?.({ mode: 'readwrite' }); const w = await S.fileHandle.createWritable(); await w.write(prepared.bytes); await w.close(); done('Saved to ' + S.fileHandle.name); closeSheet(); } catch (e) { if (e.name !== 'AbortError') toast('Could not write to the original file – use Download.', true); } };
@@ -2026,7 +2055,7 @@ export function openSave(opts = {}) {
         return;
       }
       if (matching.size) { await looksMatched(); if (my !== building) return; }
-      let sanitize = false;
+      if (!copy) S.fileName = fileName();
       const r = await buildPdf({ ...saveOpts, sanitize: !!opts._sanitize, ...(A ? { flattenAnnots: true, flattenForms: true } : {}), compress: null, progress: (m) => { if (my === building) status.textContent = m; } });
       if (my !== building) return;
       let lockNote = opts._sanitize ? ' · sanitized' : '';
@@ -2046,6 +2075,7 @@ export function openSave(opts = {}) {
         lockNote = ' · PDF/A-2b';
       }
       if (protOn()) {
+        if ([prot.open, prot.owner].some(x => new TextEncoder().encode(x).length > 127)) { status.textContent = 'That password is too long. Use 127 characters at most (accented letters count double): no program could open the file.'; status.className = 'save-status err'; return; }
         status.textContent = 'Protecting (AES-256) on this device…';
         let pr;
         try { const { protectPdf } = await import('./qpdf.js?v=3.12.0'); pr = await protectPdf(r.bytes, prot); }
@@ -2057,17 +2087,14 @@ export function openSave(opts = {}) {
         if ((prot.noPrint || prot.noCopy || prot.noEdit) && pr.ownerGenerated) r.warnings.push('No owner password was set, so the restrictions can’t be lifted with a password later – keep your unprotected original.');
       }
       prepared = r; was = state();
-      if (!copy) {
-        S.fileName = fileName();
-        await Recent.remember(r.bytes, S.fileName, S.pages.length);
-        if (my !== building) return;
-        S.dirty = false;
-        updateChrome();
-      }
-      status.textContent = `${!copy && Recent.recentOn() ? 'Saved to Recents' : 'Ready'} · ${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${fmtBytes(r.bytes.length)}${lockNote}`; status.className = 'save-status ok';
+      if (!copy) updateChrome();
+      status.textContent = `Ready · ${S.pages.length} page${S.pages.length > 1 ? 's' : ''} · ${fmtBytes(r.bytes.length)}${lockNote}`; status.className = 'save-status ok';
       for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = false;
       if (r.warnings.length) status.append(el('div', { class: 'note', text: r.warnings.join(' ') }));
       if (r.note) status.append(el('div', { class: 'note', 'data-pdfa': 'note', text: r.note }));
+      if (r.check?.pages?.length || r.check?.places?.length) status.append(stillThere(r.check));
+      // (3.13.0: the work counts as saved when it is handed over – Download, Share, Save over – not when this panel is opened; and Download does not wait for the list)
+      if (!copy) Recent.remember(r.bytes, S.fileName, S.pages.length, null, true).then(kept => { if (kept && my === building && prepared === r) status.firstChild.textContent += ' · copy kept in Recents'; });
     } catch (e) {
       if (my !== building) return;
       console.warn(e);
@@ -2104,7 +2131,7 @@ export function openSave(opts = {}) {
     b.append(el('div', { class: 'save-actions' }, canShareFiles() ? shareBtn : null, handleBtn, dlBtn));
     if (isIOS) b.append(el('p', { class: 'hint', text: 'On iPhone, “Save to Files…” opens the share sheet – choose “Save to Files”, Mail, AirDrop or another app. The app stays open.' }));
     const more = el('details', { class: 'more' }, el('summary', { text: 'More options' }));
-    more.append(check('Sanitize (strip hidden metadata)', !!opts._sanitize, (v) => { opts._sanitize = v; prepare(); }, 'Removes author, title, creator, producer, dates, and XMP metadata from the saved PDF.'));
+    more.append(check('Sanitize (strip hidden metadata)', !!opts._sanitize, (v) => { opts._sanitize = v; prepare(); }, 'Removes the author, title and all other properties, dates, private data of other programs, and what a camera noted in photos, such as the place.'));
     more.append(check('Flatten comments', saveOpts.flattenAnnots, (v) => { saveOpts.flattenAnnots = v; persistSave(); prepare(); }, 'Burn highlights, notes, drawings and stamps into the page.'));
     more.append(check('Flatten form fields', saveOpts.flattenForms, (v) => { saveOpts.flattenForms = v; persistSave(); prepare(); }, 'Make filled fields permanent (no longer editable).'));
     more.append(el('button', { type: 'button', class: 'btn small', text: 'Compress, export images, split…', onclick: () => openExport('compress') }));
@@ -2112,15 +2139,17 @@ export function openSave(opts = {}) {
     // password protection (AES-256, on the device)
     const pd = el('details', { class: 'more protect' }, el('summary', { html: icon('lock') + '<span>Password protection</span>' }));
     if (opts.protect) pd.open = true;
-    let t; const later = () => { clearTimeout(t); t = setTimeout(prepare, 450); };
+    let t; const later = () => { building++; prepared = null; for (const bt of [shareBtn, dlBtn, handleBtn]) if (bt) bt.disabled = true; status.textContent = 'Preparing…'; status.className = 'save-status'; clearTimeout(t); t = setTimeout(prepare, 450); }; // (what was ready has not this password: not to be handed out, 3.13.0)
     const pw = el('input', { class: 'field', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Leave empty: anyone can open it', 'aria-label': 'Password to open' });
     pw.addEventListener('input', () => { prot.open = pw.value; later(); });
     const own = el('input', { class: 'field', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'To lift the restrictions later', 'aria-label': 'Owner password' });
     own.addEventListener('input', () => { prot.owner = own.value; later(); });
     const ownRow = el('div', { class: 'col', hidden: true }, el('label', { text: 'Owner password (optional)' }), own);
     const showOwn = () => { ownRow.hidden = !(prot.noPrint || prot.noCopy || prot.noEdit); };
+    const copyPw = el('button', { type: 'button', class: 'btn small', 'data-act': 'copy-pw', disabled: true, text: 'Copy password', onclick: () => navigator.clipboard?.writeText(pw.value).then(() => toast('Password copied. Keep it somewhere safe.'), () => toast('Copying is blocked here. Write the password down.', true)) });
+    pw.addEventListener('input', () => { copyPw.disabled = !pw.value; });
     const hide = check('Hide what I type', false, (v) => { pw.type = own.type = v ? 'password' : 'text'; });
-    pd.append(el('div', { class: 'col' }, el('label', { text: 'Password to open' }), pw),
+    pd.append(el('div', { class: 'col' }, el('label', { text: 'Password to open' }), pw), el('div', { class: 'row' }, copyPw),
       el('p', { class: 'hint', text: 'Keep it safe: if it is lost, the file can’t be opened – PDF Studio can’t recover it. Encrypted with AES-256 on this device.' }),
       el('label', { class: 'sublbl', text: 'Restrictions' }),
       check('Block printing', false, (v) => { prot.noPrint = v; showOwn(); prepare(); }),
@@ -2128,6 +2157,8 @@ export function openSave(opts = {}) {
       check('Block editing', false, (v) => { prot.noEdit = v; showOwn(); prepare(); }, 'Restrictions are honoured by PDF apps; they are not a lock like the open password.'),
       ownRow, hide);
     b.append(more, pd);
+    // opened with a password or restrictions, unlocked here: it would be saved open, which is easily forgotten (3.13.0)
+    { const had = S.sources.find(s => s.had && S.pages.some(p => p.src === s.id))?.had; if (had && (had.open || had.noPrint || had.noCopy || had.noEdit)) more.before(check(had.open ? 'Protect it again with the same password' : 'Restrict it again as it was', false, (v) => { Object.assign(prot, v ? had : { open: '', noPrint: false, noCopy: false, noEdit: false }); pw.value = prot.open; copyPw.disabled = !pw.value; [...pd.querySelectorAll('input[type=checkbox]')].slice(0, 3).forEach((c, i) => { c.checked = [prot.noPrint, prot.noCopy, prot.noEdit][i]; }); showOwn(); prepare(); }, 'It was protected when you opened it. Without this it is saved unprotected.')); }
     if (opts.protect) setTimeout(() => { pd.scrollIntoView({ block: 'nearest' }); pw.focus({ preventScroll: true }); }, 50);
   }, { kind: F ? 'file-save' : A ? 'pdfa-save' : 'save', over: !!opts.over });
   prepare();
@@ -2168,7 +2199,7 @@ function openExport(focus = 'save') {
     cp.append(el('div', { class: 'row' }, el('button', {
       type: 'button', class: 'btn primary', html: icon('compress') + '<span>Compress & download</span>', onclick: async () => {
         const before = await build({ ...saveOpts, compress: null, skipRedactConfirm: true }); if (!before) return;
-        const r = await build({ ...saveOpts, compress: level, skipRedactConfirm: true }); if (!r) return;
+        const r = await build({ ...saveOpts, compress: level, noScanOriginals: true, skipRedactConfirm: true }); if (!r) return; // (the scanned photos kept for Adjust scan were made smaller, could not be used any more, and took half of the file, 3.13.0)
         const smaller = r.bytes.length < before.bytes.length;
         const pct = Math.round((1 - r.bytes.length / before.bytes.length) * 100);
         cres.textContent = `${fmtBytes(before.bytes.length)} → ${fmtBytes(r.bytes.length)} (${smaller ? '−' + pct + '%' : 'no reduction'})`;

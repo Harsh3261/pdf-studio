@@ -117,7 +117,7 @@ async function reconstruct(b) {
   return { bytes: out, note, packed: packed.size, blank: blankPages };
 }
 const latin1Len = (s) => s.length;
-const plOk = async (bytes) => { try { await PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false }); return true; } catch { return false; } };
+const plOk = async (bytes) => { try { (await PL.PDFDocument.load(bytes.slice(), { ignoreEncryption: true, updateMetadata: false })).getPages(); return true; } catch { return false; } };
 // what qpdf said, in a sentence
 function sayWarnings(w) {
   const lines = String(w || '').split('\n').filter(l => /WARNING|damaged|reconstruct|recover/i.test(l));
@@ -141,7 +141,7 @@ export async function repairPdf(bytes, { onProgress } = {}) {
   // 2. qpdf rebuild (it reconstructs a broken cross-reference table from the objects themselves)
   onProgress?.('Rebuilding the file…');
   const rebuild = async (bytes) => {
-    let q = null; try { q = await runQpdf(bytes, ['@in', '--object-streams=generate', '@out']); } catch (e) { return { err: e.message }; }
+    let q = null; try { q = await runQpdf(bytes, ['@in', '--pages', '@in', '1-z', '--', '--object-streams=generate', '@out']); } catch (e) { return { err: e.message }; }
     if (!q?.bytes?.length) return { err: 'nothing written' };
     const after = await probe(q.bytes); after.pdf?.destroy();
     return after.pages && after.ok >= (before.ok || 0) && await plOk(q.bytes) ? { q, after } : { err: 'no readable pages' };

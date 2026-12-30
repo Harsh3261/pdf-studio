@@ -1213,6 +1213,7 @@ export async function insertFiles(files, at, fresh) {
           if (gone()) return;
           src = await openRepaired(bytes, f.name, e); // damaged: rebuilt here, then opened
         }
+        if (!src.count) { drop(src); throw new Error('it has no pages'); }
         if (gone()) { drop(src); return; }
         src.checked.then(() => { if (src.encrypted === 'unparsable') repairForSaving(src, f.name); }); // opens, but could not be written back (checked after the pages show, 2.46.3)
         const mine = []; for (let i = 0; i < src.count; i++) mine.push(newEntry(src.id, i));

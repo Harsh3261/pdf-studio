@@ -30,11 +30,12 @@ export async function protectPdf(bytes, p) {
   if (p.noPrint) perms.push('--print=none');
   if (p.noCopy) perms.push('--extract=n');
   if (p.noEdit) perms.push('--modify=none');
-  const r = await runQpdf(bytes, ['@in', '--encrypt', p.open || '', owner, '256', ...perms, '--', '@out']);
+  const r = await runQpdf(bytes, ['@in', '--encrypt', '--user-password=' + (p.open || ''), '--owner-password=' + owner, '--bits=256', ...perms, '--', '@out']);
   return { bytes: r.bytes, ownerGenerated: !p.owner || p.owner === p.open };
 }
 // Remove protection: with the open password when there is one; owner-only restrictions need no password.
 export async function decryptPdf(bytes, password) {
-  const r = await runQpdf(bytes, [...(password ? ['--password=' + password] : []), '--decrypt', '@in', '@out']);
-  return r.bytes;
+  const go = (...pw) => runQpdf(bytes, [...pw, '--decrypt', '@in', '@out']).then(r => r.bytes); if (!password) return go();
+  // (older locks – RC4, AES-128 – take accented letters as Latin letters, not as UTF-8: 3.13.0)
+  try { return await go('--password=' + password); } catch (e) { if (![...password].every(c => c.charCodeAt(0) < 256) || !/[\x80-\xff]/.test(password)) throw e; return go('--password-mode=hex-bytes', '--password=' + [...password].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')); }
 }
