@@ -346,7 +346,7 @@ export async function pageMeta(entry) {
   const file = srcById(entry.src); if (!file) throw new FileClosed();
   const p = (async () => {
     const page = await file.pdf.getPage(entry.idx + 1);
-    return { view: page.view.slice(), rotate: page.rotate || 0, page };
+    return { view: page.view.slice(), rotate: page.rotate || 0, page, unit: page.userUnit > 0 ? page.userUnit : 1 }; // (unit: points in one unit of the page, large drawings)
   })();
   metaCache.set(k, p);
   return p;

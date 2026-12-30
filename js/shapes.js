@@ -35,6 +35,13 @@ export function arrowHead(x1, y1, x2, y2, w) {
   const len = Math.max(6, w * 4.5), a = Math.atan2(y2 - y1, x2 - x1), sp = 0.45;
   return [['M', x2 - len * Math.cos(a - sp), y2 - len * Math.sin(a - sp)], ['L', x2, y2], ['L', x2 - len * Math.cos(a + sp), y2 - len * Math.sin(a + sp)]];
 }
+// a tick, cross or dot in its box, upright as the page is shown (rot: the page's turn, 3.13.0)
+export function markPath(o) {
+  const r = o.rect, p = o.sub === 'dot' ? ellipsePath([r[0] + (r[2] - r[0]) * 0.3, r[1] + (r[2] - r[0]) * 0.3, r[2] - (r[2] - r[0]) * 0.3, r[3] - (r[2] - r[0]) * 0.3]) : o.sub === 'check' ? null : crossPath(r); if (p) return p;
+  const a = ((o.rot || 0) % 360 + 360) % 360; if (!a) return checkPath(r);
+  const w = a % 180 ? r[3] - r[1] : r[2] - r[0], h = a % 180 ? r[2] - r[0] : r[3] - r[1], cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, c = Math.round(Math.cos(a * Math.PI / 180)), s = Math.round(Math.sin(a * Math.PI / 180));
+  return checkPath([-w / 2, -h / 2, w / 2, h / 2]).map(([k, x, y]) => [k, cx + x * c - y * s, cy + x * s + y * c]);
+}
 export function checkPath(r) {
   const w = r[2] - r[0], h = r[3] - r[1];
   return [['M', r[0] + w * 0.12, r[1] + h * 0.52], ['L', r[0] + w * 0.4, r[1] + h * 0.2], ['L', r[0] + w * 0.9, r[1] + h * 0.85]];

@@ -422,7 +422,7 @@ async function drawContent(doc, page, o, fonts, imgCache) {
   }
   if (o.type === 'mark') {
     const res = pageResources(page, doc.context);
-    const path = o.sub === 'dot' ? SH.ellipsePath(padRect(o.rect, -(o.rect[2] - o.rect[0]) * 0.3)) : o.sub === 'check' ? SH.checkPath(o.rect) : SH.crossPath(o.rect);
+    const path = SH.markPath(o);
     page.pushOperators(PL.pushGraphicsState(), strokeRgb(o.color), fillRgb(o.color), PL.setLineWidth(o.width), PL.setLineCap(1), PL.setLineJoin(1), ...pathOps(path), o.sub === 'dot' ? PL.fill() : PL.stroke(), PL.popGraphicsState());
     void res;
   }
@@ -433,16 +433,16 @@ async function drawMeasure(doc, page, o, entry, fonts) {
   // widths from the font that will draw the label
   const lab = Measure.labelOf(entry, o), probe = Measure.labelGeom(entry, o, () => 0), runs = await fontRuns(doc, fonts, { ...st, size: probe.fs }, lab);
   const tw = runs.reduce((w, r) => w + r.font.widthOfTextAtSize(r.text, probe.fs), 0);
-  const g = Measure.labelGeom(entry, o, () => tw);
+  const g = Measure.labelGeom(entry, o, () => tw), at = (x, y) => [g.cx + x * g.c - y * g.s, g.cy + x * g.s + y * g.c];
   const w = o.width || 2, [x1, y1, x2, y2] = o.pts, dash = Measure.dashOf(o), edge = o.edge || '#1a1a1a';
   const path = [['M', x1, y1], ['L', x2, y2], ...Measure.ticks(o).flatMap(t => [['M', t[0], t[1]], ['L', t[2], t[3]]])];
   page.pushOperators(PL.pushGraphicsState(), PL.setLineCap(1),
     strokeRgb(edge), PL.setLineWidth(w + 2), ...pathOps(path), PL.stroke(),
     strokeRgb(o.color), PL.setLineWidth(w), ...(dash ? [PL.setDashPattern(dash, 0)] : []), ...pathOps(path), PL.stroke(), ...(dash ? [PL.setDashPattern([], 0)] : []),
-    fillRgb(o.color), strokeRgb(edge), PL.setLineWidth(0.8), ...pathOps(SH.rectPath([g.cx - g.w / 2, g.cy - g.h / 2, g.cx + g.w / 2, g.cy + g.h / 2])), PL.fillAndStroke(),
+    fillRgb(o.color), strokeRgb(edge), PL.setLineWidth(0.8), ...pathOps(SH.rectPath([-g.w / 2, -g.h / 2, g.w / 2, g.h / 2]).map(q => q.length < 3 ? q : [q[0], ...at(q[1], q[2])])), PL.fillAndStroke(),
     PL.popGraphicsState());
-  let x = g.cx - tw / 2; const ink = rgb(...hexToRgb(Measure.inkOn(o.color)));
-  for (const r of runs) { page.drawText(r.text, { x, y: g.cy - g.fs * 0.36, size: g.fs, font: r.font, color: ink }); x += r.font.widthOfTextAtSize(r.text, g.fs); }
+  let u = -tw / 2; const ink = rgb(...hexToRgb(Measure.inkOn(o.color)));
+  for (const r of runs) { const [x, y] = at(u, -g.fs * 0.36); page.drawText(r.text, { x, y, size: g.fs, font: r.font, color: ink, rotate: degrees(o.rot || 0) }); u += r.font.widthOfTextAtSize(r.text, g.fs); }
 }
 // a black & white scan (a PNG of pure black / white) → a 1-bit DeviceGray image, Flate-compressed; null if it is not
 // what the file no longer uses is left out of it (2.44.8): a page taken out or remade (a scanned page given a new look,
@@ -579,9 +579,9 @@ function cleanOrphanFields(doc) {
     else if (kids) for (let i = kids.size() - 1; i >= 0; i--) if (kids.get(i) instanceof PDFRef && !live.has(kids.get(i).toString())) kids.remove(i); // (its place on a page that is not in the file, 3.13.0)
   }
 }
-function registerCopiedFields(base, page, srcId, renamed) { // renamed: gets the file whose names were taken (3.13.0)
+export function registerCopiedFields(base, page, srcId, renamed, names) { // renamed: gets the file whose names were taken, names: old → new (3.13.0)
   const ctx = base.context;
-  const annots = page.node.Annots(); if (!annots) return;
+  const annots = page.node.Annots(); if (!annots?.asArray().some(r => (r = r instanceof PDFRef ? ctx.lookup(r) : r) instanceof PDFDict && r.get(N('Subtype'))?.toString() === '/Widget')) return;
   const acro = base.getForm().acroForm;
   const have = new Set(acro.getFields().map(([, r]) => r?.toString())), nameOf = (d) => d?.lookup?.(N('T'))?.decodeText?.(), taken = new Set(acro.Fields()?.asArray().map(r => nameOf(ctx.lookup(r))));
   for (let i = 0; i < annots.size(); i++) {
@@ -590,7 +590,7 @@ function registerCopiedFields(base, page, srcId, renamed) { // renamed: gets the
     let cur = ref;
     while (dict.get(N('Parent'))) { cur = dict.get(N('Parent')); dict = ctx.lookup(cur); }
     if (have.has(cur.toString())) continue;
-    const t = nameOf(dict); let n = t, k = 1; while (n != null && taken.has(n)) n = `${t}_${++k}`; if (n !== t) { dict.set(N('T'), PDFHexString.fromText(n)); renamed?.add(srcId); } taken.add(n);
+    const t = nameOf(dict); let n = t, k = 1; while (n != null && taken.has(n)) n = `${t}_${++k}`; if (n !== t) { dict.set(N('T'), PDFHexString.fromText(n)); renamed?.add(srcId); names?.set(t, n); } taken.add(n);
     acro.addField(cur); have.add(cur.toString());
   }
 }

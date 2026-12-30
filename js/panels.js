@@ -1741,7 +1741,7 @@ async function insertBlank() {
   const at = insertIndex();
   const ref = S.pages[at - 1] || S.pages[0];
   let w = 612, h = 792;
-  if (ref) { const m = await pageMeta(ref); const v = effView(ref, m); w = v[2] - v[0]; h = v[3] - v[1]; if (effRot(ref, m) % 180) [w, h] = [h, w]; }
+  if (ref) { const m = await pageMeta(ref); const v = effView(ref, m); w = (v[2] - v[0]) * (m.unit || 1); h = (v[3] - v[1]) * (m.unit || 1); if (effRot(ref, m) % 180) [w, h] = [h, w]; }
   checkpoint();
   S.pages.splice(at, 0, { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w: Math.round(w), h: Math.round(h) }, objs: [] });
   emit('pages'); toast('Blank page inserted.');

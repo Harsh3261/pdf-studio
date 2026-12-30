@@ -35,15 +35,17 @@ export function labelOf(entry, o) {
   if (!sc) return 'no scale set';
   return `≈ ${fmt(dist(o.pts) * sc.k, sc.unit)} ${sc.unit}`;
 }
-// where the label sits (page space): a pill centred beside the middle of the line, upright, on its upper side
+// where the label sits (page space): a pill centred beside the middle of the line, upright as the page was shown (o.rot, 3.13.0), on its upper side
+// (c, s: the way its words run)
 export function labelGeom(entry, o, widthOf) {
   const text = labelOf(entry, o), fs = Math.max(7, Math.min(12, (o.width || 2) * 4));
   const w = widthOf(text, fs) + fs * 0.9, h = fs * 1.45;
   const [x1, y1, x2, y2] = o.pts, mx = (x1 + x2) / 2, my = (y1 + y2) / 2, L = Math.hypot(x2 - x1, y2 - y1) || 1;
-  let nx = -(y2 - y1) / L, ny = (x2 - x1) / L; if (ny < 0 || (ny === 0 && nx < 0)) { nx = -nx; ny = -ny; }
+  const a = (o.rot || 0) * Math.PI / 180, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));
+  let nx = -(y2 - y1) / L, ny = (x2 - x1) / L, up = ny * c - nx * s, on = nx * c + ny * s; if (up < 0 || (up === 0 && on < 0)) { nx = -nx; ny = -ny; }
   // far enough out that the pill clears the line whatever its angle
-  const off = Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2 + (o.width || 2) + 2;
-  return { text, fs, w, h, cx: mx + nx * off, cy: my + ny * off };
+  const off = Math.abs(on) * w / 2 + Math.abs(up) * h / 2 + (o.width || 2) + 2;
+  return { text, fs, w, h, c, s, cx: mx + nx * off, cy: my + ny * off };
 }
 // end ticks (across the line at each end) and the reference's dash pattern
 export function ticks(o) {
@@ -62,9 +64,9 @@ export function drawSvg(o, root, entry, widthOf) {
   svgEl('path', { d: lineD + tk, stroke: o.color, 'stroke-width': w, fill: 'none', 'stroke-linecap': 'round', ...(dash ? { 'stroke-dasharray': dash.join(' ') } : {}) }, root);
   if (!entry) return;
   const g = labelGeom(entry, o, widthOf);
-  const pill = svgEl('g', { class: 'msr-label', 'data-measure': g.text }, root);
-  svgEl('rect', { x: g.cx - g.w / 2, y: g.cy - g.h / 2, width: g.w, height: g.h, rx: g.h * 0.3, fill: o.color, stroke: edge, 'stroke-width': 0.8 }, pill);
-  const tg = svgEl('g', { transform: `matrix(1 0 0 -1 ${g.cx} ${g.cy})` }, pill);
+  const pill = svgEl('g', { class: 'msr-label', 'data-measure': g.text, transform: `matrix(${g.c} ${g.s} ${-g.s} ${g.c} ${g.cx} ${g.cy})` }, root);
+  svgEl('rect', { x: -g.w / 2, y: -g.h / 2, width: g.w, height: g.h, rx: g.h * 0.3, fill: o.color, stroke: edge, 'stroke-width': 0.8 }, pill);
+  const tg = svgEl('g', { transform: 'matrix(1 0 0 -1 0 0)' }, pill);
   const t = svgEl('text', { x: 0, y: g.fs * 0.36, 'font-size': g.fs, 'font-weight': 700, 'text-anchor': 'middle', fill: inkOn(o.color), 'font-family': '"Arimo"' }, tg);
   t.textContent = g.text;
 }
@@ -121,7 +123,7 @@ export function finish(pv, entry, d, big) {
     return;
   }
   const img = photoAt(entry, (pts[0] + pts[2]) / 2, (pts[1] + pts[3]) / 2);
-  const look = { color: P.line.color, edge: '#1a1a1a', width: 2, opacity: 1, arrow: false };
+  const look = { color: P.line.color, edge: '#1a1a1a', width: 2, opacity: 1, arrow: false, ...(d.rot ? { rot: d.rot } : {}) };
   if (!scaleOf(entry, img)) {
     const old = refOf(entry, img); if (old) entry.objs.splice(entry.objs.indexOf(old), 1); // (one with no length yet)
     const o = addObj(entry, { type: 'line', pts, ...look, measure: { ref: true, img, len: 0, unit: localStorage.getItem('pdfstudio.measureUnit') || 'mm' } }, true);

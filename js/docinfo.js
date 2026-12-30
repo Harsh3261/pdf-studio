@@ -42,7 +42,7 @@ function showBack(was) {
 export async function followLink(pv, a) {
   const url = a.url || a.unsafeUrl;
   if (url) {
-    if (!/^(https?:|mailto:|tel:)/i.test(url)) { toast(`This link is to “${url.slice(0, 60)}”, which PDF Studio doesn't open.`, true); return; }
+    if (!/^(https?:|mailto:|tel:)/i.test(url)) { toast(`This link is to “${url.replace(/#\[.*$/, '').slice(0, 60)}”, which PDF Studio doesn't open.`, true); return; }
     const body = el('div', {}, el('p', { text: 'This link opens outside PDF Studio:' }), el('p', { class: 'link-url', text: url }));
     await modal('Open link?', body, [{ label: 'Cancel', value: null },
       { label: 'Copy', value: () => { navigator.clipboard?.writeText(url).then(() => toast('Link copied.'), () => toast('Copying is blocked here.', true)); return 'copy'; } },
@@ -204,7 +204,7 @@ export async function openProperties() {
   try { info = src ? (await src.pdf.getMetadata()).info || {} : {}; } catch { info = {}; }
   const cur = S.docInfo || { title: info.Title || '', author: info.Author || '', subject: info.Subject || '', keywords: info.Keywords || '' };
   const sizes = new Map();
-  for (const e of S.pages) { const m = await pageMeta(e), v = e.crop || m.view, rot = (m.rotate + e.rot) % 180 !== 0; let w = v[2] - v[0], h = v[3] - v[1]; if (rot) [w, h] = [h, w]; const k = `${inch(w)} × ${inch(h)} in${sizeName(w, h) ? ' (' + sizeName(w, h) + ')' : ''}`; sizes.set(k, (sizes.get(k) || 0) + 1); }
+  for (const e of S.pages) { const m = await pageMeta(e), v = e.crop || m.view, rot = (m.rotate + e.rot) % 180 !== 0; let w = (v[2] - v[0]) * (m.unit || 1), h = (v[3] - v[1]) * (m.unit || 1); if (rot) [w, h] = [h, w]; const k = `${inch(w)} × ${inch(h)} in${sizeName(w, h) ? ' (' + sizeName(w, h) + ')' : ''}`; sizes.set(k, (sizes.get(k) || 0) + 1); }
   const bytes = S.sources.reduce((s, x) => s + (x.bytes?.length || 0), 0);
   const facts = [
     ['File', S.fileName || '—'], ['Pages', String(S.pages.length)],

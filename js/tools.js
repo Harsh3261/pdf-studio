@@ -271,7 +271,7 @@ function onMove(e, pv) {
     d.x1 = x; d.y1 = y;
     const quads = markupQuads(d);
     const t = V.tool, c = P[t];
-    V.preview = { key: pv.key, draw: (g) => { for (const q of quads.quads) svgEl('path', { d: SH.toSvgD(SH.quadPolygon(q)), fill: c.color, 'fill-opacity': t === 'highlight' ? c.opacity : 0.25 }, g); } };
+    V.preview = { key: pv.key, blend: t === 'highlight', draw: (g) => { for (const q of quads.quads) svgEl('path', { d: SH.toSvgD(SH.quadPolygon(q)), fill: c.color, 'fill-opacity': t === 'highlight' ? c.opacity : 0.25 }, g); } };
     redraw(pv.key); return;
   }
   if (d.mode === 'rect') {
@@ -285,7 +285,7 @@ function onMove(e, pv) {
       V.preview = { key: pv.key, draw: (g) => {
         svgEl('path', { d: `M${d.x0} ${d.y0}L${x} ${y}`, stroke: '#1a1a1a', 'stroke-width': 4, fill: 'none', 'stroke-linecap': 'round' }, g);
         svgEl('path', { d: `M${d.x0} ${d.y0}L${x} ${y}`, stroke: P.line.color, 'stroke-width': 2, fill: 'none', 'stroke-linecap': 'round' }, g);
-        const tg = svgEl('g', { transform: `matrix(1 0 0 -1 ${(d.x0 + x) / 2} ${(d.y0 + y) / 2 + 12})` }, g);
+        const a = (d.rot || 0) * Math.PI / 180, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a)), tg = svgEl('g', { transform: `matrix(${c} ${s} ${s} ${-c} ${(d.x0 + x) / 2 - 12 * s} ${(d.y0 + y) / 2 + 12 * c})` }, g);
         const tt = svgEl('text', { x: 0, y: 0, 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle', fill: '#fff', stroke: '#000', 'stroke-width': 3, 'paint-order': 'stroke', 'font-family': '"Arimo"', class: 'msr-live' }, tg); tt.textContent = txt;
       } };
       Measure.loupe(pv, x, y);
@@ -425,10 +425,10 @@ function onUp(e, pv) {
     } else if (t.startsWith('f')) {
       const sub = { ftext: 'text', fmulti: 'multiline', fcheck: 'check', fdrop: 'dropdown', fsig: 'sig' }[t];
       let rr = r;
-      if (!big) { const sz = { text: [160, 20], multiline: [220, 60], check: [14, 14], dropdown: [140, 20], sig: [180, 44] }[sub]; rr = [d.x0, d.y0 - sz[1], d.x0 + sz[0], d.y0]; }
+      if (!big) { const sz = { text: [160, 20], multiline: [220, 60], check: [14, 14], dropdown: [140, 20], sig: [180, 44] }[sub]; rr = rectFromAnchor(d.x0, d.y0, ...sz, d.rot || 0); }
       if (sub === 'check') { const s = Math.max(10, Math.min(rr[2] - rr[0], rr[3] - rr[1])); rr = [rr[0], rr[3] - s, rr[0] + s, rr[3]]; }
       const base = { text: 'Text', multiline: 'Notes', check: 'Check', dropdown: 'Choice', sig: 'Signature' }[sub];
-      addObj(entry, { type: 'field', sub, rect: rr, name: nextFieldName(base), options: sub === 'dropdown' ? ['Option 1', 'Option 2'] : [] }, true);
+      addObj(entry, { type: 'field', sub, rect: rr, ...(d.rot ? { rot: d.rot } : {}), name: nextFieldName(base), options: sub === 'dropdown' ? ['Option 1', 'Option 2'] : [] }, true);
     }
     redraw(pv.key);
   }
@@ -466,7 +466,7 @@ export async function placeAt(pv, t, x, y, rot) {
     addObj(entry, { type: 'marker', n, rect: centeredRect(x, y, d, d, rot), rot, color: P.marker.color, ...((P.marker.alpha ?? 1) < 1 ? { alpha: P.marker.alpha, ...(P.marker.alpha < 0.5 ? { ink: P.marker.color, edge: P.marker.color } : {}) } : {}) }, true); // (its fill strength, 2.46.7)
     return;
   }
-  if (t === 'check' || t === 'cross' || t === 'dot') { addObj(entry, { type: 'mark', sub: t, rect: centeredRect(x, y, 14, 14, 0), color: P.mark.color, width: P.mark.width }, true); return; }
+  if (t === 'check' || t === 'cross' || t === 'dot') { addObj(entry, { type: 'mark', sub: t, rect: centeredRect(x, y, 14, 14, 0), ...(rot ? { rot } : {}), color: P.mark.color, width: P.mark.width }, true); return; }
   if (t === 'stamp') {
     const hh = 34, label = P.stamp.label, sub = P.stamp.date ? today('DD MMM YYYY') : '';
     const W = Math.max(stampTextWidth(label, hh * (sub ? 0.4 : 0.52)) / 0.74, hh * 2.2);

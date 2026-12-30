@@ -88,7 +88,7 @@ export function wmGeom(entry, i, meta, m = S.marks?.wm) {
 
 // ---------- on screen (viewer overlay, which is in the page's own space) ----------
 const SVGNS = 'http://www.w3.org/2000/svg';
-export function drawMarks(g, entry, i, meta, drawObj) {
+export function drawMarks(g, entry, i, meta, drawObj, blend) {
   const objs = hfObjects(entry, i, meta), w = wmGeom(entry, i, meta);
   if (!objs.length && !w) return;
   const mg = document.createElementNS(SVGNS, 'g'); mg.setAttribute('class', 'pagemarks'); mg.setAttribute('pointer-events', 'none');
@@ -99,7 +99,7 @@ export function drawMarks(g, entry, i, meta, drawObj) {
     const tx = document.createElementNS(SVGNS, 'text');
     for (const [k, v] of Object.entries({ x: 0, y: 0, dy: '0.36em', 'text-anchor': 'middle', 'font-size': w.size, 'font-weight': w.bold ? 700 : 400, fill: w.color, 'fill-opacity': w.opacity, transform: `translate(${w.cx} ${w.cy}) rotate(${-w.angle})` })) tx.setAttribute(k, v);
     tx.style.fontFamily = `"${FAMILIES[w.family].css}"`; tx.textContent = w.text;
-    wg.append(tx); mg.append(wg);
+    wg.append(tx); (w.behind && blend ? blend() : mg).append(wg);
   }
   for (const o of objs) drawObj(o, mg);
   g.append(mg); // (behind: blended over the page – “multiply” in app.css – so it shows on a scan's picture, and the writing stays dark over it)

@@ -15,7 +15,7 @@ export function sizeName(w, h) {
 }
 // visible size of a page (crop and rotation applied)
 async function visibleSize(e) {
-  const m = await pageMeta(e), v = e.crop || m.view, w = v[2] - v[0], h = v[3] - v[1];
+  const m = await pageMeta(e), v = e.crop || m.view, w = (v[2] - v[0]) * (m.unit || 1), h = (v[3] - v[1]) * (m.unit || 1);
   return ((m.rotate + (e.rot || 0)) % 180) ? [h, w] : [w, h];
 }
 // scale + translate every point-pair array of the page's own annotations (form fields included) like its content
@@ -31,7 +31,7 @@ function moveAnnots(page, s, tx, ty) {
   }
 }
 // the transform that puts box [x, y, w, h] onto a W × H page: scaled to fit (or kept) and centred
-const fitBox = (box, W, H, mode) => { const s = mode === 'fit' ? Math.min(W / box.w, H / box.h) : 1; return { s, tx: (W - box.w * s) / 2 - box.x * s, ty: (H - box.h * s) / 2 - box.y * s }; };
+const fitBox = (box, W, H, mode, unit = 1) => { const s = mode === 'fit' ? Math.min(W / box.w, H / box.h) : unit; return { s, tx: (W - box.w * s) / 2 - box.x * s, ty: (H - box.h * s) / 2 - box.y * s }; };
 // target size in the page's own (unrotated) units, keeping the page's visible orientation
 function target(box, rot, W0, H0) {
   const visLand = rot % 180 ? box.h > box.w : box.w > box.h;
@@ -46,20 +46,26 @@ export async function applyPageSize(entries, W0, H0, mode) {
   for (const sid of bySrc.keys()) { const src = srcById(sid); if (src.encrypted === true) throw new Error(`“${src.name}” is protected – unlock it first (Export → Unlock), then change the page size.`); if (src.encrypted === 'unparsable') throw new Error(`“${src.name}” cannot be rewritten, so its page size cannot be changed.`); }
   checkpoint();
   for (const [sid, list] of bySrc) {
-    const src = srcById(sid), doc = await PL.PDFDocument.load(src.bytes, { updateMetadata: false }), xf = new Map();
+    const src = srcById(sid), doc = await PL.PDFDocument.load(src.bytes, { updateMetadata: false }), xf = new Map(), N = (s) => PL.PDFName.of(s), vals = [], dels = [];
     for (const e of list) {
-      if (xf.has(e.idx)) continue; // the same source page shown twice
-      const page = doc.getPage(e.idx), cb = page.getCropBox();
+      let page = doc.getPage(e.idx), idx = e.idx;
+      if (S.pages.some(q => q !== e && q.src === sid && q.idx === e.idx && !xf.has(q))) { // a page used twice: this one gets a page of its own (3.13.0: its copy was changed with it, and cut to its crop)
+        const A = (p) => (p.node.Annots()?.asArray() || []).map(r => r instanceof PL.PDFRef ? `${r.objectNumber}R${r.generationNumber || ''}` : null), was = A(page), names = new Map();
+        [page] = await doc.copyPages(doc, [e.idx]); doc.addPage(page); idx = doc.getPageCount() - 1; const now = A(page), sf = e.copy ? '~' + e.copy : ''; was.forEach((id, i) => { if (id && S.delAnnots[sid + '|' + id + sf]) dels.push(now[i] + sf); });
+        if (now.length) { (await import('./save.js?v=3.12.0')).registerCopiedFields(doc, page, sid, null, names); for (const [a, b] of names) for (const [k, v] of Object.entries(S.formValues)) { const n = k.slice(sid.length + 1); if (k.startsWith(sid + '|') && (n === a || n.startsWith(a + '.'))) vals.push([b + n.slice(a.length), v]); } }
+      }
+      const cb = page.getCropBox(), unit = page.node.lookup(N('UserUnit'))?.asNumber?.() || 1;
       const box = e.crop ? { x: e.crop[0], y: e.crop[1], w: e.crop[2] - e.crop[0], h: e.crop[3] - e.crop[1] } : { x: cb.x, y: cb.y, w: cb.width, h: cb.height };
-      const rot = ((page.getRotation().angle + (e.rot || 0)) % 360 + 360) % 360, [W, H] = target(box, rot, W0, H0), t = fitBox(box, W, H, mode);
+      const rot = ((page.getRotation().angle + (e.rot || 0)) % 360 + 360) % 360, [W, H] = target(box, rot, W0, H0), t = fitBox(box, W, H, mode, unit);
       page.scaleContent(t.s, t.s); page.translateContent(t.tx, t.ty); moveAnnots(page, t.s, t.tx, t.ty);
-      page.setMediaBox(0, 0, W, H); page.setCropBox(0, 0, W, H); page.setTrimBox(0, 0, W, H); page.setBleedBox(0, 0, W, H); page.setArtBox(0, 0, W, H);
-      xf.set(e.idx, t);
+      page.setMediaBox(0, 0, W, H); page.setCropBox(0, 0, W, H); page.setTrimBox(0, 0, W, H); page.setBleedBox(0, 0, W, H); page.setArtBox(0, 0, W, H); page.node.delete(N('UserUnit'));
+      xf.set(e, { ...t, idx });
     }
     // a new copy of the source (the old one stays for Undo); every page of it moves over, form values and deletions too
     const nsrc = await addSource(await doc.save(), src.name);
-    for (const e of S.pages.filter(p => p.src === sid)) { const t = list.includes(e) ? xf.get(e.idx) : null; if (t) { for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty); e.crop = null; } e.src = nsrc.id; }
+    for (const e of S.pages.filter(p => p.src === sid)) { const t = xf.get(e); if (t) { for (const o of e.objs) transformObj(o, t.s, t.tx, t.ty); e.crop = null; e.idx = t.idx; } e.src = nsrc.id; }
     for (const bag of [S.formValues, S.delAnnots]) for (const k of Object.keys(bag)) if (k.startsWith(sid + '|')) bag[nsrc.id + k.slice(sid.length)] = bag[k];
+    for (const [n, v] of vals) S.formValues[nsrc.id + '|' + n] = v; for (const id of dels) S.delAnnots[nsrc.id + '|' + id] = true;
   }
   for (const e of blanks) {
     const v = e.crop || [0, 0, e.blank.w, e.blank.h], box = { x: v[0], y: v[1], w: v[2] - v[0], h: v[3] - v[1] };

@@ -43,6 +43,12 @@ class PageView {
     // a form's boxes the scan's reading has no words for (a phone number, boxes still empty): tapped, they can be filled too (3.4.0)
     this.el.addEventListener('click', (e) => { if (!V.textEditMode || !this.vp || e.target.closest?.('.tbox, .tbox-ocr, .obj, .fw, .handle, .inl-ed, button')) return; const r = this.el.getBoundingClientRect(), [x, y] = this.vp.convertToPdfPoint(e.clientX - r.left, e.clientY - r.top); V.hooks.editBoxes?.(this, x, y); });
   }
+  // highlights, search hits and a watermark behind the text: in a layer of their own that is multiplied over the page as a whole – inside the overlay they were blended
+  // with nothing but the overlay, and greyed the words under them (3.13.0). Made when needed.
+  blendLayer() {
+    if (!this.mul) { this.mul = svgEl('svg', { class: 'ovl-mul', 'aria-hidden': 'true' }); svgEl('g', {}, this.mul); this.svg.after(this.mul); }
+    const g = this.mul.firstChild; if (!g.childNodes.length) { this.mul.setAttribute('viewBox', this.svg.getAttribute('viewBox') || ''); g.setAttribute('transform', this.g.getAttribute('transform') || ''); } return g;
+  }
   async layout() {
     const meta = await pageMeta(this.entry).catch(unlessClosed(null)); if (!meta) return;
     this.meta = meta;
@@ -51,7 +57,7 @@ class PageView {
     // its old place/scale when only the attributes change. Never while a finger is dragging on this page.
     if (V.dragging !== this.key) {
       const svg = svgEl('svg', { class: 'ovl' }); ensureDefs(svg); const g = svgEl('g', {}, svg);
-      this.svg.replaceWith(svg); this.svg = svg; this.g = g;
+      this.svg.replaceWith(svg); this.svg = svg; this.g = g; this.mul?.remove(); this.mul = null;
     }
     this.el.style.width = this.vp.width + 'px';
     this.el.style.height = this.vp.height + 'px';
@@ -188,6 +194,7 @@ class PageView {
       for (const c of [...this.g.childNodes]) if (c !== top) c.remove();
       top.style.opacity = '0';
     } else this.g.innerHTML = '';
+    if (this.mul) this.mul.firstChild.innerHTML = ''; const blend = () => this.blendLayer();
     const idx = S.pages.indexOf(this.entry);
     this.num.textContent = idx + 1;
     // crop preview while the crop tool is active
@@ -203,7 +210,7 @@ class PageView {
     // old words showed through the new ones)
     const baseO = this.entry.objs.filter(o => o.base); for (const o of baseO) drawObj(o, this.g, this.entry, new Set());
     const covered = drawCovers(this.entry.objs, this.g, this.entry.flowBlocks?.length ? 'shifted' : 'all');
-    for (const o of this.entry.objs) if (!o.base) drawObj(o, this.g, this.entry, covered);
+    for (const o of this.entry.objs) if (!o.base) drawObj(o, this.g, this.entry, covered, blend);
     for (const a of this.foreign || []) {
       if (S.delAnnots[delKey(this.entry, a.id)]) continue;
       const c = a.color && a.color.length >= 3 ? `rgb(${a.color[0]},${a.color[1]},${a.color[2]})` : (a.subtype === 'Text' ? '#ffd400' : '#000'), r = a.rect;
@@ -220,11 +227,11 @@ class PageView {
         else svgEl('ellipse', { cx: (r[0] + r[2]) / 2, cy: (r[1] + r[3]) / 2, rx: (r[2] - r[0] - w) / 2, ry: (r[3] - r[1] - w) / 2, ...at }, this.g);
       }
     }
-    drawMarks(this.g, this.entry, idx, this.meta, drawObj); // header & footer, watermark (not selectable)
+    drawMarks(this.g, this.entry, idx, this.meta, drawObj, blend); // header & footer, watermark (not selectable)
     // search hits
     for (let i = 0; i < V.hits.length; i++) {
       const h = V.hits[i]; if (h.key !== this.key) continue;
-      for (const r of h.rects) svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: i === V.hitIndex ? 'hit-cur' : 'hit-any' }, this.g);
+      for (const r of h.rects) svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: i === V.hitIndex ? 'hit-cur' : 'hit-any' }, blend());
     }
     // Find form fields: proposals, outlined until kept or dropped
     for (const q of V.proposals || []) {
@@ -232,7 +239,7 @@ class PageView {
       const r = q.rect;
       svgEl('rect', { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1], class: 'ff-prop' + (q.on ? ' on' : '') + (q.id === V.propCur ? ' cur' : ''), 'vector-effect': 'non-scaling-stroke' }, this.g);
     }
-    if (V.preview && V.preview.key === this.key) V.preview.draw(this.g);
+    if (V.preview && V.preview.key === this.key) V.preview.draw(V.preview.blend ? blend() : this.g);
     // selection (single or Shift+click multi-select)
     if (V.selected && V.selPage === this.key) {
       const ids = V.selIds?.size > 1 ? [...V.selIds] : [V.selected];
@@ -259,6 +266,7 @@ class PageView {
         }
       }
     }
+    if (this.mul && !this.mul.firstChild.childNodes.length) { this.mul.remove(); this.mul = null; }
   }
   async buildForms() {
     const gen = (this._formsGen = (this._formsGen || 0) + 1);
