@@ -101,12 +101,12 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.endsWith('/version.json')) return; // always from the network
   if (url.pathname.includes('/vendor/reader/') && !url.pathname.endsWith('.mjs')) return; // (kept by js/reader.js in a store of its own)
-  // The start page: fresh from the site; from this device when the site does not answer within 4 s, or with an error. './' is written by install (and
-  // warm) only (3.14.0): any page of the site looked at took its place, also that of a newer release, whose code is not here – nothing opened offline.
+  // The start page: fresh from the site; from this device when the site answers with an error or not within 4 s (20 s when a new release is
+  // ready to be loaded). './' is written by install (and warm) only (3.14.0): any page of the site looked at took its place, also that of a newer release, whose code is not here – nothing opened offline.
   if (req.mode === 'navigate') {
     if (!isApp(req.url)) return;
     e.respondWith((async () => {
-      const net = fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }), r = await Promise.race([net, new Promise(res => setTimeout(res, 4000))]).catch(() => null);
+      const net = fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }), r = await Promise.race([net, new Promise(res => setTimeout(res, self.registration.waiting ? 20000 : 4000))]).catch(() => null);
       return r?.ok ? r : (await (await caches.open(VERSION)).match('./')) || net;
     })());
     return;
