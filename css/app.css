@@ -1117,7 +1117,6 @@ body.inl-docked .pb-rest { max-height: 156px; }
 @media (max-width: 520px) { body.has-doc #btnOpen { display: none; } }
 @media (max-width: 899px) { body.has-doc .bname, body.has-doc .cmd-btn kbd { display: none; } }
 @media (min-width: 900px) and (max-width: 1499px) { body.sheet-open .tile .tl { grid-row: 1 / span 2; align-self: center; } }
-#zoomPill.idle { opacity: .66; } /* (at .38 its numbers could not be read over a white page) */
 /* panels: things that lay against each other get room, sliders take the width there is, a chosen status can be seen */
 #sheet :not(.pm-grid, .row, .pm-row) > .field + .field, #sheet .btn.wide + .btn.wide, .modal-card .btn.wide + .btn.wide { margin-top: 8px; }
 #sheet .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; } #sheet .grp .grp, #sheet .row .grp { margin: 0; }

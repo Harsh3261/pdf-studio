@@ -106,7 +106,7 @@ async function run(mobile) {
   // tampered file
   const tb = fs.readFileSync(s1); tb[300] ^= 1; fs.writeFileSync(`${OUT}/tampered-${mobile ? 't' : 'd'}.pdf`, tb);
   t = await open(`${OUT}/tampered-${mobile ? 't' : 'd'}.pdf`);
-  ok(/BROKEN/.test(t), `${tag} a tampered signed file: “${t.slice(0, 90)}…”`);
+  ok(/not valid/.test(t), `${tag} a tampered signed file: “${t.slice(0, 90)}…”`);
   // signed elsewhere (pyHanko)
   t = await open(`${OUT}/ext.pdf`);
   ok(/digitally signed \(by Harsh Test\) – unchanged/.test(t), `${tag} a pyHanko-signed file is checked ✓`);
