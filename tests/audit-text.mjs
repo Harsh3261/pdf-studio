@@ -15,8 +15,8 @@ const ink = (f, [x0, y0, x1, y1]) => { const b = spawnSync('pdftoppm', ['-r', '7
 const stream = (d, s) => `<<${d}/Length ${s.length}>>\nstream\n${s}\nendstream`;
 const raw = (name, o) => { let s = '%PDF-1.7\n%\xe2\xe3\xcf\xd3\n'; const at = {}, top = Math.max(...Object.keys(o)) + 1; for (const [k, v] of Object.entries(o)) { at[k] = s.length; s += `${k} 0 obj\n${v}\nendobj\n`; }
   const x = s.length; s += `xref\n0 ${top}\n`; for (let i = 0; i < top; i++) s += at[i] ? `${String(at[i]).padStart(10, '0')} 00000 n \n` : `0000000000 ${i ? '00000' : '65535'} f \n`; fs.writeFileSync(F(name), Buffer.from(`${s}trailer\n<</Size ${top}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`, 'latin1')); };
-const std = (b) => `<</Type/Font/Subtype/Type1/BaseFont/${b}/Encoding/WinAnsiEncoding>>`, FONTS = '/Font<</F1 10 0 R/F2 11 0 R/F3 12 0 R/FX 13 0 R>>';
-const pdf = (name, pages, { res = '', inherit = false, more = {}, page = '' } = {}) => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', 2: `<</Type/Pages/Kids[${pages.map((_, i) => `${100 + i * 2} 0 R`).join(' ')}]/Count ${pages.length}${inherit ? `/Resources<<${FONTS}${res}>>` : ''}>>`, 10: std('Helvetica'), 11: std('Courier'), 12: std('Helvetica-Bold'), 13: '<</Type/Font/Subtype/Type1/BaseFont/Quillmark/Encoding/WinAnsiEncoding>>', ...more };
+const std = (b) => `<</Type/Font/Subtype/Type1/BaseFont/${b}/Encoding/WinAnsiEncoding>>`, FONTS = '/Font<</F1 10 0 R/F2 11 0 R/F3 12 0 R/FX 13 0 R/FS 14 0 R>>';
+const pdf = (name, pages, { res = '', inherit = false, more = {}, page = '' } = {}) => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', 2: `<</Type/Pages/Kids[${pages.map((_, i) => `${100 + i * 2} 0 R`).join(' ')}]/Count ${pages.length}${inherit ? `/Resources<<${FONTS}${res}>>` : ''}>>`, 10: std('Helvetica'), 11: std('Courier'), 12: std('Helvetica-Bold'), 13: '<</Type/Font/Subtype/Type1/BaseFont/Quillmark/Encoding/WinAnsiEncoding>>', 14: '<</Type/Font/Subtype/Type1/BaseFont/Symbol>>', ...more };
   pages.forEach((c, i) => { o[100 + i * 2] = `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]${inherit ? '' : `/Resources<<${FONTS}${res}>>`}${page}/Contents ${101 + i * 2} 0 R>>`; o[101 + i * 2] = stream('', c); }); raw(name, o); };
 const line = (x, y, s, z = 12, f = 'F1') => `BT /${f} ${z} Tf ${x} ${y} Td (${s}) Tj ET\n`, rows = (x, y, L, dy, z = 12, f = 'F1') => L.map((s, i) => s ? line(x, y - i * dy, s, z, f) : '').join('');
 // a printed report: every row one string, its cells set apart by spaces
@@ -44,6 +44,8 @@ pdf('grid.pdf', [[0, 1, 2, 3].map(i => `60 ${640 - i * 20} 300 20 re S ${line(66
 { const o = 0; pdf('thin.pdf', [[0, 1, 2, 3].map(i => `${line(55, 743.9 + o - i * 14.995, ['Part', 'Rod', 'Bush', 'Pin'][i], 11)}${line(191.3, 743.9 + o - i * 14.995, ['Remark', 'as drawn', 'worn', 'new'][i], 11)}`).join('') + '0.75 w ' + [0, 1, 2, 3, 4].map(i => `53.6 ${754.922 + o - i * 14.995} m 454 ${754.922 + o - i * 14.995} l S\n`).join('') + [53.97, 190.89, 453.63].map(x => `${x} ${755.3 + o} m ${x} ${694.6 + o} l S\n`).join('')]); } // (as LibreOffice Calc draws its sheets)
 
 pdf('two.pdf', [line(80, 720, 'Page one of the instruction') + rows(80, 190, ['The last paragraph of this page stands low, and is long enough to be taken', 'as one text by the program that opens it here.'], 14) + line(80, 150, 'A line under it that has to go on.') + line(80, 40, 'Footer one', 9), line(80, 720, 'Page two begins here.') + line(80, 40, 'Footer two', 9)]);
+
+pdf('sign.pdf', ['BT /F1 12 Tf 60 720 Td [(Bore ) -823 (25 H8 deep)] TJ ET\nBT /F1 12 Tf 60 690 Td (Another line) Tj ET\nBT /FS 12 Tf 88.68 720 Td (\\306) Tj ET\n']); // (the sign in its own font, written after the line, as LibreOffice does)
 
 // ---------- the app ----------
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] }), ctx = await b.newContext({ viewport: { width: 1280, height: 1000 }, acceptDownloads: true, serviceWorkers: 'block' }), p = await ctx.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -82,6 +84,9 @@ await group('runon', async () => {
   ok(count(t, 'Sample Trading') === 1 && count(t, '1,286.40') === 1 && !/Customer|Total/.test(t + text2('o6.pdf')), 'words that run on from the edited ones stay: ' + t.trim().split('\n').slice(0, 1));
   await open('nowidths.pdf'); await edit(/^Customer:/, 'Client:'); await save('o7.pdf'); const u = text2('o7.pdf'); ok(/Sample Trading/.test(u), 'a font that does not say how wide its letters are: the rest of the row stays');
   ok(!/Customer/.test(u) || /could not be taken out of the file/.test(said) && /Customer/.test(said), '… and if the old words stay under the cover, the Save panel says so');
+});
+await group('sign', async () => {
+  await open('sign.pdf'); await edit(/^Bore/, ' now', true); await save('s1.pdf'); const t = text('s1.pdf').split('\n').find(l => /Bore/.test(l)) || '', a = where('s1.pdf', 'Bore'); ok(/Bore\s+\u2205\s*25 H8 deep now/.test(t.normalize('NFKC')) && ink('s1.pdf', [a.x1 + 3, a.y, a.x1 + 13, a.y + 11]) > 8, `a sign from another font inside the line (a diameter sign) stays when the line is edited: ${t.trim()}`);
 });
 await group('drawing', async () => {
   await open('drawing.pdf'); await edit(/^First line/, 'Changed line'); await edit(/^The words of this/, ' One more sentence is typed on here so that the paragraph grows by a line or by two of them. And another one follows it, long enough for a line of its own.', true); await settle(500); const dy = (await objs()).find(o => o.moved && /^Boxed/.test(o.text))?.flowDy ?? (await p.evaluate(() => [...(window.__pdfstudio.S.pages[0].flowLineDy?.values?.() || [])].find(Boolean))) ?? 0; await save('o8.pdf');
