@@ -92,7 +92,12 @@ export const backAgain = () => { try { sessionStorage.removeItem(TRY); } catch {
 export function prime() { if (S.pages.length) keep(true); }
 // bring it back: its files, photos and edits, as they were
 export async function restore(rec, { startDoc, askPassword }) {
-  if ((await openElsewhere()).has(rec.doc)) throw new Error('it is open in another tab'); // (restored in two tabs, both wrote into one copy, and closing one deleted the work of the other, 3.14.0)
+  // taken for this tab before anything is read (3.14.0: restored in two tabs, both wrote into one copy, and closing one deleted the work of the other)
+  let free = null; const mine = !navigator.locks || await new Promise((ok) => navigator.locks.request(OPEN + rec.doc, { ifAvailable: true }, (l) => { ok(!!l); return l && new Promise(r => { free = r; }); }).catch(() => ok(true)));
+  if (!mine) throw new Error('it is open in another tab');
+  try { await bringBack(rec, startDoc, askPassword); } finally { free?.(); } // (by then hold() waits for it)
+}
+async function bringBack(rec, startDoc, askPassword) {
   if (!Array.isArray(rec.srcs) || !Array.isArray(rec.assets) || !Array.isArray(rec.state?.pages) || !rec.state.pages.every(e => e?.key && Array.isArray(e.objs) && e.objs.every(Boolean) && (e.src ? rec.srcs.includes(e.src) : e.blank))) throw new Error('the copy is damaged'); // (before anything is opened)
   const all = await idbTx(STORE, 'readonly', (st) => idbReq(st.getAll()));
   const P = pre(rec), by = new Map(all.filter(r => r.id.startsWith(P)).map(r => [r.id.slice(P.length), r]));
