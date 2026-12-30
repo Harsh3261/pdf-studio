@@ -64,6 +64,8 @@ export function lexContent(s, { op, inline } = {}) {
   }
 }
 
+const OPS = new Set('b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EI EMC ET EX f F f* G g gs h i ID j J K k l m M MP n q Q re RG rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y \' "'.split(' '));
+
 // ---------- names, fonts ----------
 const AGL = ENC.agl, U2N = new Map(Object.entries(AGL).map(([n, u]) => [u, n]));
 const nameToU = (n) => { if (n in AGL) return AGL[n]; let m = /^uni([0-9A-F]{4})$/.exec(n) || /^u([0-9A-F]{4,6})$/.exec(n); return m ? parseInt(m[1], 16) : null; };
@@ -94,6 +96,13 @@ function pruneUnreached(doc) {
   }
   for (const [ref] of [...ctx.enumerateIndirectObjects()]) if (!seen.has(ref.tag)) ctx.delete(ref);
 }
+// a date as PDF writes it (D:20240131120000+05'30') → Date, or null
+function madeOn(v) {
+  if (v instanceof Date) return isNaN(v) ? null : v;
+  const m = /^(?:D:)?(\d{4})(\d\d)?(\d\d)?(\d\d)?(\d\d)?(\d\d)?(?:([-+Z])(\d\d)?'?(\d\d)?)?/.exec(typeof v === 'string' ? v : v?.decodeText?.() || ''); if (!m) return null;
+  const off = m[7] === '+' || m[7] === '-' ? (m[7] === '+' ? 1 : -1) * ((+m[8] || 0) * 60 + (+m[9] || 0)) : 0;
+  const d = new Date(Date.UTC(+m[1], (+m[2] || 1) - 1, +m[3] || 1, +m[4] || 0, +m[5] || 0, +m[6] || 0) - off * 60000); return isNaN(d) || +m[1] < 1970 ? null : d;
+}
 export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFString, PDFHexString, PDFNumber, PDFRawStream, PDFStream, PDFHeader } = PL;
   const N = (s) => PDFName.of(s);
@@ -115,12 +124,19 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   onProgress?.('Checking colours, fonts and actions…');
 
   // ---- every object: colours, images, graphics states ----
-  const FORBID_S = new Set(['Launch', 'Sound', 'Movie', 'ResetForm', 'ImportData', 'JavaScript', 'Hide', 'Rendition', 'Trans', 'GoTo3DView', 'SetOCGState']);
-  let cmyk = false;
+  const FORBID_S = new Set(['Launch', 'Sound', 'Movie', 'ResetForm', 'ImportData', 'JavaScript', 'Hide', 'Rendition', 'Trans', 'GoTo3DView', 'SetOCGState', 'SetState', 'NOP']), PAGE_GO = new Set(['NextPage', 'PrevPage', 'FirstPage', 'LastPage']);
+  const INTENT = new Set(['RelativeColorimetric', 'AbsoluteColorimetric', 'Perceptual', 'Saturation']);
+  const cmykAt = new Set();
+  // the pages a refusal comes from (3.13.0): every page that reaches one of these objects
+  const onPages = (objs) => {
+    const want = new Set(objs), hit = [];
+    doc.getPages().forEach((p, i) => { const seen = new Set([p.node]), st = [...p.node.entries()].filter(([k]) => k.decodeText() !== 'Parent').map(([, v]) => v); if (want.has(p.node)) { hit.push(i + 1); return; } while (st.length) { const v = look(st.pop()); if (!v || seen.has(v)) continue; if (want.has(v) || want.has(v.dict)) { hit.push(i + 1); return; } seen.add(v); if (v instanceof PDFArray) st.push(...v.asArray()); else { const d = dictOf(v); if (d && nm(d.get(N('Type'))) !== 'Page') for (const [k, x] of d.entries()) if (!['Parent', 'P', 'Dest', 'A'].includes(k.decodeText())) st.push(x); } } });
+    return hit.length ? ` (page${hit.length > 1 ? 's' : ''} ${hit.slice(0, 8).join(', ')}${hit.length > 8 ? ', …' : ''})` : '';
+  };
   const walk = (v, f, seen = new Set()) => { if (v == null || seen.has(v)) return; seen.add(v); f(v); if (v instanceof PDFArray) for (const x of v.asArray()) if (!(x instanceof PDFRef)) walk(x, f, seen); const d = dictOf(v); if (d) for (const [, x] of d.entries()) if (!(x instanceof PDFRef)) walk(x, f, seen); };
   const fonts = [], forms = [];
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
-    walk(obj, (v) => { if (v instanceof PDFName && v.decodeText() === 'DeviceCMYK') cmyk = true; });
+    walk(obj, (v) => { if (v instanceof PDFName && v.decodeText() === 'DeviceCMYK') cmykAt.add(obj); });
     const d = dictOf(obj); if (!d) continue;
     const type = nm(d.get(N('Type'))), sub = nm(d.get(N('Subtype')));
     if (obj instanceof PDFStream) {
@@ -128,18 +144,20 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
       // LZW compression is not allowed: unpacked and packed again with Flate
       const fl = look(d.get(N('Filter'))), fls = fl instanceof PDFArray ? fl.asArray().map(nm) : fl ? [nm(fl)] : [];
       if (fls.includes('LZWDecode')) {
-        if (fls.length === 1 && obj instanceof PDFRawStream) { try { const raw = PL.decodePDFRawStream(obj).decode(); d.delete(N('Filter')); d.delete(N('DecodeParms')); const ns = ctx.flateStream(raw); for (const [k, v] of d.entries()) if (!['Length', 'Filter', 'DecodeParms'].includes(k.decodeText())) ns.dict.set(k, v); ctx.assign(ref, ns); } catch { refuse.push('It has LZW-compressed parts that could not be unpacked (PDF/A does not allow LZW).'); } }
-        else refuse.push('It has LZW-compressed parts (PDF/A does not allow LZW).');
+        if (fls.length === 1 && obj instanceof PDFRawStream) { try { const raw = PL.decodePDFRawStream(obj).decode(); d.delete(N('Filter')); d.delete(N('DecodeParms')); const ns = ctx.flateStream(raw); for (const [k, v] of d.entries()) if (!['Length', 'Filter', 'DecodeParms'].includes(k.decodeText())) ns.dict.set(k, v); ctx.assign(ref, ns); } catch { refuse.push(`It has LZW-compressed parts that could not be unpacked${onPages([obj])} (PDF/A does not allow LZW).`); } }
+        else refuse.push(`It has LZW-compressed parts${onPages([obj])} (PDF/A does not allow LZW).`);
       }
     }
     const each = (d, ref, obj) => {
     const type = nm(d.get(N('Type'))), sub = nm(d.get(N('Subtype')));
     if (type === 'FontDescriptor') { d.delete(N('CIDSet')); d.delete(N('CharSet')); } // optional in PDF/A-2, and wrong ones are a fault
     if (type === 'Font' || (sub && ['Type1', 'TrueType', 'Type0', 'Type3', 'MMType1'].includes(sub) && d.has(N('BaseFont')))) fonts.push({ ref, d });
-    if (sub === 'Image') { for (const k of ['Interpolate', 'Alternates', 'OPI']) d.delete(N(k)); }
-    if (sub === 'Form') { if (d.has(N('Subtype2'))) refuse.push('It contains a PostScript drawing, which PDF/A does not allow.'); if (d.has(N('Ref'))) refuse.push('It contains a reference to another file’s page, which PDF/A does not allow.'); d.delete(N('OPI')); if (obj) forms.push(obj); }
-    if (sub === 'PS') refuse.push('It contains a PostScript drawing, which PDF/A does not allow.');
+    if (sub === 'Image') { for (const k of ['Interpolate', 'Alternates', 'OPI']) d.delete(N(k)); if (d.has(N('Intent')) && !INTENT.has(nm(d.get(N('Intent'))))) d.delete(N('Intent')); }
+    if (sub === 'Form') { if (d.has(N('Subtype2'))) refuse.push(`It contains a PostScript drawing${onPages([d])}, which PDF/A does not allow.`); if (d.has(N('Ref'))) refuse.push(`It contains a reference to another file’s page${onPages([d])}, which PDF/A does not allow.`); d.delete(N('OPI')); if (obj) forms.push(obj); }
+    if (sub === 'PS') refuse.push(`It contains a PostScript drawing${onPages([d])}, which PDF/A does not allow.`);
     if (type === 'ExtGState' || d.has(N('TR')) || d.has(N('HTP'))) { d.delete(N('TR')); if (nm(d.get(N('TR2'))) !== 'Default') d.delete(N('TR2')); d.delete(N('HTP')); }
+    // a printing press's own dot pattern (screens ignore it), a rendering intent PDF does not know, a list of blend modes
+    if (type === 'ExtGState' || d.has(N('HTP')) || d.has(N('RI')) || d.has(N('BM'))) { d.delete(N('HT')); if (d.has(N('RI')) && !INTENT.has(nm(d.get(N('RI'))))) d.delete(N('RI')); const bm = look(d.get(N('BM'))); if (bm instanceof PDFArray) d.set(N('BM'), bm.size() ? bm.get(0) : N('Normal')); }
     };
     each(d, ref, obj instanceof PDFStream ? obj : null);
     // dictionaries written inside another one (a font or graphics state set directly in a page's resources)
@@ -159,31 +177,43 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   const pages = doc.getPages();
   for (const p of pages) {
     const c = p.node.get(N('Contents')), list = c instanceof PDFArray ? c.asArray() : c ? [c] : [];
-    for (const r of list) { const st = look(r); if (st instanceof PDFStream && contentCMYK(st)) cmyk = true; }
+    for (const r of list) { const st = look(r); if (st instanceof PDFStream && contentCMYK(st)) cmykAt.add(p.node); }
     cleanGS(dictOf(look(p.node.get(N('Resources')))));
   }
-  for (const f of forms) { if (contentCMYK(f)) cmyk = true; cleanGS(dictOf(look(f.dict.get(N('Resources'))))); }
-  if (cmyk) refuse.push(`It uses CMYK (print) colours that could not be turned into screen colours here${conv.left.length ? ` (${conv.left.join('; ')})` : ''}. A PDF/A file with CMYK needs a printing-press colour profile, which this app does not have – export it from the program that made it, as PDF/A with sRGB.`);
+  for (const f of forms) { if (contentCMYK(f)) cmykAt.add(f); cleanGS(dictOf(look(f.dict.get(N('Resources'))))); }
+  if (cmykAt.size) refuse.push(`It uses CMYK (print) colours that could not be turned into screen colours here${onPages(cmykAt)}${conv.left.length ? `: ${conv.left.join('; ')}` : ''}. A PDF/A file with CMYK needs a printing-press colour profile, which this app does not have – export it from the program that made it, as PDF/A with sRGB.`);
   // inline pictures inside the page text: "/I true" (interpolate) is not allowed either
   const contentRefs = new Set();
   for (const p of pages) { const c = p.node.get(N('Contents')); for (const r of c instanceof PDFArray ? c.asArray() : c ? [c] : []) if (r instanceof PDFRef) contentRefs.add(r); }
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) if (obj instanceof PDFStream && nm(obj.dict.get(N('Subtype'))) === 'Form') contentRefs.add(ref);
-  let inlineFixed = 0;
+  // (3.13.0) an operator PDF does not have, or a rendering intent it does not know, does nothing in a viewer but breaks the
+  // rules: taken out. Settings saved (q) more than 28 deep are over the limit.
+  const { ops: parseOps } = await import('./textstrip.js?v=3.12.0'); let deep = new Set();
+  const tidyOps = (t, st) => {
+    let list; try { list = parseOps(t); } catch { return t; }
+    let out = '', at = 0, q = 0, most = 0;
+    for (const o of list) { if (o.op === 'q') most = Math.max(most, ++q); else if (o.op === 'Q') q = Math.max(0, q - 1); else if ((o.op === 'ri' && !INTENT.has(o.args[0]?.name)) || (/^[A-Za-z]/.test(o.op) && !OPS.has(o.op))) { out += t.slice(at, o.start) + ' '; at = o.end; } }
+    if (most > 28) deep.add(st);
+    return at ? out + t.slice(at) : t;
+  };
   for (const ref of contentRefs) {
-    const st = ctx.lookup(ref); if (!(st instanceof PDFStream)) continue;
+    let st = ctx.lookup(ref); if (!(st instanceof PDFStream)) continue;
     let b; try { b = st instanceof PDFRawStream ? PL.decodePDFRawStream(st).decode() : st.getContents?.(); } catch { continue; }
     if (!b) continue;
     let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-    if (!/\bBI\b/.test(t)) continue;
-    const parts = []; let at = 0, changed = 0;
+    const tidy = tidyOps(t, st), was = t; t = tidy;
+    if (t === was && !/\bBI\b/.test(t)) continue;
+    const parts = []; let at = 0, changed = t === was ? 0 : 1;
     lexContent(t, { inline: (h0, h1) => { const head = t.slice(h0, h1), nh = head.replace(/\/(I|Interpolate)(\s+)true\b/g, (m, k2, sp) => { changed++; return `/${k2}${sp}false`; }); parts.push(t.slice(at, h0), nh); at = h1; } });
     if (!changed) continue;
     parts.push(t.slice(at)); const nt = parts.join('');
     const out = new Uint8Array(nt.length); for (let i = 0; i < nt.length; i++) out[i] = nt.charCodeAt(i) & 255;
     const ns = ctx.flateStream(out); for (const [kk, v] of st.dict.entries()) if (!['Length', 'Filter', 'DecodeParms'].includes(kk.decodeText())) ns.dict.set(kk, v);
-    ctx.assign(ref, ns); inlineFixed += changed;
+    ctx.assign(ref, ns);
+    if (deep.delete(st)) deep.add(ns);
     const fi = forms.indexOf(st); if (fi >= 0) forms[fi] = ns;
   }
+  if (deep.size) refuse.push(`Its drawing settings are nested more than 28 deep${onPages(deep)}, which PDF/A does not allow.`);
 
   // ---- fonts: every one embedded; ones that are not get their bundled metric twin ----
   onProgress?.('Embedding fonts…');
@@ -221,7 +251,7 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
     if (sub === 'Type3' || sub === 'CIDFontType0' || sub === 'CIDFontType2') continue; // (a CID font goes with its Type0 parent)
     if (sub === 'Type0') {
       const df = dictOf(look(look(d.get(N('DescendantFonts')))?.get?.(0))), fd = dictOf(look(df?.get(N('FontDescriptor'))));
-      if (!hasProgram(fd)) refuse.push(`The font “${base}” is not embedded and has no free twin here.`);
+      if (!hasProgram(fd)) refuse.push(`The font “${base}” is not embedded and has no free twin here${onPages([d])}.`);
       continue;
     }
     const fd = dictOf(look(d.get(N('FontDescriptor'))));
@@ -251,7 +281,7 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
         continue;
       } catch (e) { console.warn('symbol font', e); }
     }
-    if (!t) { refuse.push(`The font “${base || 'unnamed'}” is not embedded and has no free twin here${/symbol|dingbat/i.test(base) ? ' (symbol fonts cannot be swapped)' : ''}.`); continue; }
+    if (!t) { refuse.push(`The font “${base || 'unnamed'}” is not embedded and has no free twin here${/symbol|dingbat/i.test(base) ? ' (symbol fonts cannot be swapped)' : ''}${onPages([d])}.`); continue; }
     // the codes the text uses → Unicode, through the font's own encoding
     const e = look(d.get(N('Encoding')));
     let baseTab = sub === 'TrueType' ? ENC.win : ENC.std, diffs = null;
@@ -271,7 +301,7 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
       if (isShown(c) && used) badUse.push(unknown.get(c) || (uni[c] ? 'U+' + uni[c].toString(16).toUpperCase().padStart(4, '0') : 'code ' + c));
       uni[c] = has(ENC.win[c]) ? ENC.win[c] : 0; // not shown: it keeps the plain WinAnsi character, so the widths still match
     }
-    if (badUse.length) { refuse.push(`The font “${base}” is not embedded and its text uses ${badUse.length > 1 ? 'characters' : 'a character'} (${badUse.slice(0, 4).join(', ')}) its twin does not have.`); continue; }
+    if (badUse.length) { refuse.push(`The font “${base}” is not embedded and its text uses ${badUse.length > 1 ? 'characters' : 'a character'} (${badUse.slice(0, 4).join(', ')}) its twin does not have${onPages([d])}.`); continue; }
     const widths = uni.map(u => { if (!u) return 0; const g = font.glyphForCodePoint(u); return g && g.id ? Math.round(g.advanceWidth * k * 1000) / 1000 : 0; });
     // a simple TrueType font: WinAnsi as the base, the codes that differ named from the Glyph List
     const dif = []; let last = -2;
@@ -290,15 +320,16 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
 
   // ---- actions, scripts, attachments, annotations ----
   onProgress?.('Removing what PDF/A does not allow…');
-  const badAction = (a) => { a = dictOf(look(a)); for (let i = 0; a && i < 50; i++) { if (FORBID_S.has(nm(a.get(N('S'))))) return true; a = dictOf(look(a.get(N('Next')))); } return false; };
+  const badAction = (a) => { a = dictOf(look(a)); for (let i = 0; a && i < 50; i++) { const s = nm(a.get(N('S'))); if (FORBID_S.has(s) || (s === 'Named' && !PAGE_GO.has(nm(a.get(N('N')))))) return true; a = dictOf(look(a.get(N('Next')))); } return false; };
   const dropAct = (d, key, what) => { if (d.has(N(key)) && (key === 'AA' || badAction(d.get(N(key))))) { d.delete(N(key)); done.removed.push(what); } };
   dropAct(cat, 'AA', 'document actions'); dropAct(cat, 'OpenAction', 'a script run on opening');
   const names = dictOf(look(cat.get(N('Names'))));
   if (names?.has(N('JavaScript'))) { names.delete(N('JavaScript')); done.removed.push('document scripts'); }
   if (names?.has(N('EmbeddedFiles'))) { names.delete(N('EmbeddedFiles')); done.removed.push('attached files'); }
+  names?.delete(N('AlternatePresentations'));
   if (cat.has(N('AF'))) { cat.delete(N('AF')); done.removed.push('attached files'); } // associated files (PDF/A-3 has them, PDF/A-2 does not)
-  for (const p of pages) p.node.delete(N('AF'));
-  for (const k of ['Perms', 'Collection', 'NeedsRendering']) cat.delete(N(k));
+  for (const p of pages) { p.node.delete(N('AF')); p.node.delete(N('PresSteps')); }
+  for (const k of ['Perms', 'Collection', 'NeedsRendering', 'Requirements']) cat.delete(N(k));
   const af = dictOf(look(cat.get(N('AcroForm'))));
   if (af) { af.delete(N('NeedAppearances')); af.delete(N('XFA')); const fl = look(af.get(N('Fields'))); if (!(fl instanceof PDFArray) || !fl.size()) cat.delete(N('AcroForm')); }
   // outline items' actions
@@ -306,7 +337,10 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   outl(dictOf(look(cat.get(N('Outlines'))))?.get(N('First')));
   // optional content: every configuration named, no automatic states
   const ocp = dictOf(look(cat.get(N('OCProperties'))));
-  if (ocp) { const cfgs = [dictOf(look(ocp.get(N('D')))), ...((look(ocp.get(N('Configs'))) instanceof PDFArray) ? look(ocp.get(N('Configs'))).asArray().map(x => dictOf(look(x))) : [])]; cfgs.forEach((c, i) => { if (!c) return; if (!c.has(N('Name'))) c.set(N('Name'), PDFString.of(i ? 'Layers ' + i : 'Layers')); c.delete(N('AS')); }); }
+  if (ocp) { const cfgs = [dictOf(look(ocp.get(N('D')))), ...((look(ocp.get(N('Configs'))) instanceof PDFArray) ? look(ocp.get(N('Configs'))).asArray().map(x => dictOf(look(x))) : [])]; cfgs.forEach((c, i) => { if (!c) return; if (!c.has(N('Name'))) c.set(N('Name'), PDFString.of(i ? 'Layers ' + i : 'Layers')); c.delete(N('AS')); });
+    // the list shown in a viewer's layers panel has to name every layer (3.13.0)
+    const all = look(ocp.get(N('OCGs')));
+    if (all instanceof PDFArray) for (const c of cfgs) { const ord = c && look(c.get(N('Order'))); if (!(ord instanceof PDFArray)) continue; const has = new Set(), seen = new Set(), go = (a) => { if (seen.has(a)) return; seen.add(a); for (const v of a.asArray()) { const x = look(v); if (x instanceof PDFArray) go(x); else if (v instanceof PDFRef) has.add(v.tag); } }; go(ord); for (const v of all.asArray()) if (v instanceof PDFRef && !has.has(v.tag) && look(v)) ord.push(v); } }
   const BAN = new Set(['Sound', 'Movie', 'Screen', '3D', 'RichMedia', 'FileAttachment', 'TrapNet']);
   let annDropped = 0;
   for (const p of pages) {
@@ -320,11 +354,13 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
       if (st !== 'Popup' && st !== 'Link') { const ap = dictOf(look(a.get(N('AP')))); if (!ap || !ap.has(N('N'))) { annDropped++; continue; } }
       if (st !== 'Popup') { const F = look(a.get(N('F'))); let f = F instanceof PDFNumber ? F.asNumber() : 0; f = (f | 4) & ~(1 | 2 | 32 | 256); if (st === 'Text') f |= 8 | 16; a.set(N('F'), PDFNumber.of(f)); }
       // its look: the normal appearance only (no rollover / down states)
-      const ap = dictOf(look(a.get(N('AP')))); if (ap && !(st === 'Widget' && nm(a.get(N('FT'))) === 'Btn')) { ap.delete(N('D')); ap.delete(N('R')); }
+      const ap = dictOf(look(a.get(N('AP')))); if (ap) { ap.delete(N('D')); ap.delete(N('R')); }
       a.delete(N('AA')); if (badAction(a.get(N('A')))) a.delete(N('A'));
       keep.push(r);
+      // a form button left without its form (3.13.0): what it opens goes on a link of its own, as PDF/A asks
+      if (st === 'Widget' && a.has(N('A'))) { keep.push(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: a.get(N('Rect')), Border: [0, 0, 0], F: 4, A: a.get(N('A')) }))); a.delete(N('A')); }
     }
-    if (keep.length !== an.size()) { p.node.set(N('Annots'), ctx.obj(keep)); }
+    if (keep.length !== an.size() || keep.some((v, i) => v !== an.get(i))) { p.node.set(N('Annots'), ctx.obj(keep)); }
   }
   if (annDropped) done.removed.push(`${annDropped} comment${annDropped > 1 ? 's' : ''} with no look of their own (or of a kind PDF/A does not allow)`);
 
@@ -337,8 +373,11 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   const now = new Date(), pad = (n) => String(n).padStart(2, '0');
   const pdfDate = (d) => `D:${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
   const isoDate = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`;
-  const created = info.created instanceof Date && !isNaN(info.created) ? info.created : now;
-  const I = { Title: info.title || '', Author: info.author || '', Subject: info.subject || '', Keywords: info.keywords || '', Creator: 'PDF Studio', Producer: 'PDF Studio (PDF/A-2b)' };
+  // (3.13.0: the date the document was made stays; before, the archive copy said today)
+  const created = madeOn(info.created) || madeOn(look(dictOf(look(ctx.trailerInfo.Info))?.get(N('CreationDate')))) || now;
+  // characters XML cannot hold (a control code in a title) would make the archive data unreadable
+  const plain = (v) => String(v || '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '').replace(/\r\n?/g, '\n');
+  const I = { Title: plain(info.title), Author: plain(info.author), Subject: plain(info.subject), Keywords: plain(info.keywords), Creator: 'PDF Studio', Producer: 'PDF Studio (PDF/A-2b)' };
   const infoDict = ctx.obj({}); for (const [k, v] of Object.entries(I)) if (v) infoDict.set(N(k), PDFHexString.fromText(v));
   infoDict.set(N('CreationDate'), PDFString.of(pdfDate(created))); infoDict.set(N('ModDate'), PDFString.of(pdfDate(now)));
   ctx.trailerInfo.Info = ctx.register(infoDict);
@@ -385,7 +424,7 @@ export async function toPdfA(bytes, { info = {}, fontBytes, onProgress } = {}) {
   const out = await doc.save({ useObjectStreams: false, updateFieldAppearances: false });
   const checks = await selfCheck(out);
   if (checks.failed.length) throw new PdfAError(checks.failed.map(f => 'Check failed: ' + f + '.'));
-  return { bytes: out, fonts: done.fonts, removed: done.removed, checks };
+  return { bytes: out, fonts: done.fonts, removed: done.removed, notes, checks };
 }
 
 // ---------- the main rules, checked on the written file ----------

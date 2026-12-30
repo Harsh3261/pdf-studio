@@ -2070,7 +2070,7 @@ export function openSave(opts = {}) {
         catch (pe) { if (my !== building) return; if (pe instanceof P.PdfAError) { P.showRefusal(pe); return; } throw pe; }
         if (my !== building) return;
         r.bytes = res.bytes;
-        const extra = [res.fonts.length ? `Fonts given their twins: ${res.fonts.join(', ')}.` : '', res.removed.length ? `Taken out: ${[...new Set(res.removed)].join(', ')}.` : ''].filter(Boolean).join(' ');
+        const extra = [...res.notes, res.fonts.length ? `Fonts given their twins: ${res.fonts.join(', ')}.` : '', res.removed.length ? `Taken out: ${[...new Set(res.removed)].join(', ')}.` : ''].filter(Boolean).join(' ');
         r.note = `${P.PDFA_NOTE} (${res.checks.list.length} checks passed). For a formal check, run it through veraPDF.${extra ? ' ' + extra : ''}`;
         lockNote = ' · PDF/A-2b';
       }

@@ -3,10 +3,9 @@
 // (pdf.js's fitted print-to-screen curve), so the archive copy looks as the document looked here.
 // Converted: colours set in CMYK (k / K, or a CMYK colour space + sc / scn), CMYK colour spaces in resources (named,
 // ICC-based with 4 components, Indexed over CMYK), Separation and DeviceN colours whose alternate is CMYK (their tint
-// transform worked out for each tint used), CMYK pictures (Flate / uncompressed, and JPEG), pictures in one spot
-// colour, colour gradients, and the colour space a transparency group names (3.13.0; Adobe programs write one on every
-// page). Anything else in CMYK is left as it is – PDF/A then still says why it cannot be made.
-import { PL } from './lib.js?v=3.12.0';
+// transform worked out for each tint used), pictures in CMYK and spot colours, colour gradients, and the colour space a
+// transparency group names (3.13.0; Adobe programs write one on every page). Anything else in CMYK is left as it is – PDF/A then still says why it cannot be made.
+import { PL, pdfjsLib, PDFJS_OPTS, CANVAS_MAX, bytesOf, freeCanvas } from './lib.js?v=3.12.0';
 import { ops as parseOps } from './textstrip.js?v=3.12.0';
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
@@ -243,51 +242,56 @@ export async function convertCmyk(doc) {
   // with no other print colour is not told that its colours changed)
   for (const g of groups) g.set(N('CS'), N('DeviceRGB'));
   // ---- pictures in CMYK ----
+  // (3.13.0) a picture this does not unpack itself – a JPEG, one packed with a predictor, 16-bit, JPEG 2000 – is drawn by
+  // the viewer's own engine on a page exactly its size and read back. (Browsers were asked before; they take every CMYK
+  // JPEG for an inverted one, and a photo saved without that came out white.)
+  const asDrawn = async (obj, w, h, lossy) => {
+    const d = obj.dict, aside = ['SMask', 'Mask', 'Metadata', 'OC', 'StructParent', 'Alternates', 'OPI'].map(k => [N(k), d.get(N(k))]).filter(([, v]) => v);
+    const one = await PL.PDFDocument.create({ updateMetadata: false }); let im;
+    for (const [k] of aside) d.delete(k); try { im = one.context.register(PL.PDFObjectCopier.for(ctx, one.context).copy(obj)); } finally { for (const [k, v] of aside) d.set(k, v); }
+    const pg = one.addPage([w, h]); pg.node.set(N('Resources'), one.context.obj({ XObject: { I: im } })); pg.node.set(N('Contents'), one.context.register(one.context.stream(`${w} 0 0 ${h} 0 0 cm /I Do`)));
+    const pdf = await pdfjsLib.getDocument({ ...PDFJS_OPTS, data: await one.save() }).promise;
+    try {
+      const page = await pdf.getPage(1), whole = lossy && w * h <= CANVAS_MAX, rows = whole ? h : Math.max(1, Math.min(h, Math.floor(4e6 / w))), rgb = whole ? null : new Uint8Array(w * h * 3), c = document.createElement('canvas');
+      try {
+        for (let y = 0; y < h; y += rows) {
+          c.width = w; c.height = Math.min(rows, h - y); const g = c.getContext('2d', { willReadFrequently: !whole });
+          await page.render({ canvasContext: g, viewport: page.getViewport({ scale: 1, offsetY: -y }) }).promise;
+          if (whole) return { jpg: await bytesOf(c, 'image/jpeg', 0.92) };
+          const px = g.getImageData(0, 0, w, c.height).data; for (let i = 0, j = y * w * 3; i < px.length; i += 4, j += 3) { rgb[j] = px[i]; rgb[j + 1] = px[i + 1]; rgb[j + 2] = px[i + 2]; }
+        }
+        return { rgb };
+      } finally { freeCanvas(c); }
+    } finally { pdf.destroy(); }
+  };
   for (const [ref, obj] of [...ctx.enumerateIndirectObjects()]) {
     if (!(obj instanceof PDFStream) || nm(obj.dict.get(N('Subtype'))) !== 'Image') continue;
-    const sp = spaceOf(obj.dict.get(N('ColorSpace')));
-    if (sp.kind === 'idx') { if (fixIndexed(look(obj.dict.get(N('ColorSpace'))))) converted++; continue; }
-    if (sp.kind === 'sep') {
+    const d = obj.dict, sp = spaceOf(d.get(N('ColorSpace')));
+    if (sp.kind === 'idx') { if (fixIndexed(look(d.get(N('ColorSpace'))))) converted++; continue; }
+    if (sp.kind !== 'cmyk' && sp.kind !== 'sep') continue;
+    const num = (k) => look(d.get(N(k)))?.asNumber?.(), w = num('Width'), h = num('Height'), bpc = num('BitsPerComponent') || 8;
+    const fl = look(d.get(N('Filter'))), filters = fl instanceof PDFArray ? fl.asArray().map(nm) : fl ? [nm(fl)] : [], jpeg = filters.some(f => f === 'DCTDecode' || f === 'DCT'), lossy = jpeg || filters.includes('JPXDecode');
+    const dec = look(d.get(N('Decode'))), decode = dec instanceof PDFArray ? dec.asArray().map(v => look(v)?.asNumber?.() ?? 0) : null;
+    if (sp.kind === 'sep' && sp.n === 1 && bpc <= 8 && !lossy) {
       // one spot colour: each of its tints becomes a line of a colour table, the picture's own data stays (3.13.0)
-      const bits = look(obj.dict.get(N('BitsPerComponent')))?.asNumber?.() || 8, dc = look(obj.dict.get(N('Decode'))), [t0, t1] = dc instanceof PDFArray ? dc.asArray().map(v => look(v).asNumber()) : [0, 1];
-      if (sp.n > 1 || bits > 8 || /JPX/.test(String(obj.dict.get(N('Filter'))))) { left.add('a picture in spot colours this conversion does not read'); continue; }
-      const m = 2 ** bits, tab = new Uint8Array(m * 3); for (let i = 0; i < m; i++) toRgbOf(sp, [t0 + (t1 - t0) * i / (m - 1)]).forEach((c, j) => { tab[i * 3 + j] = Math.round(c * 255); });
-      obj.dict.set(N('ColorSpace'), ctx.obj([N('Indexed'), N('DeviceRGB'), PDFNumber.of(m - 1), hex(tab)])); obj.dict.delete(N('Decode')); converted++; continue;
+      const [t0, t1] = decode || [0, 1], m = 2 ** bpc, tab = new Uint8Array(m * 3); for (let i = 0; i < m; i++) toRgbOf(sp, [t0 + (t1 - t0) * i / (m - 1)]).forEach((c, j) => { tab[i * 3 + j] = Math.round(c * 255); });
+      d.set(N('ColorSpace'), ctx.obj([N('Indexed'), N('DeviceRGB'), PDFNumber.of(m - 1), hex(tab)])); d.delete(N('Decode')); converted++; continue;
     }
-    if (sp.kind !== 'cmyk') continue;
-    const d = obj.dict, w = look(d.get(N('Width')))?.asNumber?.(), h = look(d.get(N('Height')))?.asNumber?.(), bpc = look(d.get(N('BitsPerComponent')))?.asNumber?.() || 8;
-    const fl = look(d.get(N('Filter'))), filters = fl instanceof PDFArray ? fl.asArray().map(nm) : fl ? [nm(fl)] : [];
-    const dec = look(d.get(N('Decode'))), inverted = dec instanceof PDFArray && look(dec.asArray()[0])?.asNumber?.() === 1;
+    if (!w || !h || look(d.get(N('Mask'))) instanceof PDFArray) { left.add('a CMYK picture in a form this conversion does not read'); continue; }
     try {
-      let rgb = null;
-      if (filters.length && filters[filters.length - 1] === 'DCTDecode') {
-        // a CMYK JPEG: the browser decodes it (Adobe's inverted CMYK included); drawn on a canvas, saved as an RGB JPEG
-        // (a JPEG wrapped in ASCII85 / Flate first is unwrapped)
-        let raw = obj instanceof PDFRawStream ? obj.contents : obj.getContents();
-        if (filters.length > 1) {
-          const keep = d.get(N('Filter')), keepP = d.get(N('DecodeParms'));
-          d.set(N('Filter'), filters.length === 2 ? N(filters[0]) : ctx.obj(filters.slice(0, -1).map(f => N(f)))); d.delete(N('DecodeParms'));
-          try { raw = PL.decodePDFRawStream(obj).decode(); } finally { d.set(N('Filter'), keep); if (keepP) d.set(N('DecodeParms'), keepP); }
+      const nc = sp.n; let px = null, got = null;
+      if (bpc === 8 && !d.has(N('DecodeParms')) && !(decode && decode.some((v, i) => v !== decode[i % 2])) && (!filters.length || (filters.length === 1 && filters[0] === 'FlateDecode'))) px = filters.length ? PL.decodePDFRawStream(obj).decode() : obj.getContents();
+      if (px && px.length >= w * h * nc) {
+        const inverted = decode?.[0] === 1, rgb = new Uint8Array(w * h * 3), known = new Map(); let key = '', c = null; // (a mix met before is not worked out again)
+        for (let i = 0, j = 0; i < w * h * nc; i += nc, j += 3) {
+          const k = String.fromCharCode(...px.subarray(i, i + nc)); if (k !== key) { key = k; c = known.get(k); if (!c) { c = toRgbOf(sp, Array.from(px.subarray(i, i + nc), v => (inverted ? 255 - v : v) / 255)).map(v => Math.round(v * 255)); if (known.size < 200000) known.set(k, c); } }
+          rgb[j] = c[0]; rgb[j + 1] = c[1]; rgb[j + 2] = c[2];
         }
-        const bmp = await createImageBitmap(new Blob([raw], { type: 'image/jpeg' }));
-        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); bmp.close?.();
-        // (browsers undo the inversion Adobe's CMYK JPEGs are stored with; the PDF's own /Decode says what a PDF viewer
-        // shows – inverted only where the two disagree)
-        const adobe = (() => { for (let i = 0; i + 11 < raw.length && i < 65536; i++) if (raw[i] === 0xFF && raw[i + 1] === 0xEE && raw[i + 4] === 0x41 && raw[i + 5] === 0x64 && raw[i + 6] === 0x6F && raw[i + 7] === 0x62 && raw[i + 8] === 0x65) return true; return false; })();
-        if (adobe !== inverted) { const id = g.getImageData(0, 0, c.width, c.height); for (let i = 0; i < id.data.length; i += 4) { id.data[i] = 255 - id.data[i]; id.data[i + 1] = 255 - id.data[i + 1]; id.data[i + 2] = 255 - id.data[i + 2]; } g.putImageData(id, 0, 0); }
-        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); c.width = c.height = 0;
-        const jpg = new Uint8Array(await blob.arrayBuffer());
-        const ns = ctx.stream(jpg, {}); for (const [k, v] of d.entries()) { const kk = k.decodeText(); if (!['Length', 'Filter', 'DecodeParms', 'ColorSpace', 'Decode'].includes(kk)) ns.dict.set(k, v); }
-        ns.dict.set(N('Filter'), N('DCTDecode')); ns.dict.set(N('ColorSpace'), N('DeviceRGB')); ns.dict.set(N('BitsPerComponent'), PDFNumber.of(8));
-        ctx.assign(ref, ns); converted++; continue;
-      }
-      if (bpc !== 8 || !w || !h) { left.add('a CMYK picture in a form this conversion does not read'); continue; }
-      const px = filters.length === 0 ? obj.getContents() : (filters.length === 1 && filters[0] === 'FlateDecode' && !d.has(N('DecodeParms')) ? PL.decodePDFRawStream(obj).decode() : null);
-      if (!px || px.length < w * h * 4) { left.add('a CMYK picture in a form this conversion does not read'); continue; }
-      rgb = new Uint8Array(w * h * 3);
-      for (let i = 0, j = 0; i < w * h * 4; i += 4, j += 3) { const f = (v) => (inverted ? 255 - v : v) / 255; const [r, g, b] = cmykToRgb(f(px[i]), f(px[i + 1]), f(px[i + 2]), f(px[i + 3])); rgb[j] = Math.round(r * 255); rgb[j + 1] = Math.round(g * 255); rgb[j + 2] = Math.round(b * 255); }
-      const ns = ctx.flateStream(rgb); for (const [k, v] of d.entries()) { const kk = k.decodeText(); if (!['Length', 'Filter', 'DecodeParms', 'ColorSpace', 'Decode'].includes(kk)) ns.dict.set(k, v); }
-      ns.dict.set(N('ColorSpace'), N('DeviceRGB')); ctx.assign(ref, ns); converted++;
+        got = { rgb };
+      } else got = await asDrawn(obj, w, h, lossy);
+      const ns = got.jpg ? ctx.stream(got.jpg, {}) : ctx.flateStream(got.rgb); for (const [k, v] of d.entries()) { const kk = k.decodeText(); if (!['Length', 'Filter', 'DecodeParms', 'ColorSpace', 'Decode'].includes(kk)) ns.dict.set(k, v); }
+      if (got.jpg) ns.dict.set(N('Filter'), N('DCTDecode'));
+      ns.dict.set(N('ColorSpace'), N('DeviceRGB')); ns.dict.set(N('BitsPerComponent'), PDFNumber.of(8)); ctx.assign(ref, ns); converted++;
     } catch (e) { console.warn('cmyk picture', e); left.add('a CMYK picture that could not be converted'); }
   }
   return { converted, left: [...left] };
