@@ -3,7 +3,7 @@
 // pages are paired even when pages were added or removed, and each pair is overlaid: only in the older version red,
 // only in the newer one blue, unchanged grey. A comparison report (PDF) can be saved, and the changes can be added to
 // this document as comments. Nothing leaves the phone.
-import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS } from './lib.js?v=3.12.0';
+import { el, $, pdfjsLib, PDFJS_OPTS, PL, fontkit, freeCanvas, capScale, CANVAS_MAX, uid, baseName, rectFromAnchor, isIOS, appFont } from './lib.js?v=3.12.0';
 import { S, linesFromContent, lineSpans, checkpoint, emit } from './state.js?v=3.12.0';
 import { toast, modal, deliverFile } from './ui.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
@@ -572,7 +572,7 @@ export function addComments(R = st) {
 export async function reportBytes(R = st, onPage = () => { }) {
   const doc = await PL.PDFDocument.create();
   doc.registerFontkit(await fontkit());
-  const ttf = async (n) => new Uint8Array(await (await fetch(`fonts/${n}.ttf`)).arrayBuffer());
+  const ttf = async (n) => new Uint8Array(await appFont(n));
   const F = await doc.embedFont(await ttf('LiberationSans-Regular'), { subset: true }), FB = await doc.embedFont(await ttf('LiberationSans-Bold'), { subset: true });
   const PW = 612, PH = 792, M = 42;
   const ink = PL.rgb(0.1, 0.11, 0.14), dim = PL.rgb(0.35, 0.37, 0.42), red = PL.rgb(...RED.map(v => v / 255)), blue = PL.rgb(...BLUE.map(v => v / 255));

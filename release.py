@@ -5,7 +5,7 @@ Why: an installed service worker (or the browser's HTTP cache) must never serve 
 build's code to a new page. Versioned URLs make every release a different set of URLs.
 Usage: python3 release.py 2.1.2
 """
-import hashlib, json, os, re, sys
+import base64, hashlib, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
@@ -28,26 +28,33 @@ for f in sorted(os.listdir("js")):
     sub(p, r"(new URL\(')(\.\./vendor/[^'?]+\.m?js)(?:\?v=[^']*)?'", lambda m: f"{m.group(1)}{m.group(2)}{STAMP}'")
     sub(p, r"export const APP_VERSION = '[^']*';", f"export const APP_VERSION = '{V}';")
 # 2) HTML + CSS entry points
+html = open("index.html", encoding="utf-8").read() # the security policy lets exactly these inline scripts run
+inline = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(m.encode()).digest()).decode() + "'" for m in re.findall(r"<script>(.*?)</script>", html, re.S))
+sub("index.html", r"('wasm-unsafe-eval') .*?(https://accounts\.google\.com/gsi/;)", lambda m: f"{m.group(1)} {inline} {m.group(2)}")
 sub("index.html", r'(href="css/app\.css)(?:\?v=[^"]*)?"', lambda m: f'{m.group(1)}{STAMP}"')
 sub("index.html", r'(src="js/app\.js)(?:\?v=[^"]*)?"', lambda m: f'{m.group(1)}{STAMP}"')
 sub("css/app.css", r"(@import url\('fonts\.css)(?:\?v=[^']*)?'", lambda m: f"{m.group(1)}{STAMP}'")
 
 # 3) service worker precache list (stamped URLs exactly as the page requests them)
-files = []
+files, late = [], [] # (late: the fonts written into saved files and drawn for PDFs without their own – 11 MB, fetched last, 3.13.0)
 for root, dirs, fs in os.walk("."):
     if root.startswith(("./.git", "./vendor/cmaps", "./tests")):
         continue
     for fn in fs:
         p = os.path.join(root, fn)[2:]
         if p.startswith("vendor/reader/") and not p.endswith(".mjs"): continue  # (13 MB, fetched only when asked for)
-        if p.endswith((".woff", ".ttf", ".md", ".py", ".zip")) or p in ("phone-test.html", "sw.js", "version.json", "sw.template.js", "release.py"):
+        if p.endswith((".woff", ".ttf")):
+            if not p.startswith("fonts/script/"): late.append(p) # (fonts/script: 10 MB of other scripts, kept when they are used)
+            continue
+        if p.endswith((".md", ".py", ".zip")) or p in ("phone-test.html", "sw.js", "version.json", "sw.template.js", "release.py"):
             continue
         if p.endswith((".js", ".mjs")) and p.startswith(("js/", "vendor/")):
             p += STAMP
         if p == "css/app.css" or p == "css/fonts.css":
             p += STAMP
         files.append(p)
-files = ["./"] + sorted(files)
+late.sort(key=lambda p: (not p.startswith("fonts/VistaSymbols"), not p.startswith("fonts/Liberation"), p.startswith("vendor/"), p))
+files = ["./"] + sorted(files) + late
 # content fingerprints: the service worker keeps files by fingerprint across releases, so an update downloads only
 # the files that really changed (and can never serve a file whose content differs from this release's)
 hashes = {}

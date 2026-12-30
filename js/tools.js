@@ -1,5 +1,5 @@
 // Pointer interaction for every tool: create, select, move, resize.
-import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor } from './lib.js?v=3.12.0';
+import { uid, normRect, rectFromAnchor, frame, intersectRect, svgEl, clamp, edgeFor, isPhotoPage, accentColor, setting } from './lib.js?v=3.12.0';
 import { S, unlessClosed, checkpoint, emit, textLines, charOffsets, lineSpans, effRot, textBoxSize } from './state.js?v=3.12.0';
 import { V, viewFor, redraw } from './viewer.js?v=3.12.0';
 import { objBBox, translateObj, resizeObj, fitText, stampTextWidth, RESIZABLE } from './objects.js?v=3.12.0';
@@ -441,7 +441,7 @@ function nextFieldName(base) {
 }
 export function today(fmt) {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
-  const f = fmt || localStorage.getItem('pdfstudio.datefmt') || 'YYYY-MM-DD';
+  const f = fmt || setting('pdfstudio.datefmt') || 'YYYY-MM-DD';
   const mon = d.toLocaleString('en-US', { month: 'short' });
   return f.replace('YYYY', d.getFullYear()).replace('MMM', mon).replace('MM', p(d.getMonth() + 1)).replace('DD', p(d.getDate()));
 }

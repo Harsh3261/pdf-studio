@@ -4,7 +4,7 @@
 // header & footer and document-control boxes are the very same controls (marks.js), so the two cannot drift apart. Damaged files are repaired on the way;
 // a file that cannot be done is listed with the reason and the rest carry on. The results come back as one ZIP
 // (or the file itself when there is only one).
-import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch } from './lib.js?v=3.12.0';
+import { el, readFile, makeZip, baseName, fmtBytes, isIOS, isTouch, appFont } from './lib.js?v=3.12.0';
 import { S, addSource, newEntry } from './state.js?v=3.12.0';
 import { openSheet, closeSheet, toast, deliverFile, modal } from './ui.js?v=3.12.0';
 import { icon } from './icons.js?v=3.12.0';
@@ -169,8 +169,7 @@ async function doOne(f, step) {
   }
   if (job === 'pdfa') {
     const A = await import('./pdfa.js?v=3.12.0'), built = await buildPdf({ progress: step, plainMarks: true });
-    const font = (name) => fetch(new URL(`../fonts/${name}.ttf`, import.meta.url)).then(r => { if (!r.ok) throw new Error('font file missing (open the app online once so it can keep its fonts)'); return r.arrayBuffer(); });
-    let res; try { res = await A.toPdfA(built.bytes, { info: { title: base }, fontBytes: font, onProgress: step }); }
+    let res; try { res = await A.toPdfA(built.bytes, { info: { title: base }, fontBytes: (n) => appFont(n), onProgress: step }); }
     catch (e) { throw new Error(e?.message || 'could not be made PDF/A'); }
     return { name: base + '-PDFA.pdf', bytes: res.bytes, mime: 'application/pdf', note: 'PDF/A-2b' + repaired };
   }

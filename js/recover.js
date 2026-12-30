@@ -92,6 +92,8 @@ export const backAgain = () => { try { sessionStorage.removeItem(TRY); } catch {
 export function prime() { if (S.pages.length) keep(true); }
 // bring it back: its files, photos and edits, as they were
 export async function restore(rec, { startDoc, askPassword }) {
+  if ((await openElsewhere()).has(rec.doc)) throw new Error('it is open in another tab'); // (restored in two tabs, both wrote into one copy, and closing one deleted the work of the other, 3.13.0)
+  if (!Array.isArray(rec.srcs) || !Array.isArray(rec.assets) || !Array.isArray(rec.state?.pages) || !rec.state.pages.every(e => e?.key && Array.isArray(e.objs) && e.objs.every(Boolean) && (e.src ? rec.srcs.includes(e.src) : e.blank))) throw new Error('the copy is damaged'); // (before anything is opened)
   const all = await idbTx(STORE, 'readonly', (st) => idbReq(st.getAll()));
   const P = pre(rec), by = new Map(all.filter(r => r.id.startsWith(P)).map(r => [r.id.slice(P.length), r]));
   for (const id of rec.srcs) if (!by.get('src:' + id)) throw new Error('a file of the document is missing from the copy'); // (before anything is opened)

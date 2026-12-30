@@ -239,24 +239,23 @@ function init() {
       if (e.data?.type === 'pdfstudio-update-ready') showUpdateToast(e.data.version);
     });
     navigator.serviceWorker.startMessages?.();
-    // Ask a worker to fill its offline cache only if it is THIS release (an older worker must not touch the new cache).
-    const warmIfSame = (w) => {
+    // Ask a worker something only if it is THIS release (an older worker must not touch the new cache).
+    const tell = (w, type, other) => {
       if (!w) return;
       const ch = new MessageChannel(); const t = setTimeout(() => ch.port1.close(), 1500);
-      ch.port1.onmessage = (ev) => { clearTimeout(t); if (ev.data?.version === 'pdfstudio-' + APP_VERSION) w.postMessage({ type: 'warm' }); };
+      ch.port1.onmessage = (ev) => { clearTimeout(t); if (ev.data?.version === 'pdfstudio-' + APP_VERSION) w.postMessage({ type }); else other?.(); };
       try { w.postMessage({ type: 'sw-version?' }, [ch.port2]); } catch { }
     };
+    const warmIfSame = (w) => tell(w, 'warm');
     navigator.serviceWorker.ready.then(reg => warmIfSame(reg.active)).catch(() => { });
     navigator.serviceWorker.addEventListener('controllerchange', () => warmIfSame(navigator.serviceWorker.controller));
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        if (!nw) return;
-        nw.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateToast();
-        });
+      const watch = (nw) => nw?.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) tell(nw, 'take-over', () => showUpdateToast()); // (it takes over once no page of an older release is open, 3.13.0)
       });
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => { }); checkUpdate(); } });
+      reg.addEventListener('updatefound', () => watch(reg.installing));
+      watch(reg.installing); tell(reg.waiting, 'take-over');
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tell(reg.waiting, 'take-over'); reg.update().catch(() => { }); checkUpdate(); } });
     }).catch(() => { });
   }
   checkUpdate();
@@ -381,7 +380,7 @@ async function checkUpdate() {
     if (!r.ok) return;
     const { version } = await r.json();
     if (!version || version === APP_VERSION) return;
-    if (!S.pages.length) {
+    if (!S.pages.length && !sheetOpen() && !document.querySelector('.cam') && $('#modal').hidden && $('#busy').hidden && !cmdUI?.isOpen() && !mergeFiles.length && !Panels.photosPicked()) { // (nothing begun, 3.13.0: photos picked, a list to merge, a batch or the camera went with the reload)
       const k = 'pdfstudio.reloadedFor';
       if (sessionStorage.getItem(k) !== version) { sessionStorage.setItem(k, version); location.reload(); }
       else showUpdateToast(version);

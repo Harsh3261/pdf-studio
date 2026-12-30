@@ -26,12 +26,19 @@ self.addEventListener('install', (e) => {
     for (const u of SHELL) {
       const p = rel(u);
       if (u !== './' && HASH[p] && await a.match(keyOf(p))) continue; // unchanged since an earlier release
-      const r = await fetch(fresh(u)); if (!r.ok) throw new Error('install: ' + u);
+      const r = await fetch(fresh(u)); if (!r.ok || (u === './' && !(await r.clone().text()).includes('js/app.js?v=' + NUMBER + '"'))) throw new Error('install: ' + u); // (a site just being changed can hand out the page of another release: tried again at the next visit)
       if (u === './' || !HASH[p]) await c.put(u, r); else { await keep(p, r); if (!(await a.match(keyOf(p)))) await c.put(u, r); }
     }
-    await self.skipWaiting();
+    await takeOver();
   })());
 });
+// (3.13.0) A page of an older release still open keeps its own worker and files until it is reloaded or closed: the parts it loads later (Compare,
+// PDF/A, Find form fields …) came from the new release, with a second, empty document of their own. but: a window that is just being reloaded.
+const NUMBER = VERSION.split('-').pop(), isApp = (u) => { const p = new URL(u).pathname; return p === SCOPE || p === SCOPE + 'index.html'; };
+async function takeOver(but) {
+  const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(c => c.id !== but && isApp(c.url));
+  if ((await Promise.all(wins.map(askVersion))).every(v => v === NUMBER)) await self.skipWaiting();
+}
 async function warm() {
   // remove caches of OLDER releases only (an outgoing release may have re-created its own); never touch a newer one or other apps on the same origin
   for (const k of await caches.keys()) if (k !== VERSION && k !== ASSETS && k.startsWith('pdfstudio-') && older(k, VERSION)) await caches.delete(k);
@@ -42,7 +49,8 @@ async function warm() {
     if (await a.match(keyOf(p))) continue;
     try { await keep(p, await fetch(fresh(u))); } catch { /* offline: try again next visit */ }
   }
-  // forget files this release no longer uses
+  // forget files this release no longer uses (a newer one waiting to take over has its files here already, 3.13.0)
+  if (self.registration.installing || self.registration.waiting) return;
   const want = new Set(Object.keys(HASH).map(keyOf));
   for (const r of await a.keys()) if (!want.has(r.url)) await a.delete(r);
 }
@@ -55,7 +63,8 @@ function older(a, b) { // 'pdfstudio-1.0.0' older than 'pdfstudio-1.1.0'?
 self.addEventListener('message', (e) => {
   if (!e.data) return;
   if (e.data.type === 'warm') e.waitUntil(warm());
-  if (e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data.type === 'take-over') e.waitUntil(takeOver()); // (a page of this release asks)
+  if (e.data.type === 'SKIP_WAITING') e.waitUntil(takeOver(e.source?.id)); // (Reload in the bar of an older page)
   if (e.data.type === 'sw-version?' && e.ports[0]) e.ports[0].postMessage({ version: VERSION });
 });
 self.addEventListener('activate', (e) => {
@@ -78,11 +87,10 @@ function askVersion(client) {
   });
 }
 async function notifyWindows() {
-  const ver = VERSION.replace('pdfstudio-', '');
   for (const c of await self.clients.matchAll({ type: 'window' })) {
     const v = await askVersion(c);
-    if (v === ver) continue; // already running this release: never interrupt it
-    try { c.postMessage({ type: 'pdfstudio-update-ready', version: ver }); } catch { }
+    if (v === NUMBER) continue; // already running this release: never interrupt it
+    try { c.postMessage({ type: 'pdfstudio-update-ready', version: NUMBER }); } catch { }
   }
 }
 self.addEventListener('fetch', (e) => {
@@ -92,10 +100,14 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.endsWith('/version.json')) return; // always from the network
   if (url.pathname.includes('/vendor/reader/') && !url.pathname.endsWith('.mjs')) return; // (kept by js/reader.js in a store of its own)
+  // The start page: fresh from the site; from this device when the site does not answer within 4 s, or with an error. './' is written by install (and
+  // warm) only (3.13.0): any page of the site looked at took its place, also that of a newer release, whose code is not here – nothing opened offline.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
-      .then(r => { if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put('./', copy)); } return r; })
-      .catch(() => caches.open(VERSION).then(c => c.match('./'))));
+    if (!isApp(req.url)) return;
+    e.respondWith((async () => {
+      const net = fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }), r = await Promise.race([net, new Promise(res => setTimeout(res, 4000))]).catch(() => null);
+      return r?.ok ? r : (await (await caches.open(VERSION)).match('./')) || net;
+    })());
     return;
   }
   e.respondWith((async () => {

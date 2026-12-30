@@ -2,7 +2,7 @@
 // Korean and more – written into the PDF as it looks on screen (1.7.1). HarfBuzz (the shaper browsers use) joins the letters
 // and places the marks; the Noto Sans file with the letters is embedded with only the glyphs used. Every glyph carries the
 // letters it stands for, so the text can be searched and copied. Loaded only when a text needs it.
-import { PL } from './lib.js?v=3.12.0';
+import { PL, appFont, FontAway } from './lib.js?v=3.12.0';
 import { filesFor, eastOrder } from './scriptfonts.js?v=3.12.0';
 const { PDFHexString, PDFFont, PDFPage } = PL;
 let hbP = null;
@@ -66,9 +66,8 @@ const hasInk = (t, g) => { const long = view(t.head).getInt16(50), l = view(t.lo
 const files = new Map(); // name → { hb font, tables, … }, shared by every save
 function openFile(name) {
   if (!files.has(name)) files.set(name, (async () => {
-    const [hb, r] = await Promise.all([harfbuzz(), fetch(new URL(`../fonts/${name}.woff`, import.meta.url))]);
-    if (!r.ok) throw new Error('Font file missing: ' + name);
-    const t = await tablesOf(await r.arrayBuffer()), face = new hb.Face(new hb.Blob(sfnt(t).buffer)), font = new hb.Font(face);
+    const [hb, r] = await Promise.all([harfbuzz(), appFont(name, '.woff')]);
+    const t = await tablesOf(r), face = new hb.Face(new hb.Blob(sfnt(t).buffer)), font = new hb.Font(face);
     const upem = view(t.head).getUint16(18); font.setScale(upem, upem);
     return { hb, t, font, upem, gids: new Map(), name: 'NotoSans-' + name.replace(/^script\/noto-sans-|-400-normal$/g, '').replace(/(\w+)-\1/, '$1') };
   })().catch(e => { files.delete(name); throw e; }));
@@ -124,12 +123,13 @@ class ScriptEmbedder {
 Object.setPrototypeOf(ScriptEmbedder.prototype, PL.CustomFontEmbedder.prototype); // (pdf-lib takes only its own kinds)
 // the script font for a character: { key, font } in this document, or null when no bundled file has it
 export async function scriptFont(doc, cache, cp, text, bold) {
-  for (const name of filesFor(cp, eastOrder(text))) {
-    const F = await openFile(name).catch(() => null); if (!F || !hasGlyph(F, cp)) continue;
+  let away = null; for (const name of filesFor(cp, eastOrder(text))) {
+    const F = await openFile(name).catch((e) => { if (e?.name === 'FontAway') away = e; return null; }); if (!F || !hasGlyph(F, cp)) continue;
     const key = name + (bold ? '|b' : '');
     if (!cache.has(key)) { const f = PDFFont.of(doc.context.nextRef(), doc, new ScriptEmbedder(F, key)); f.scriptBold = !!bold; doc.fonts.push(f); cache.set(key, f); }
     return { key, font: cache.get(key), has: (c) => hasGlyph(F, c) };
   }
+  if (away) throw new FontAway(`“${String.fromCodePoint(cp)}” needs a font that is not on this device yet. Go online once, then save again.`); // (it was saved as an empty box, 3.13.0)
   return null;
 }
 

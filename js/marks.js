@@ -2,7 +2,7 @@
 // Footer", "Bates Numbering" and "Watermark". Kept as settings of the document (S.marks), so page numbers stay right
 // when pages are moved, added or deleted; drawn on screen over each page and written into the page content on save.
 // Undo covers them.
-import { el, $, findBytes } from './lib.js?v=3.12.0';
+import { el, $, findBytes, setting } from './lib.js?v=3.12.0';
 import { S, FAMILIES, fontOptions, textBoxSize, measure, checkpoint, emit, effView, effRot, Viewport, pageMeta, textLines } from './state.js?v=3.12.0';
 import { rectFromAnchor } from './lib.js?v=3.12.0';
 import { openSheet, closeSheet, toast, swatches, range, check, seg, modal, sheetOpen } from './ui.js?v=3.12.0';
@@ -19,7 +19,7 @@ const COLORS = ['#000000', '#404040', '#1f5fd6', '#d62828', '#1a7f37'];
 
 export function dateStr() {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
-  const f = localStorage.getItem('pdfstudio.datefmt') || 'YYYY-MM-DD', mon = d.toLocaleString('en-US', { month: 'short' });
+  const f = setting('pdfstudio.datefmt') || 'YYYY-MM-DD', mon = d.toLocaleString('en-US', { month: 'short' });
   return f.replace('YYYY', d.getFullYear()).replace('MMM', mon).replace('MM', p(d.getMonth() + 1)).replace('DD', p(d.getDate()));
 }
 const fileBase = () => (S.fileName || 'document').replace(/\.pdf$/i, '');
