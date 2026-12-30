@@ -155,16 +155,18 @@ class PageView {
     { const hg = svgEl('g', { transform: `matrix(${this.vp.transform.join(' ')})` }, sg); drawCovers(this.entry.objs, hg, 'home'); }
     for (const { b, old, now } of parts) {
       if (b.paper) continue;
-      const key = b.box.join(',');
+      const sameW = !b.to || Math.abs((now[2] - now[0]) - (old[2] - old[0])) < 0.01, sameH = !b.to || Math.abs((now[3] - now[1]) - (old[3] - old[1])) < 0.01, key = b.box.join(',') + sameW + sameH;
       let url = this._snaps.get(key);
       if (!url) {
-        const w = Math.max(1, Math.round((old[2] - old[0] + 1) * k)), h = Math.max(1, Math.round((old[3] - old[1] + 1) * k)), c = document.createElement('canvas'); c.width = w; c.height = h;
-        c.getContext('2d').drawImage(cv, Math.round((old[0] - 0.5) * k), Math.round((old[1] - 0.5) * k), w, h, 0, 0, w, h);
+        // (the thin band drawn longer: one row of dots of it, the one furthest from the line it lies beside – with the line's own edge in it the whole grown row turned grey, 3.14.0)
+        const far = this.vp.convertToViewportPoint(b.box[0], b.box[3]), at = (i) => Math.abs(far[i] - old[i]) < 0.01 ? Math.floor(old[i] * k) : Math.ceil(old[i + 2] * k) - 1;
+        const w = sameW ? Math.max(1, Math.round((old[2] - old[0] + 1) * k)) : 1, h = sameH ? Math.max(1, Math.round((old[3] - old[1] + 1) * k)) : 1, c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(cv, sameW ? Math.round((old[0] - 0.5) * k) : at(0), sameH ? Math.round((old[1] - 0.5) * k) : at(1), w, h, 0, 0, w, h);
         url = c.toDataURL('image/png'); freeCanvas(c); this._snaps.set(key, url);
       }
       // (on whole dots of the screen, 3.3.1: laid between two, its letters were smeared over both and looked grey)
       // (3.10.4 / 1.17.4: each way by itself – a column line drawn longer keeps its place across, and stays as dark as the rest of it)
-      const sameW = !b.to || Math.abs((now[2] - now[0]) - (old[2] - old[0])) < 0.01, sameH = !b.to || Math.abs((now[3] - now[1]) - (old[3] - old[1])) < 0.01, dot = (a, d) => (Math.round((a - 0.5) * k) + Math.round(d * k)) / k, size = (a, b) => Math.max(1, Math.round((b - a + 1) * k)) / k;
+      const dot = (a, d) => (Math.round((a - 0.5) * k) + Math.round(d * k)) / k, size = (a, b) => Math.max(1, Math.round((b - a + 1) * k)) / k;
       svgEl('image', { href: url, ...(sameW ? { x: dot(old[0], now[0] - old[0]), width: size(old[0], old[2]) } : { x: now[0] - 0.5, width: now[2] - now[0] + 1 }), ...(sameH ? { y: dot(old[1], now[1] - old[1]), height: size(old[1], old[3]) } : { y: now[1] - 0.5, height: now[3] - now[1] + 1 }), preserveAspectRatio: 'none', class: 'flow-block' }, sg);
       if (b.over && !b.piece) svgEl('rect', { x: now[0] - 2, y: now[1] - 2, width: now[2] - now[0] + 4, height: now[3] - now[1] + 4, fill: 'rgba(220,40,40,.06)', stroke: '#d42828', 'stroke-width': 1.5, 'stroke-dasharray': '5 3', class: 'flow-over' }, sg);
     }

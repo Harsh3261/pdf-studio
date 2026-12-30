@@ -449,6 +449,18 @@ function atColumns(lines, styles = {}) {
   for (const [L, at] of cut) { const parts = []; let from = 0; for (const i of [...at, L.items.length]) { const its = L.items.slice(from, i); while (its.length && !its.at(-1).str.trim()) its.pop(); while (its.length && !its[0].str.trim()) its.shift(); if (its.length) parts.push(its); from = i + 1; } if (parts.length < 2) continue;
     lines.splice(lines.indexOf(L), 1, ...parts.map(its => { const x = its[0].x, w = Math.max(...its.map(i => i.x + i.w)) - x, n = its.filter(i => i.sup || i.sub).length, main = its.find(i => i.size && !i.sup && !i.sub) || its[0], { scripts, ...rest } = L, st = styles[main.fontName]; return { ...rest, y: main.y ?? L.y, ...(st ? { styleFamily: st.fontFamily || '', asc: st.ascent || 0.8, desc: st.descent || -0.2 } : {}), str: its.map(i => i.str).join(''), x, w, items: its, fontName: main.fontName || L.fontName, size: main.size || L.size, eol: true, ...(n ? { scripts: n } : {}) }; })); }
 }
+// a sign the line's font does not have (⌀, ⌴, ộ) is written by some programs after the whole line, from another font, into the hole left for it: it belongs to that line (3.14.0).
+// A line of its own, it was under the cover of the edited line and gone
+function inHoles(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = lines[i], mine = m.items.filter(q => q.str.trim()); if (m.angle !== 0 || !mine.length || mine.some(q => !(q.w > 0))) continue;
+    const h = lines.find(h => h !== m && h.angle === 0 && h.w > m.w && Math.abs(h.y - m.y) < m.size * 0.25 && Math.abs(h.size - m.size) < m.size * 0.3 && m.x > h.x && m.x + m.w < h.x + h.w
+      && mine.every(q => !h.items.some(t => t.str.trim() && Math.min(t.x + t.w, q.x + q.w) - Math.max(t.x, q.x) > m.size * 0.12))); if (!h) continue;
+    const over = (t) => mine.reduce((s, q) => s + Math.max(0, Math.min(t.x + t.w, q.x + q.w) - Math.max(t.x, q.x)), 0), its = [...h.items.filter(t => t.str.trim() || over(t) < t.w * 0.4), ...mine.map(q => ({ ...q, y: q.y ?? m.y }))].sort((a, b) => a.x - b.x), out = [];
+    for (const t of its) { const l = out[out.length - 1], gap = l ? t.x - l.x - l.w : 0; if (l && gap > m.size * 0.15 && !/\s$/.test(l.str) && !/^\s/.test(t.str)) out.push({ str: ' ', x: l.x + l.w, w: gap }); out.push(t); }
+    h.items = out; h.str = out.map(t => t.str).join(''); lines.splice(i, 1);
+  }
+}
 // pdf.js text content → lines (also used by Compare for the other version's pages)
 // scan: the invisible words laid over a scanned page (3.4.0). The reader places them one by one, each a hair higher or lower than the last: a
 // line came apart into two or three words at a time, and a piece made shorter left a hole before the next
@@ -546,7 +558,7 @@ export function linesFromContent(tc, scan = false) {
       best.scripts = (best.scripts || 0) + 1;
       lines.splice(i, 1);
     }
-    if (!scan) { atColumns(lines, tc.styles); for (const L of lines) byMost(L, tc.styles); }
+    if (!scan) { inHoles(lines); atColumns(lines, tc.styles); for (const L of lines) byMost(L, tc.styles); }
     for (const L of lines) {
       if (L.slope && L.w > L.size * 8) { const t = Math.atan2(L.slope, L.w) * 180 / Math.PI; if (Math.abs(t) > 0.05 && Math.abs(t) < 3) L.tilt = +t.toFixed(3); }
       if (L.angle === 0 && RTL.test(L.str)) { L.order = readOrder(L.items); L.str = L.order.map(i => i.str).join(''); }

@@ -175,7 +175,8 @@ export function detectFields({ lines, shapes, view, existing = [] }) {
     });
   }
   // a question to the left of a row of boxes ("Approved: ☐ Yes ☐ No") goes in front of each box's own label
-  const question = (x, y, size) => L.filter(q => q.x1 <= x + 1 && x - q.x1 < 260 && Math.abs(q.y - y) < size * 0.4 && /[:?]$/.test(q.str)).sort((a, b) => b.x1 - a.x1)[0];
+  // (it can also stand in one piece with the boxes: what is before the first of them, 3.14.0)
+  const question = (x, y, size) => L.map(q => BOXCH.test(q.str) ? { ...q, str: q.str.split(BOXCH)[0].trim(), x1: Math.min(q.x1, x) } : q).filter(q => q.x0 < x - 1 && q.x1 <= x + 1 && x - q.x1 < 260 && Math.abs(q.y - y) < size * 0.4 && /[:?]$/.test(q.str)).sort((a, b) => b.x0 - a.x0)[0];
   for (const p of out) if (p.sub === 'check') { const q = question(p.rect[0], p.rect[1] + 1, p.rect[3] - p.rect[1] + 3); if (q && p.label && fieldName(q.str) !== fieldName(p.label)) p.label = fieldName(q.str) + ' ' + p.label; }
   // 2) drawn squares (outlined checkboxes only; ignore solid filled swatches/bullets and tiny icons)
   const squares = shapes.rects.filter(b => { if (b.filled) return false; const w = b[2] - b[0], h = b[3] - b[1]; return w >= 7 && w <= 20 && h >= 7 && h <= 20 && w / h > 0.75 && w / h < 1.35; });
