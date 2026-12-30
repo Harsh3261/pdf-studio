@@ -92,7 +92,7 @@ class PageView {
     const vp = viewport(this.entry, this.meta, scale, V.tool === 'crop');
     const c = document.createElement('canvas');
     c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', (c.soft = this.marked) ? { willReadFrequently: true } : undefined);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     const key = this.renderKey();
     if (this.entry.src) {
@@ -195,8 +195,14 @@ class PageView {
       }
     }
   }
+  // Safari's engine blends nothing with a canvas it keeps on the graphics chip: the words under a highlight went pale. A page that has highlights lies on a plain bitmap there (Safari 18 and later, 3.14.0)
+  get marked() { return SAFARI && this.entry.objs.some(o => o.sub === 'highlight'); }
+  soften() {
+    const c = this.canvas; if (!c?.width || c.soft || !this.renderedScale || V.dragging === this.key || !this.marked) return;
+    const n = document.createElement('canvas'); n.width = c.width; n.height = c.height; n.getContext('2d', { willReadFrequently: true }).drawImage(c, 0, 0); n.soft = true; n.className = c.className; c.replaceWith(n); this.canvas = n; freeCanvas(c);
+  }
   drawOverlay() {
-    if (!this.vp) return;
+    if (!this.vp) return; this.soften();
     // During a touch drag the element under the finger must stay in the document, or the browser stops sending
     // that finger's moves. Keep it as an invisible ghost and redraw everything else around it.
     const keep = V.keepEl && this.g.contains(V.keepEl) ? V.keepEl : null;

@@ -154,14 +154,14 @@ const PL = require('/home/claude/deps/node_modules/pdf-lib/cjs/index.js'); const
   ok(r9.length === 8 && r9[0] === 'f9.pdf' && r9[7] === 'f2.pdf', `${tag} at most 8 kept, the oldest dropped: ${r9.join(', ')}`);
   await tap('#recent .recent-item:first-child .recent-x'); await p.waitForTimeout(300);
   ok(!(await p.evaluate(() => [...document.querySelectorAll('#recent .recent-name')].some(x => x.textContent === 'f9.pdf'))), `${tag} × removes one`);
-  await tap('#recent [data-act="recent-off"]'); await p.waitForTimeout(300);
+  await tap('#recent [data-act="recent-off"]'); await tap('#modalActions .danger'); await p.waitForTimeout(300);
   const off = await p.evaluate(async () => ({ txt: document.querySelector('#recent').textContent, n: (await window.__pdfstudio.Recent.list()).length }));
   ok(/Recent files are off/.test(off.txt) && off.n === 0, `${tag} Turn off clears the list and stops it: "${off.txt}"`);
   await open(`${OUT}/f1.pdf`, 1); await home();
   ok(/Recent files are off/.test(await p.textContent('#recent')) && (await p.evaluate(() => window.__pdfstudio.Recent.list())).length === 0, `${tag} while off, opening a file does not remember it`);
   await tap('#recent [data-act="recent-on"]'); await open(`${OUT}/f2.pdf`, 1); await home();
   ok((await p.evaluate(() => [...document.querySelectorAll('#recent .recent-name')].map(x => x.textContent))).join() === 'f2.pdf', `${tag} Turn on → remembered again`);
-  await tap('#recent [data-act="recent-clear"]'); await p.waitForTimeout(300);
+  await tap('#recent [data-act="recent-clear"]'); await tap('#modalActions .danger'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => document.querySelector('#recent').hidden), `${tag} Clear empties it (section hidden)`);
   ok(!errs.length, `${tag} no page errors ${errs.join(' | ')}`);
   await b.close();
