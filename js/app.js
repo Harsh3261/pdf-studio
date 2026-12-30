@@ -2,7 +2,7 @@
 import * as Measure from './measure.js?v=3.13.1';
 import * as Flow from './flow.js?v=3.13.1';
 import { safeName, $, $$, el, readFile, loadImage, uid, debounce, frame, rectFromAnchor, baseName, fmtBytes, isTouch, isIOS, edgeFor } from './lib.js?v=3.13.1';
-import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize } from './state.js?v=3.13.1';
+import { S, addSource, replaceSourceBytes, newEntry, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, clearHistory, pageMeta, effRot, effView, FAMILIES, fontOptions, srcById, resetCaches, textBoxSize, historyAssets } from './state.js?v=3.13.1';
 import { V, initViewer, syncPages, setZoom, scrollToPage, redraw, redrawAll, rerender, rebuildLayers, viewFor, layoutAll, boxOn, showValues } from './viewer.js?v=3.13.1';
 import * as Calc from './formcalc.js?v=3.13.1';
 import * as Marks from './marks.js?v=3.13.1';
@@ -51,7 +51,7 @@ const TABS = [
   { id: 'pages', label: 'Pages', icon: 'pages', def: 'hand', tools: [['@organize', 'Organize', 'grid'], ['@rotl', 'Rotate left', 'rotl'], ['@rotr', 'Rotate right', 'rotr'], ['@duppage', 'Duplicate page', 'duplicate'], ['@delpage', 'Delete page', 'trash'], ['@insertpdf', 'Insert PDF', 'insert'], ['@blank', 'Blank page', 'blank'], ['@imgpages', 'Add photos', 'image'], ['@scan', 'Scan page', 'scan'], ['@lookpage', 'Adjust scan', 'tune'], ['@bcard', 'Business card', 'id'], ['@extract', 'Extract', 'extract'], ['@split', 'Split', 'split'], ['@pagesize', 'Page size', 'crop'], ['-'], ['@headfoot', 'Header & footer', 'headfoot'], ['@watermark', 'Watermark', 'watermark'], ['@control', 'Document control', 'stamp']] },
   { id: 'export', label: 'Export', icon: 'export', def: 'hand', tools: [['@saveopts', 'Save PDF', 'save'], ['@print', 'Print', 'print'], ['@protect', 'Protect', 'lock'], ['@unlock', 'Unlock', 'unlock'], ['@compress', 'Compress', 'compress'], ['@images', 'Pages to images', 'pngs'], ['@copytext', 'Copy text', 'copy'], ['@word', 'Save as Word', 'word'], ['@excel', 'Save as Excel', 'excel'], ['@pdfa', 'Save as PDF/A', 'archive'], ['@ocr', 'Searchable (OCR)', 'ocrscan'], ['@extract', 'Extract pages', 'extract'], ['@split', 'Split', 'split']] },
 ];
-export const APP_VERSION = '3.13.0';
+export const APP_VERSION = '3.13.1';
 let curTab = 'view';
 const narrow = () => window.innerWidth < 900;
 const TILES = [
@@ -1048,6 +1048,7 @@ function startDoc(name, keepSheet) { // (Batch opens its files one after another
   // rebuilt from their saved copy when next used.
   const oldAssets = new Set(); for (const e of S.pages) for (const o of e.objs || []) if (o.asset) oldAssets.add(o.asset);
   for (const e of S.pages) { if (e.look?.src) oldAssets.add(e.look.src); if (e.look?.frame) oldAssets.add(e.look.frame.id); }
+  for (const id of historyAssets()) oldAssets.add(id);
   for (const id of oldAssets) { const a = S.assets.get(id); if (a?.url?.startsWith('blob:')) URL.revokeObjectURL(a.url); S.assets.delete(id); }
   docNo++; Flow.forget(); Recover.begin();
   S.sources = []; S.pages = []; S.formValues = {}; S.delAnnots = {}; S.marks = {}; S.bookmarks = undefined; S.bmEdited = false; S.docInfo = null; S.leftOut = null; S.fileName = name; S.fileHandle = null; S.dirty = false;
@@ -1159,7 +1160,7 @@ export async function openFiles(files, handle) {
   if (files.some(f => isWordFile(f) || /\.doc$/i.test(f.name))) { files = await wordToPdfFiles(files); handle = null; if (!files.length) return; }
   if (files.some(isSheetFile)) { files = await excelToPdfFiles(files); handle = null; if (!files.length) return; }
   const pdfs = files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-  const imgs = files.filter(f => f.type.startsWith('image/'));
+  const imgs = files.filter(isPicture);
   if (!pdfs.length && !imgs.length) { toast(files.some(f => /\.(rtf|odt|ods|pptx?|odp|pages|numbers)$/i.test(f.name)) ? 'This kind of file cannot be opened here. Save it as PDF, .docx or .xlsx first.' : 'Only PDF, Word (.docx), Excel (.xlsx, .csv) and picture files can be opened here.', true); return; }
   if (S.pages.length) {
     const choice = await modal('Open files', `Add ${files.length === 1 ? '“' + files[0].name + '”' : files.length + ' files'} to the current document, or open ${files.length === 1 ? 'it' : 'them'} as a new document?`, [{ label: 'Cancel', value: null }, { label: 'Add to this one', value: 'append' }, { label: 'Open as new', value: 'new', primary: true }]);
@@ -1207,7 +1208,7 @@ export async function insertFiles(files, at, fresh) {
   try {
     const entries = [];
     for (const f of files) {
-      if (f.type.startsWith('image/')) { busy('Adding images…'); const e = await imageEntry(f); if (gone()) return; if (e) { entries.push(e); pics++; } continue; } // (at its place in the list, 3.13.0: pictures all went to the end)
+      if (isPicture(f)) { busy('Adding images…'); const e = await imageEntry(f); if (gone()) return; if (e) { entries.push(e); pics++; } continue; } // (at its place in the list, 3.14.0: pictures all went to the end)
       try {
         const bytes = await readFile(f), again = fresh && files.length === 1 ? await Marks.takeOut(bytes) : null; if (gone()) return;
         let src;
@@ -1265,20 +1266,32 @@ export async function insertFiles(files, at, fresh) {
   } finally { opening--; if (!gone() || !opening) busy(null); updateChrome(); } // (another file being opened meanwhile keeps its message)
 }
 
+// what a picture really is, whatever its name says (a JPEG saved as “.png” could be shown, but then the document could not be saved any more, 3.14.0)
+const realKind = async (f) => { const u = new Uint8Array(await f.slice(0, 12).arrayBuffer()), s = String.fromCharCode(...u); return s.startsWith('\x89PNG') ? 'image/png' : s.startsWith('\xff\xd8') ? 'image/jpeg' : s.startsWith('GIF8') ? 'image/gif' : s.startsWith('RIFF') && s.slice(8) === 'WEBP' ? 'image/webp' : f.type; };
+// a PNG's picture alone: what else it carries (where and by whom it was taken, comments, the editor's history) stays behind – it went into the saved PDF, 3.14.0.
+// null: it says it is to be turned (it is drawn again, upright), or it is not whole
+function plainPng(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength), keep = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT']), parts = [u.subarray(0, 8)];
+  for (let i = 8; i + 12 <= u.length;) { const n = v.getUint32(i), t = String.fromCharCode(...u.subarray(i + 4, i + 8)); if (i + 12 + n > u.length) return null; if (t === 'eXIf') { try { const e = new DataView(u.buffer, u.byteOffset + i + 8, n), le = e.getUint16(0) === 0x4949, at = e.getUint32(4, le), c = e.getUint16(at, le); for (let k = 0; k < c; k++) if (e.getUint16(at + 2 + k * 12, le) === 0x112 && e.getUint16(at + 10 + k * 12, le) !== 1) return null; } catch { return null; } } if (keep.has(t)) parts.push(u.subarray(i, i + 12 + n)); i += 12 + n; if (t === 'IEND') return new Blob(parts, { type: 'image/png' }); }
+  return null;
+}
 export async function fileToAsset(file, maxDim = 3000, { thumb = 0 } = {}) {
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(file), type = await realKind(file);
   try {
     const img = await loadImage(url);
     let w = img.naturalWidth || 512, h = img.naturalHeight || 512;
-    const k = Math.min(1, maxDim / Math.max(w, h));
+    // (as many dots as a photo of that size has, not a long side of 3000: a long screenshot or a panorama shrank until it could not be read. A drawing – SVG – is drawn large, 3.14.0)
+    const long = Math.max(w, h), k = type === 'image/svg+xml' ? Math.min(2400, maxDim) / long : Math.min(1, Math.max(maxDim / long, Math.sqrt(0.75 * maxDim * maxDim / (w * h))), 16000 / long);
     let mime, blob, small = null;
     // (its small picture is made from the same opening of the photo, 3.12.0: every photo was opened twice, and a big batch ran an iPhone out of memory)
     const tiny = async (pic) => { if (!thumb) return; const q = Math.min(1, thumb / Math.max(w, h)), t = document.createElement('canvas'); t.width = Math.max(1, Math.round(w * q)); t.height = Math.max(1, Math.round(h * q)); const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, t.width, t.height); const b = await new Promise(r => t.toBlob(r, 'image/jpeg', 0.8)); t.width = t.height = 0; if (b) small = URL.createObjectURL(b); };
-    if (file.type === 'image/png' && k === 1) { await tiny(img); blob = new Blob([await readFile(file)], { type: 'image/png' }); mime = 'image/png'; img.src = ''; }
+    const own = type === 'image/png' && k === 1 ? plainPng(new Uint8Array(await readFile(file))) : null;
+    if (own) { await tiny(img); blob = own; mime = 'image/png'; img.src = ''; }
     else {
       const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
       const g = c.getContext('2d');
-      const png = file.type === 'image/png' || file.type === 'image/svg+xml' || file.type === 'image/gif' || file.type === 'image/webp';
+      let png = type === 'image/png' || type === 'image/svg+xml' || type === 'image/gif' || type === 'image/webp';
+      if (type === 'image/webp') { const t = document.createElement('canvas'); t.width = t.height = 64; const q = t.getContext('2d', { willReadFrequently: true }); q.drawImage(img, 0, 0, 64, 64); const d = q.getImageData(0, 0, 64, 64).data; let clear = false; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { clear = true; break; } t.width = t.height = 0; png = clear; } // (a photograph: as a PNG it became 15 times as large, 3.14.0)
       if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
       g.drawImage(img, 0, 0, c.width, c.height); img.src = ''; // let the full-size decode go before the next photo (iPhone)
       mime = png ? 'image/png' : 'image/jpeg';
@@ -1292,11 +1305,13 @@ export async function fileToAsset(file, maxDim = 3000, { thumb = 0 } = {}) {
     return a;
   } finally { URL.revokeObjectURL(url); }
 }
+const isPicture = (f) => f.type.startsWith('image/') || !f.type && /\.hei[cf]$/i.test(f.name); // (Windows knows no type for HEIC)
+const heicHint = (name) => /\.hei[cf]$/i.test(name) ? ' (HEIC: on an iPhone choose it from Photos, which converts it, or set Camera → Formats → Most Compatible)' : '';
 async function imageEntry(f) {
   try {
     const a = await fileToAsset(f), k = 792 / Math.max(a.w, a.h), w = Math.round(a.w * k), h = Math.round(a.h * k);
     return { key: uid('p'), src: null, idx: 0, rot: 0, crop: null, blank: { w, h }, objs: [{ id: uid(), type: 'image', asset: a.id, rot: 0, rect: [0, 0, w, h], base: true }] };
-  } catch { toast(`“${f.name}” could not be read as an image.`, true); return null; }
+  } catch { toast(`“${f.name}” could not be read as an image${heicHint(f.name)}.`, true); return null; }
 }
 export async function imagesAsPages(files, at, fresh) {
   busy('Adding images…'); const no = docNo;

@@ -42,6 +42,7 @@ for root, dirs, fs in os.walk("."):
         continue
     for fn in fs:
         p = os.path.join(root, fn)[2:]
+        if p == ".git": continue  # (a work copy made with git worktree has a file of that name)
         if p.startswith("vendor/reader/") and not p.endswith(".mjs"): continue  # (13 MB, fetched only when asked for)
         if p.endswith((".woff", ".ttf")):
             if not p.startswith("fonts/script/"): late.append(p) # (fonts/script: 10 MB of other scripts, kept when they are used)

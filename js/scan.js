@@ -6,7 +6,7 @@ import { $, el, uid, clamp, freeCanvas, bytesOf, PL, accentColor, pdfjsLib, find
 import { S, resetCaches, emit, checkpoint } from './state.js?v=3.13.1';
 import { openSheet, closeSheet, toast, busy } from './ui.js?v=3.13.1';
 import { icon } from './icons.js?v=3.13.1';
-import { startDoc, showEmpty, updateChrome } from './app.js?v=3.13.1';
+import { startDoc, showEmpty, updateChrome, fileToAsset } from './app.js?v=3.13.1';
 import { scrollToPage } from './viewer.js?v=3.13.1';
 import * as Live from './livescan.js?v=3.13.1';
 export { Live };
@@ -40,6 +40,8 @@ export function orderQuad(q) { // → [top-left, top-right, bottom-right, bottom
 export function detectQuad(img, faint = true, min = 0.12) {
   const q = quadStraight(img, faint, min); if (min < 0.12) return q; const b = quadBent(img); // (3.8.0) a curled sheet: no four straight lines – a line of its print was taken for a side, or nothing was found
   if (b && q && area(q) > area(b) * 0.95 && spineOf(img, q, b)) return q;
+  // (a heading or foot in a colour, right to the edge: the light part alone was taken for the page. Four straight sides, three of them the light part's own, the fourth further out: they are the page, 3.14.0)
+  if (b && q && !q.faint && area(q) > area(b) * 1.03) { const o = orderQuad(q.map(p => [...p])), far = Math.hypot(img.width, img.height) * 0.02; let same = 0, out = 0; for (let i = 0; i < 4; i++) { const p = o[i], c = o[(i + 1) % 4], L = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, d = [b[i], b[(i + 1) % 4]].map(z => cross(p, c, z) / L); if (d.every(v => Math.abs(v) < far)) same++; else if (d.every(v => v > 0)) out++; } if (same >= 2 && same + out === 4) return q; }
   return b && (!q || b.bent > 0.011 || q.faint && area(q) < area(b) * 1.25) ? b : q; // (four straight sides found, and the outline straight as well: the lines know a notebook's facing page from the page)
 }
 // one of the sides found runs along the spine of a notebook – paper on both sides of it, a dark valley between them along its whole length: that is the page's edge, where the outline
@@ -99,7 +101,9 @@ function paperRound(img, q) { let n = 0; for (let i = 0; i < 4; i++) { const o =
 function paperInside(img, q) {
   const w = img.width, h = img.height, r = [], u = [], l = []; for (let i = 2; i <= 8; i++) for (let j = 2; j <= 8; j++) { const a = [q[0][0] + (q[1][0] - q[0][0]) * i / 10, q[0][1] + (q[1][1] - q[0][1]) * i / 10], b = [q[3][0] + (q[2][0] - q[3][0]) * i / 10, q[3][1] + (q[2][1] - q[3][1]) * i / 10], x = clamp(Math.round(a[0] + (b[0] - a[0]) * j / 10), 0, w - 1), y = clamp(Math.round(a[1] + (b[1] - a[1]) * j / 10), 0, h - 1), c = tone(img.data, (y * w + x) * 4); r.push(c[0]); u.push(c[1]); l.push(c[2]); }
   const m = (v) => v.sort((p, s) => p - s)[v.length >> 1], mid = [m(r), m(u), m(l)]; if (mid[2] < 60) return true; // (a dark page: no tint to go by)
-  for (let i = 0; i < 4; i++) { const s = besideOf(img, q, i, -5); if (s && !sameTint(s, mid)) return false; }
+  let other = 0; for (let i = 0; i < 4; i++) { const s = besideOf(img, q, i, -5); if (!s || sameTint(s, mid) && s[2] > mid[2] * 0.45) continue;
+    // (a printed heading or foot in a colour, right to the edge: not the paper's tint, but not what the page lies on either, 3.14.0)
+    const o = besideOf(img, q, i, 7); if (!o || ++other > 2 || Math.abs(s[2] - o[2]) < 14 && Math.hypot(s[0] - o[0], s[1] - o[1]) < 0.045) return false; }
   return true;
 }
 function quadByLight(img, faint = true, min = 0.12) {
@@ -168,7 +172,9 @@ export function refineCard(img, q0) {
 // the four that meet as a page, are there along most of their length and stop at the corners are taken.
 export function quadByEdges(img, any) { // any: not only paper (a card)
   const w = img.width, h = img.height, g = boxBlur(boxBlur(gray(img), w, h, 1), w, h, 1), n = w * h, gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n), some = [];
-  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g[i + 1] - g[i - 1]) * 2 + g[i + 1 - w] - g[i - 1 - w] + g[i + 1 + w] - g[i - 1 + w], b = (g[i + w] - g[i - w]) * 2 + g[i + w - 1] - g[i - w - 1] + g[i + w + 1] - g[i - w + 1]; gx[i] = a / 4; gy[i] = b / 4; mag[i] = Math.hypot(a, b) / 4; if (!(i % 7)) some.push(mag[i]); }
+  const hue = any ? null : new Float32Array(n); if (hue) for (let i = 0, o = 0; i < n; i++, o += 4) hue[i] = (img.data[o] - img.data[o + 2]) * 0.7; const c2 = hue && boxBlur(boxBlur(hue, w, h, 1), w, h, 1); // (red against blue: a teal heading on a grey table is as light as the table, 3.14.0. Not for a card: its own print has many)
+  for (const g1 of c2 ? [g, c2] : [g]) for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, a = (g1[i + 1] - g1[i - 1]) * 2 + g1[i + 1 - w] - g1[i - 1 - w] + g1[i + 1 + w] - g1[i - 1 + w], b = (g1[i + w] - g1[i - w]) * 2 + g1[i + w - 1] - g1[i - w - 1] + g1[i + w + 1] - g1[i - w + 1], m = a * a + b * b; if (m > mag[i]) { gx[i] = a / 4; gy[i] = b / 4; mag[i] = m; } }
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x, m = mag[i] = Math.sqrt(mag[i]) / 4; if (!(i % 7)) some.push(m); }
   some.sort((a, b) => a - b); const t = Math.max(0.9, some[some.length >> 1] * 2.2);
   const NT = 120, off = Math.ceil(Math.hypot(w, h)), NR = off + 1, acc = new Float32Array(NT * NR), cs = [], sn = [], ori = new Int16Array(n).fill(-1); // (rho in steps of 2 px, −off…off)
   for (let k = 0; k < NT; k++) { cs.push(Math.cos(k * Math.PI / NT)); sn.push(Math.sin(k * Math.PI / NT)); }
@@ -192,28 +198,34 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
   }
   const meet = (a, b) => { const d = a.c * b.s - a.s * b.c; return Math.abs(d) < 0.5 ? null : [(a.r * b.s - b.r * a.s) / d, (a.c * b.r - b.c * a.r) / d]; };
   const hitAt = (l, x, y) => { for (let d = -2; d <= 2; d++) { const X = Math.round(x + l.c * d), Y = Math.round(y + l.s * d); if (X < 3 || Y < 3 || X > w - 4 || Y > h - 4) continue; const o = ori[Y * w + X]; if (o < 0) continue; let dk = Math.abs(o - l.k); if (dk > NT / 2) dk = NT - dk; if (dk <= 10) return 1; } return 0; };
-  const inside = (p) => p[0] > -w * 0.01 && p[1] > -h * 0.01 && p[0] < w * 1.01 && p[1] < h * 1.01;
+  const inside = (p) => p[0] > -w * 0.12 && p[1] > -h * 0.12 && p[0] < w * 1.12 && p[1] < h * 1.12; // (a corner a little outside the picture, 3.14.0: with 1% the true outline was not even looked at, and a line of print was taken for the page's end)
   // how much of a side is there between two corners, and how much of the line goes on past them
-  const memo = new Map(), side = (l, li, a, b) => { const key = li + '|' + (a[0] | 0) + ',' + (a[1] | 0) + '|' + (b[0] | 0) + ',' + (b[1] | 0); let m = memo.get(key); if (m) return m; const len = Math.hypot(b[0] - a[0], b[1] - a[1]), N = Math.max(12, Math.min(60, Math.round(len / 4))); let s = 0, third = [0, 0, 0]; for (let i = 0; i < N; i++) { const f = (i + 0.5) / N, q = hitAt(l, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f); s += q; third[Math.floor(f * 3)] += q; }
-    let ex = 0, en = 0; for (const [p, q] of [[a, b], [b, a]]) for (let i = 2; i <= 9; i++) { const f = -i * 0.02 * 1.2, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) continue; en++; ex += hitAt(l, x, y); }
-    m = { s: s / N, low: Math.min(...third) / (N / 3), ex: en ? ex / en : 0 }; memo.set(key, m); return m; };
+  const K = L.length, memo = [], cut = [], corner = (a, b) => { const k = a * K + b; let p = cut[k]; if (p === undefined) { p = meet(L[a], L[b]); if (p && !inside(p)) p = null; cut[k] = cut[b * K + a] = p; } return p; };
+  const side = (li, from, to) => { const key = (li * K + from) * K + to; let m = memo[key]; if (m) return m; const l = L[li], a = corner(li, from), b = corner(li, to), len = Math.hypot(b[0] - a[0], b[1] - a[1]), N = Math.max(12, Math.min(60, Math.round(len / 4))); let s = 0, third = [0, 0, 0], of = [0, 0, 0]; for (let i = 0; i < N; i++) { const f = (i + 0.5) / N, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, j = Math.floor(f * 3); if (x < 3 || y < 3 || x > w - 4 || y > h - 4) continue; const q = hitAt(l, x, y); s += q; third[j] += q; of[j]++; }
+    // (a side that leaves the picture: what lies outside is neither there nor missing, but what is seen of it has to be there nearly all along, 3.14.0)
+    const all = of[0] + of[1] + of[2], out = 1 - all / N, low = Math.min(...third.map((v, j) => of[j] > 1 ? v / of[j] : 1)), there = out < 0.1 ? s / N : s >= all * 0.8 && low >= 0.5 ? s / N + out * 0.6 : 0;
+    let ex = 0, en = 0; const past = []; for (const [p, q] of [[a, b], [b, a]]) { let n = 0, on = 0, m4 = 0, on4 = 0; for (let i = 2; i <= 9; i++) { const f = -i * 0.02 * 1.2, x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) continue; const hit = hitAt(l, x, y); n++; on += hit; if (i < 6) { m4++; on4 += hit; } } en += n; ex += on; past.push(m4 > 2 ? on4 / m4 : 0); }
+    return memo[key] = { s: there, low, ex: en ? ex / en : 0, past }; };
   const par = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { let dk = Math.abs(L[i].k - L[j].k), r2 = L[j].r; if (dk > NT / 2) { dk = NT - dk; r2 = -r2; } if (dk <= 16 && Math.abs(L[i].r - r2) > Math.min(w, h) * 0.22) par.push([i, j]); }
+  // (the paper darkens towards this side: a notebook's spine, where the facing page's sides run on in the page's own – that is the page's end)
+  const valley = (P, i) => { const o = orderQuad(P), j = o.findIndex((p, k) => [p, o[(k + 1) % 4]].every(z => z === P[i] || z === P[(i + 1) % 4])), a = j < 0 ? null : besideOf(img, o, j, -5), b = a && besideOf(img, o, j, -22); return !!b && a[2] < b[2] * 0.9; };
   let best = null;
   for (let p = 0; p < par.length; p++) for (let q = p + 1; q < par.length; q++) {
     const [a, b] = par[p], [c, d] = par[q]; if (a === c || a === d || b === c || b === d) continue;
     let dk = Math.abs(L[a].k - L[c].k); if (dk > NT / 2) dk = NT - dk; if (dk < NT * 0.36) continue; // (the two pairs cross at 65° or more)
-    const P = [meet(L[a], L[c]), meet(L[a], L[d]), meet(L[b], L[d]), meet(L[b], L[c])]; if (P.some(x => !x || !inside(x))) continue;
+    const p0 = corner(a, c), p1 = p0 && corner(a, d), p2 = p1 && corner(b, d), p3 = p2 && corner(b, c); if (!p3) continue; const P = [p0, p1, p2, p3];
     const ar = area(P) / (w * h); if (ar < 0.14 || ar > 0.97) continue; if (best && ar * 1.0 <= best.score) continue;
-    const S = [side(L[a], a, P[0], P[1]), side(L[d], d, P[1], P[2]), side(L[b], b, P[2], P[3]), side(L[c], c, P[3], P[0])];
-    const lo = Math.min(...S.map(x => x.s)), mean = S.reduce((x, y) => x + y.s, 0) / 4, ex = S.reduce((x, y) => x + y.ex, 0) / 4; if (lo < 0.5 || mean < 0.66 || Math.min(...S.map(x => x.low)) < 0.25 || ex > 0.45) continue;
-    const score = ar * mean * (1 - 0.6 * ex); if (best && score <= best.score) continue; const o = orderQuad(P), sc = any ? score : score * 0.92 ** paperRound(img, o); // (a side with more of the same paper right outside it is a line printed on the page)
-    if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex };
+    const no = (x) => x.s < 0.5 || x.low < 0.25, s0 = side(a, c, d); if (no(s0)) continue; const s1 = side(d, a, b); if (no(s1)) continue; const s2 = side(b, d, c); if (no(s2)) continue; const s3 = side(c, b, a); if (no(s3)) continue;
+    const S = [s0, s1, s2, s3], mean = (s0.s + s1.s + s2.s + s3.s) / 4, ex = (s0.ex + s1.ex + s2.ex + s3.ex) / 4; if (mean < 0.66 || ex > 0.45) continue;
+    const thro = any ? 0 : S.filter((x, i) => S[(i + 3) % 4].past[1] > 0.6 && S[(i + 1) % 4].past[0] > 0.6 && !valley(P, i)).length; // (both sides beside it run on past it: a line of print or the edge of a marker across the page, not its end, 3.14.0)
+    const score = ar * mean * (1 - 0.6 * ex) * 0.6 ** thro; if (best && score <= best.score) continue; const o = orderQuad(P), sc = any ? score : score * 0.92 ** paperRound(img, o); // (a side with more of the same paper right outside it is a line printed on the page)
+    if ((!best || sc > best.score) && (any || paperInside(img, o))) best = { score: sc, P, mean, ex, thro };
   }
   // three sides seen, the fourth without any shadow (the light comes from there): it is where the two sides beside it stop
   if (!best) for (const [a, b] of par) for (let c = 0; c < L.length; c++) {
     if (c === a || c === b) continue; let dk = Math.abs(L[a].k - L[c].k); if (dk > NT / 2) dk = NT - dk; if (dk < NT * 0.36) continue;
-    const A = meet(L[a], L[c]), B = meet(L[b], L[c]); if (!A || !B || !inside(A) || !inside(B)) continue;
-    const base = side(L[c], c, A, B); if (base.s < 0.75 || base.low < 0.4 || base.ex > 0.35) continue;
+    const A = corner(a, c), B = corner(b, c); if (!A || !B) continue;
+    const base = side(c, a, b); if (base.s < 0.75 || base.low < 0.4 || base.ex > 0.35) continue;
     const end = (l, p, dir) => { let last = 0, hits = 0, N = 0; for (let d = 4; d < off; d += 3) { const x = p[0] - l.s * dir * d, y = p[1] + l.c * dir * d; if (x < 4 || y < 4 || x > w - 5 || y > h - 5) return null; if (hitAt(l, x, y)) { last = d; hits++; } N++; if (d - last > 30) break; } return last > Math.max(w, h) * 0.2 && hits / Math.max(1, last / 3) > 0.7 ? [p[0] - l.s * dir * last, p[1] + l.c * dir * last] : null; };
     for (const dir of [1, -1]) {
       const same = L[a].c * L[b].c + L[a].s * L[b].s >= 0 ? dir : -dir, E = end(L[a], A, dir), F = E && end(L[b], B, same); if (!F) continue;
@@ -221,6 +233,7 @@ export function quadByEdges(img, any) { // any: not only paper (a card)
       const P = [A, B, F, E], ar = area(P) / (w * h); if (ar < 0.16 || ar > 0.95) continue; const score = ar * base.s * (1 - 0.6 * base.ex); if (!best || score > best.score) best = { score, P };
     }
   }
+  if (best?.thro && !any) best = null; // (nothing better than a page that ends at a line of print: the whole picture is kept, rather than a page cut through, 3.14.0)
   if (!best) return null;
   const o = orderQuad(best.P); for (let i = 0; i < 4; i++) if (cross(o[i], o[(i + 1) % 4], o[(i + 2) % 4]) <= 0) return null;
   return o;
@@ -563,13 +576,15 @@ function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   if (mode === 'autocolor') { if (P.page) return cleanPage(img, P, { contrast, sharpen }); }
   let L = gray(img);
   // the paper's brightness at every place (3.12.0: from paper.js; a page with too little paper on it to follow, as before: block by block)
-  const bg = P.page ? paperLight(P, w, h) : blockLight(L, w, h, mode);
+  const plainGround = P.page || mode !== 'autocolor' && !P.dark && P.paper > 0.6 && P.rim > 0.7 && P.plain > 0.6; // (a brown envelope with a white label: block by block, a dark halo grew round the label, 3.14.0)
+  const bg = plainGround ? paperLight(P, w, h) : blockLight(L, w, h, mode);
   if (mode === 'autocolor') return autoColor(img, d, out, w, h, bg, contrast, sharpen, opts);
   if (mode === 'auto') {
     const bp = 0.06 + 0.34 * contrast, wp = 0.95 - 0.12 * contrast; // levels: below bp → black, above wp → white
     const lev = (x) => clamp((x - bp) / (wp - bp), 0, 1);
     const N = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, o = i * 4, B = bg(x, y); for (let k = 0; k < 3; k++) d[o + k] = 255 * lev(Math.min(1.2, img.data[o + k] / B)); N[i] = (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]) / 255; }
+    const tint = P.page ? P.bg.map(m => rowsOf(m, P.w, P.h, w, h)) : null, row = [0, 1, 2].map(() => new Float32Array(w)); // (the paper's own colour divided out too: under a warm lamp the page came out yellow, 3.14.0)
+    for (let y = 0; y < h; y++) { if (tint) tint.forEach((f, k) => f(y, row[k])); for (let x = 0; x < w; x++) { const i = y * w + x, o = i * 4, B = tint ? 0 : bg(x, y); for (let k = 0; k < 3; k++) d[o + k] = 255 * lev(Math.min(1.2, img.data[o + k] / (tint ? Math.max(20, row[k][x]) : B))); N[i] = (0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2]) / 255; } }
     if (sharpen > 0) { const bl = boxBlur(N, w, h, 1), amt = sharpen * 1.6; for (let i = 0, o = 0; i < N.length; i++, o += 4) { const k = amt * (N[i] - bl[i]); for (let c = 0; c < 3; c++) d[o + c] = d[o + c] + 255 * k; } }
     return out;
   }
@@ -635,7 +650,7 @@ function enhance0(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   // the camera's own noise, measured on this page (fine ups and downs of the smoothed copy), sets how big a
   // difference has to be before it counts: a noisy photo needs more, a clean one keeps the faintest marks
   // (in brightness units: the same noise counts for more where the paper is in shadow)
-  const sigA = (() => { const v = []; for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - m[i]) * B[i]); v.sort((a, b) => a - b); return 1.4826 * v[v.length >> 1]; })();
+  const sigA = (() => { const v = [], near = boxBlur(Sb, w, h, 3); for (let i = 0; i < Sb.length; i += 7) v.push(Math.abs(Sb[i] - near[i]) * B[i]); v.sort((a, b) => a - b); return 2.2 * v[Math.floor(v.length * 0.35)]; })(); // (against its close neighbours and at the quiet end: measured against the wide mean, a page full of print counted as noise, and thin rules and pencil were dropped, 3.14.0)
   let mn = slide(Sb, r3, false), mx = slide(Sb, r3, true); const MINC0 = 0.07 + 0.05 * (1 - contrast);
   // each pixel's cut-off: ink where the smoothed brightness is below it
   let T = mn; mn = null; // (written over the minimum, element by element)
@@ -729,12 +744,14 @@ export function enhance(img, mode, contrast = 0.5, sharpen = 0.5, opts = {}) {
   let out; const P = opts.paper || (mode === 'original' || mode === 'blueprint' ? null : paperOf(img)); if (P) opts = { ...opts, paper: P }; // (the paper is found once, whatever the preset does with it)
   // Notes: ruled lines and the other side's print go with the paper. Colour pop, Whiteboard: the page cleaned, its marks stronger (3.12.0)
   if (mode === 'notes' && P.dark) mode = 'blueprint'; // (light writing on a dark board)
-  if (mode === 'notes') out = cleanPage(img, P, { contrast: Math.min(1, contrast + 0.25), sharpen, white: 1, vivid: 1.25, notes: true });
+  // (a dark cover, a board, a blueprint in greys: its dark ground is the paper – cleaned turned round, and turned back. Block by block it came out in black and white blotches, 3.14.0)
+  if (P?.dark && (mode === 'gray' || mode === 'bw' || mode === 'lighttext')) { const t = turnRound(img), Pt = paperOf(t); if (Pt.page) { out = enhance(t, mode, contrast, sharpen, { ...opts, paper: Pt, adj: ADJ0 }); const d = out.data; for (let i = 0; i < d.length; i += 4) { d[i] = 255 - d[i]; d[i + 1] = 255 - d[i + 1]; d[i + 2] = 255 - d[i + 2]; } } }
+  if (!out) { if (mode === 'notes') out = cleanPage(img, P, { contrast: Math.min(1, contrast + 0.25), sharpen, white: 1, vivid: 1.25, notes: true });
   else if (mode === 'blueprint') { const t = turnRound(img); out = finish(cleanPage(t, paperOf(t), { contrast: Math.min(1, contrast + 0.3), sharpen, white: 1 }), { saturation: -1 }); }
   else if (mode === 'color') out = P.page ? cleanPage(img, P, { contrast: Math.min(1, contrast + 0.15), sharpen, white: 0.9, vivid: 1.45 }) : finish(enhance0(img, 'auto', contrast, sharpen, opts), { saturation: 0.45, contrast: 0.1 });
   else if (mode === 'whiteboard') out = P.page ? cleanPage(img, P, { contrast: Math.max(contrast, 0.9), sharpen, white: 1, vivid: 1.8 }) : finish(enhance0(img, 'auto', Math.max(contrast, 0.85), sharpen, opts), { saturation: 0.7, highlights: 0.4, shadows: -0.2 });
-  else if (mode === 'lighttext') out = finish(enhance0(img, 'gray', Math.min(1, contrast + 0.3), Math.max(sharpen, 0.6), opts), { shadows: -0.55, contrast: 0.25, brightness: -0.05 });
-  else out = enhance0(img, mode, contrast, sharpen, opts);
+  else if (mode === 'lighttext') { out = enhance0(img, 'gray', contrast, Math.max(sharpen, 0.6), opts); const d = out.data; for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 * Math.pow(d[i] / 255, 2.4); } // (faint grey made darker, white paper left white: more contrast alone sent faint pencil up to white, 3.14.0)
+  else out = enhance0(img, mode, contrast, sharpen, opts); }
   if (out && mode !== 'bw' && !neutralAdj(adj)) out = finish(out, adj);
   return out;
 }
@@ -978,7 +995,7 @@ async function pictureFromPdfPage(e) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp }).promise;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); freeCanvas(c); if (!blob) return null;
-  const App = await import('./app.js?v=3.13.1'), a = await App.fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
+  const a = await fileToAsset(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
   checkpoint();
   const w = vp0.width, h = vp0.height;
   Object.assign(e, { src: null, idx: 0, blank: { w, h }, scan: true }); // (a scan: its look starts as a scan's – light evened out)
@@ -1108,7 +1125,16 @@ export async function applyEdges(e, r, look = null) {
     checkpoint();
     const id = uid('a'), sid = uid('a'); S.assets.set(id, { id, ...enc, ...(bw ? { bw: true } : {}) }); S.assets.set(sid, { id: sid, ...src, source: true });
     const B = e.blank, whole = B && bo.rect[0] < 2 && bo.rect[1] < 2 && bo.rect[2] > B.w - 2 && bo.rect[3] > B.h - 2;
-    if (whole) { const [pw, ph] = pageFor(r.flat.width, r.flat.height), kx = pw / B.w, ky = ph / B.h; for (const o of e.objs) if (o !== bo && o.rect) o.rect = [o.rect[0] * kx, o.rect[1] * ky, o.rect[2] * kx, o.rect[3] * ky]; e.blank = { ...B, w: pw, h: ph }; bo.rect = [0, 0, pw, ph]; }
+    if (whole) {
+      const [pw, ph] = pageFor(r.flat.width, r.flat.height), f0 = e.look?.frame, f1 = r.frame;
+      // (marks stay on the words they were put on: page as it was → the whole picture → the page as it is cut now. Without the whole picture: moved in proportion, 3.14.0)
+      let to = (x, y) => [x * pw / B.w, y * ph / B.h];
+      if (f0 && f1?.id === f0.id && !(f0.turn || f1.turn)) { const M = homography(f0.quad, B.w, B.h), [a, b, c, d, e2, f, g, h] = homography(f1.quad, pw, ph);
+        to = (x, y) => { const Y = B.h - y, w = M[6] * x + M[7] * Y + 1, u = (M[0] * x + M[1] * Y + M[2]) / w, v = (M[3] * x + M[4] * Y + M[5]) / w, A = a - g * u, B1 = b - h * u, C = u - c, D = d - g * v, E = e2 - h * v, F = v - f, q = A * E - B1 * D; return [(C * E - B1 * F) / q, ph - (A * F - C * D) / q]; }; }
+      const pts = (l) => { const o = []; for (let i = 0; i + 1 < l.length; i += 2) o.push(...to(l[i], l[i + 1])); return o; }, box = (q) => { const p = [to(q[0], q[1]), to(q[2], q[1]), to(q[2], q[3]), to(q[0], q[3])], X = p.map(v => v[0]).sort((m, n) => m - n), Z = p.map(v => v[1]).sort((m, n) => m - n); return [(X[0] + X[1]) / 2, (Z[0] + Z[1]) / 2, (X[2] + X[3]) / 2, (Z[2] + Z[3]) / 2]; };
+      for (const o of e.objs) { if (o === bo) continue; const k = o.rect && o.size ? (() => { const n = box(o.rect); return (n[3] - n[1]) / Math.max(1, o.rect[3] - o.rect[1]); })() : 1; if (o.rect) o.rect = box(o.rect); if (o.cover) o.cover = box(o.cover); if (o.quads) o.quads = o.quads.map(pts); if (o.paths) o.paths = o.paths.map(pts); if (o.pts) o.pts = pts(o.pts); if (k !== 1) for (const n of ['size', 'wrapW']) if (typeof o[n] === 'number') o[n] *= k; }
+      e.crop = null; e.blank = { ...B, w: pw, h: ph }; bo.rect = [0, 0, pw, ph]; // (a crop belonged to the page as it was cut before)
+    }
     else { const [x0, y0, x1, y1] = bo.rect, k = Math.min((x1 - x0) / r.flat.width, (y1 - y0) / r.flat.height), w = r.flat.width * k, h = r.flat.height * k; bo.rect = [(x0 + x1 - w) / 2, (y0 + y1 - h) / 2, (x0 + x1 + w) / 2, (y0 + y1 + h) / 2]; }
     bo.asset = id; e.look = { ...(e.look || {}), src: sid, ...L, adj: { ...L.adj }, frame }; if (!frame) delete e.look.frame;
     if (e.ocr || e.ocrTried) { delete e.ocr; delete e.ocrTried; setTimeout(() => readScans(), 600); }
@@ -1202,7 +1228,8 @@ export async function restoreLooks(bytes, entries) {
       const sid = uid('a'), pid = uid('a'), pm = look.bw ? 'image/png' : (look.pic || 'image/jpeg');
       if (sb) { const sd = await dims(sb, 'image/jpeg'); if (!sd) continue; const blob = new Blob([sb], { type: 'image/jpeg' }); S.assets.set(sid, { id: sid, blob, mime: 'image/jpeg', w: sd[0], h: sd[1], url: URL.createObjectURL(blob), source: true }); }
       else if (!(await dims(pb, pm))) continue;
-      const pblob = new Blob([pb], { type: pm }); S.assets.set(pid, { id: pid, blob: pblob, mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(pblob), ...(look.bw ? { bw: true } : {}) });
+      // (a PNG kept by a version before 3.14.0 still has its notes in it – where and by whom it was taken: read like a new one)
+      if (pm === 'image/png' && !look.bw) { const a = await fileToAsset(new File([pb], 'page.png', { type: pm })); S.assets.delete(a.id); S.assets.set(pid, { ...a, id: pid }); } else { const pblob = new Blob([pb], { type: pm }); S.assets.set(pid, { id: pid, blob: pblob, mime: pm, w: look.w, h: look.h, url: URL.createObjectURL(pblob), ...(look.bw ? { bw: true } : {}) }); }
       const { width: w, height: h } = pg.getMediaBox(), e = entries[i];
       Object.assign(e, { src: null, idx: 0, crop: null, blank: { w, h }, scan: look.photo ? !!look.scan : true, rot: (pg.getRotation().angle || 0) % 360,
         ...(sb ? { look: { src: sid, mode: look.mode, contrast: look.contrast, sharpen: look.sharpen, adj: look.adj || { ...ADJ0 } } } : {}),

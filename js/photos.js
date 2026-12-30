@@ -19,7 +19,8 @@ let seq = 0;
 async function takenAt(f) {
   try {
     const u = new Uint8Array(await f.slice(0, 65536).arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
-    const m = /(?:19|20)\d\d:[01]\d:[0-3]\d [0-2]\d:[0-5]\d:[0-5]\d/.exec(s); if (m) { const t = Date.parse(m[0].replace(/^(\d+):(\d+):(\d+) /, '$1-$2-$3T')); if (t) return t; }
+    // (the earliest date in it: a photo cropped later has the day of that change in it too, before the day it was taken, 3.14.0)
+    const t = Math.min(...[...s.matchAll(/(?:19|20)\d\d:[01]\d:[0-3]\d [0-2]\d:[0-5]\d:[0-5]\d/g)].map(m => Date.parse(m[0].replace(/^(\d+):(\d+):(\d+) /, '$1-$2-$3T'))).filter(Boolean)); if (Number.isFinite(t)) return t;
   } catch { }
   return f.lastModified || 0;
 }
@@ -132,7 +133,7 @@ async function createPages() {
 
 // each photo as a scanned page: added one by one, so what is done is kept (and offered back) whatever happens
 async function createScans() {
-  const list = [...st.list], n = list.length; if (!n) return; const Scan = await import('./scan.js?v=3.13.1'); let done = 0, whole = 0, err = null, stopped = false;
+  const list = [...st.list], n = list.length; if (!n) return; const Scan = await import('./scan.js?v=3.13.1'); let done = 0, whole = 0, err = null, stopped = false; Scan.cleanAdj(); // (sliders moved for a photo scanned before are not for these, 3.14.0)
   if (n > 1) stoppable(`Cleaning page 1 of ${n}…`); else busy('Cleaning the page…');
   try {
     for (const p of list) { busy(n > 1 ? `Cleaning page ${done + 1} of ${n}…` : 'Cleaning the page…', n > 1 ? done / n : null); await new Promise(r => setTimeout(r, isIOS ? 160 : 16)); const r = await Scan.scanPhoto(p.a, { undo: !done }); if (!r.found) whole++; letGo(p); done++; }
